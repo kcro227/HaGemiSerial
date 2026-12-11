@@ -67,32 +67,59 @@
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="0">
               <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
-                <TextBlock Text="中/EN" FontSize="11.5" FontWeight="SemiBold" />
+                <TextBlock Text="中/EN" FontSize="12" FontWeight="Normal" />
               </Button>
               <Button Classes="tb-btn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="切换深色 / 浅色主题">
-                <Panel>
-                  <PathIcon Data="{StaticResource IconSun}" Width="15" Height="15" IsVisible="{Binding IsDarkTheme}" />
-                  <PathIcon Data="{StaticResource IconMoon}" Width="15" Height="15" IsVisible="{Binding !IsDarkTheme}" />
-                </Panel>
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M11.4 8a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0zM8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"
+                          Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
               <Button Classes="tb-btn" Command="{Binding ToggleFocusModeCommand}" ToolTip.Tip="专注接收 (F11)">
-                <PathIcon Data="{StaticResource IconFocus}" Width="15" Height="15" />
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
+                          Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
               <Button Classes="tb-btn" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
-                <Path Data="{StaticResource IconInfo}" Width="15" Height="15" Fill="Transparent"
-                      Stretch="Uniform"
-                      Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35"
-                      StrokeLineCap="Round" StrokeJoin="Round" />
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M14.2 8a6.2 6.2 0 1 1-12.4 0 6.2 6.2 0 0 1 12.4 0zM8 7.2v4M8 4.9v.1"
+                          Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
               <Border Width="1" Height="18" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
               <Button Classes="win-caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
-                <PathIcon Data="{StaticResource IconMin}" Width="11" Height="11" />
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M3 8h10" Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
               <Button Classes="win-caption" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
-                <PathIcon Data="{StaticResource IconMax}" Width="11" Height="11" />
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Rectangle Canvas.Left="3.5" Canvas.Top="3.5" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5"
+                               Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+                  </Canvas>
+                </Viewbox>
               </Button>
               <Button Classes="win-caption win-close" Click="OnCloseClick" ToolTip.Tip="关闭">
-                <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+                <Viewbox Width="15" Height="15">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M4 4l8 8M12 4l-8 8" Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
             </StackPanel>
           </Grid>

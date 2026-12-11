@@ -158,20 +158,26 @@
               </Border>
 
               <Button Classes="icon-btn" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
-                <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" />
+                <Viewbox Width="14" Height="14">
+                  <Canvas Width="16" Height="16">
+                    <Path Data="M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0zM10.2 10.2L14 14"
+                          Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                          StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+                  </Canvas>
+                </Viewbox>
               </Button>
 
-              <Button Classes="compact" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+              <Button Classes="compact" Padding="10,0" Height="26" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" />
                   <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
                 </StackPanel>
               </Button>
 
-              <Button Classes="compact" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+              <Button Classes="compact" Padding="10,0" Height="26" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
 
               <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                      BorderThickness="1" CornerRadius="5" Padding="2" Height="26">
+                      BorderThickness="1" CornerRadius="5" Padding="2" Height="26" Margin="-2,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="2">
                   <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
                   <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
