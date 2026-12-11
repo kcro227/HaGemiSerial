@@ -1,0 +1,1022 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using Avalonia.Media;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Mvvm.Controls;
+using HaGemiSerial.App.Services;
+using HaGemiSerial.Core.Abstractions;
+using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Framing;
+using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Logging;
+using HaGemiSerial.Core.Mock;
+using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Sessions;
+using HaGemiSerial.Protocols.Automation;
+using HaGemiSerial.Protocols.Checksums;
+using HaGemiSerial.Protocols.Escaping;
+using HaGemiSerial.Protocols.FileTransfer;
+using HaGemiSerial.Protocols.Parsing;
+using HaGemiSerial.Transports.Win32;
+
+namespace HaGemiSerial.App.ViewModels;
+
+public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposable
+{
+    private readonly Lazy<SerialSession> _session;
+    private readonly HighlightEngine _highlightEngine;
+    private readonly ProtocolParserEngine _protocolParser;
+    private readonly AutoResponderService _autoResponder;
+    private readonly Action<ParsedFrameResult> _onParsedFrame;
+    private readonly Action<string> _onHistoryAdded;
+    private readonly Action<SessionDocumentViewModel> _onCloseRequested;
+
+    private CancellationTokenSource? _loopSendCts;
+    private CancellationTokenSource? _transferCts;
+    private ISerialTransport? _activeTransportRef;
+
+    public static string[] BaudRatePresets { get; } =
+    [
+        "300", "1200", "2400", "4800", "9600", "14400", "19200", "38400", "57600",
+        "115200", "128000", "230400", "256000", "460800", "512000", "921600",
+        "1000000", "1500000", "2000000", "3000000", "4000000", "6000000", "12000000",
+        "自定义…",
+    ];
+
+    public static int[] StandardBaudRates { get; } =
+    [
+        9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000, 4000000, 6000000, 12000000,
+    ];
+
+    public static int[] DataBitsOptions { get; } = [5, 6, 7, 8];
+    public static string[] DraftDataBitsOptions { get; } = ["5", "6", "7", "8"];
+    public static string[] DraftStopBitsOptions { get; } = ["1", "1.5", "2"];
+    public static SerialParity[] ParityOptions { get; } = Enum.GetValues<SerialParity>();
+    public static SerialStopBits[] StopBitsOptions { get; } = Enum.GetValues<SerialStopBits>();
+    public static SerialFlowControl[] FlowControlOptions { get; } = Enum.GetValues<SerialFlowControl>();
+    public static FramingMode[] FramingModes { get; } = Enum.GetValues<FramingMode>();
+    public static MockThroughputPreset[] MockPresets { get; } =
+    [
+        MockThroughputPreset.LoopbackOnly,
+        MockThroughputPreset.Low50KBps,
+        MockThroughputPreset.Medium500KBps,
+        MockThroughputPreset.High2MBps,
+        MockThroughputPreset.Extreme10MBps,
+    ];
+
+    public static string[] LineEndingOptions { get; } = ["None", "LF", "CR", "CRLF"];
+    public static string[] ChecksumOptions => ChecksumCalculator.SupportedModes;
+    public static LogFileFormat[] LogFormatOptions { get; } = Enum.GetValues<LogFileFormat>();
+    public static FileTransferProtocol[] TransferProtocolOptions { get; } = Enum.GetValues<FileTransferProtocol>();
+
+    public SessionDocumentViewModel(
+        SerialPortInfo? initialPort,
+        SerialPortSettings initialSettings,
+        FramingOptions initialFraming,
+        int ringBufferCapacity,
+        HighlightEngine highlightEngine,
+        ProtocolParserEngine protocolParser,
+        AutoResponderService autoResponder,
+        IDeviceHotPlugMonitor? hotPlugMonitor,
+        Action<ParsedFrameResult> onParsedFrame,
+        Action<string> onHistoryAdded,
+        Action<SessionDocumentViewModel> onCloseRequested,
+        MockThroughputPreset initialMockPreset = MockThroughputPreset.High2MBps)
+    {
+        Id = $"Session_{Guid.NewGuid():N}";
+        CanClose = true;
+        CanFloat = true;
+
+        _highlightEngine = highlightEngine;
+        _protocolParser = protocolParser;
+        _autoResponder = autoResponder;
+        _onParsedFrame = onParsedFrame;
+        _onHistoryAdded = onHistoryAdded;
+        _onCloseRequested = onCloseRequested;
+
+        _selectedPort = initialPort;
+        _baudRate = initialSettings.BaudRate;
+        var baudStr = initialSettings.BaudRate.ToString(CultureInfo.InvariantCulture);
+        _selectedBaudPreset = BaudRatePresets.Contains(baudStr) ? baudStr : "自定义…";
+        _customBaudText = baudStr;
+        _dataBits = initialSettings.DataBits;
+        _parity = initialSettings.Parity;
+        _stopBits = initialSettings.StopBits;
+        _flowControl = initialSettings.FlowControl;
+        _dtrEnabled = initialSettings.DtrEnable;
+        _rtsEnabled = initialSettings.RtsEnable;
+        _autoOpenOnStartup = initialSettings.AutoOpenOnStartup;
+        _autoReconnect = initialSettings.AutoReconnect;
+        _mockPreset = initialMockPreset;
+
+        _framingMode = initialFraming.Mode;
+        _framingTimeoutMs = initialFraming.TimeoutMs;
+        _framingFixedLength = initialFraming.FixedLengthBytes;
+        _framingHeaderHex = PayloadCodec.ToSpacedHex(initialFraming.HeaderBytes);
+        _framingFooterHex = PayloadCodec.ToSpacedHex(initialFraming.FooterBytes);
+
+        _logDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "HaGemiSerialLogs");
+
+        _session = new Lazy<SerialSession>(() =>
+        {
+            var buffer = new SlabRingBuffer(Math.Clamp(ringBufferCapacity, 10_000, 500_000), 1024 * 1024, 32);
+            var session = new SerialSession(CreateTransport, buffer, BuildFramingOptions(), hotPlugMonitor);
+            session.StateChanged += (_, _) => Dispatcher.UIThread.Post(() => UpdateConnectionState(session.State));
+            session.PinStatesChanged += (_, pins) => Dispatcher.UIThread.Post(() => ApplyPinStates(pins));
+            session.FramesBatchProcessed += OnFramesBatchProcessed;
+            return session;
+        });
+
+        UpdateTitleAndSummaries();
+    }
+
+    public SlabRingBuffer RingBuffer => Session.RingBuffer;
+    public HighlightEngine HighlightEngine => _highlightEngine;
+    public SerialSession Session => _session.Value;
+    public event EventHandler? FirstOpened;
+
+    public event EventHandler? RequestJumpToBottom;
+    public event EventHandler? RequestTerminalRefresh;
+    public event EventHandler? RequestFocusFindBox;
+    public event EventHandler<(string Query, bool Forward)>? RequestSearch;
+    public event EventHandler<bool>? RequestNavigateSearch;
+
+    // Port & Connection Config
+    [ObservableProperty] private bool _isActiveTab;
+    [ObservableProperty] private SerialPortInfo? _selectedPort;
+    [ObservableProperty] private bool _isDraft = true;
+    public bool HasTerminal => !IsDraft;
+    public string DraftDataBits
+    {
+        get => DataBits.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var dataBits))
+            {
+                DataBits = dataBits;
+            }
+        }
+    }
+
+    public string DraftStopBits
+    {
+        get => StopBits switch
+        {
+            SerialStopBits.One => "1",
+            SerialStopBits.OnePointFive => "1.5",
+            SerialStopBits.Two => "2",
+            _ => "1",
+        };
+        set => StopBits = value switch
+        {
+            "1.5" => SerialStopBits.OnePointFive,
+            "2" => SerialStopBits.Two,
+            _ => SerialStopBits.One,
+        };
+    }
+    public string PortDetailsText
+    {
+        get
+        {
+            if (SelectedPort is not { } port)
+            {
+                return "未检测到串口";
+            }
+
+            var kind = !string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid)
+                ? "USB"
+                : "串口";
+            var details = new List<string> { $"{port.PortName} [{kind}]" };
+            if (!string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid))
+            {
+                details.Add($"VID:PID {port.VidPidDisplay}");
+            }
+            if (!string.IsNullOrWhiteSpace(port.Manufacturer)) details.Add($"厂商 {port.Manufacturer}");
+            if (!string.IsNullOrWhiteSpace(port.ProductName)) details.Add($"产品 {port.ProductName}");
+            if (!string.IsNullOrWhiteSpace(port.SerialNumber)) details.Add($"序列号 {port.SerialNumber}");
+            return string.Join(' ', details);
+        }
+    }
+    [ObservableProperty] private string _selectedBaudPreset = "115200";
+    [ObservableProperty] private string _customBaudText = "115200";
+    [ObservableProperty] private int _baudRate;
+    [ObservableProperty] private int _dataBits;
+    [ObservableProperty] private SerialParity _parity;
+    [ObservableProperty] private SerialStopBits _stopBits;
+    [ObservableProperty] private SerialFlowControl _flowControl;
+    [ObservableProperty] private bool _autoOpenOnStartup;
+    [ObservableProperty] private bool _autoReconnect;
+    [ObservableProperty] private MockThroughputPreset _mockPreset;
+
+    // Connection State & Live Badges
+    [ObservableProperty] private SessionConnectionState _connectionState = SessionConnectionState.Disconnected;
+    [ObservableProperty] private bool _isConnected;
+    [ObservableProperty] private IBrush _statusDotBrush = new SolidColorBrush(Color.Parse("#6E7781"));
+    [ObservableProperty] private string _durationText = "—";
+    [ObservableProperty] private string _connectionErrorText = string.Empty;
+
+    // Signal Lines
+    [ObservableProperty] private bool _dtrEnabled;
+    [ObservableProperty] private bool _rtsEnabled;
+    [ObservableProperty] private bool _ctsHigh;
+    [ObservableProperty] private bool _dsrHigh;
+    [ObservableProperty] private bool _dcdHigh;
+    [ObservableProperty] private bool _riHigh;
+
+    // Framing
+    [ObservableProperty] private FramingMode _framingMode;
+    [ObservableProperty] private int _framingTimeoutMs;
+    [ObservableProperty] private int _framingFixedLength;
+    [ObservableProperty] private string _framingHeaderHex;
+    [ObservableProperty] private string _framingFooterHex;
+
+    // Accordion Right-Side Summaries
+    [ObservableProperty] private string _portSummary = string.Empty;
+    [ObservableProperty] private string _paramsSummary = string.Empty;
+    [ObservableProperty] private string _pinsSummary = string.Empty;
+    [ObservableProperty] private string _framingSummary = string.Empty;
+
+    // Terminal Controls
+    [ObservableProperty] private int _lineCount;
+    [ObservableProperty] private bool _isHexDisplay;
+    [ObservableProperty] private bool _showTimestamp = true;
+    [ObservableProperty] private bool _isLineMode = true;
+    [ObservableProperty] private bool _isPaused;
+    [ObservableProperty] private bool _isAtBottom = true;
+    [ObservableProperty] private bool _isFindBarOpen;
+    [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private string _searchMatchBadge = "—";
+
+    // Enhanced Send Panel (FeiyuSerial collapsible TX card + inline quick-send + live byte preview + history popover)
+    [ObservableProperty] private bool _isTxCollapsed;
+    [ObservableProperty] private bool _isHistoryPopoverOpen;
+    [ObservableProperty] private string _quickSendText = string.Empty;
+    [ObservableProperty] private string _sendText = string.Empty;
+    [ObservableProperty] private string _txPreviewText = string.Empty;
+    [ObservableProperty] private IBrush _txPreviewBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+    private int _historyCursor = -1;
+    private string _historyDraftBackup = string.Empty;
+    [ObservableProperty] private bool _sendIsHex;
+    [ObservableProperty] private string _selectedLineEnding = "CRLF";
+    [ObservableProperty] private bool _enableEscape = true;
+    [ObservableProperty] private string _selectedChecksum = "None";
+    [ObservableProperty] private bool _isLoopSending;
+    [ObservableProperty] private int _loopIntervalMs = 500;
+    [ObservableProperty] private string _sendErrorText = string.Empty;
+
+    // Throughput Stats
+    [ObservableProperty] private string _rxRateText = "0 B/s";
+    [ObservableProperty] private string _txRateText = "0 B/s";
+    [ObservableProperty] private string _rxTotalText = "RX: 0 B (0)";
+    [ObservableProperty] private string _txTotalText = "TX: 0 B (0)";
+    [ObservableProperty] private string _statusRxBytesText = "0 B";
+    [ObservableProperty] private string _statusTxBytesText = "0 B";
+    [ObservableProperty] private long _statusRxFrames;
+    [ObservableProperty] private long _statusTxFrames;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusDroppedFrames))] private long _droppedFrames;
+    public long StatusDroppedFrames => DroppedFrames;
+    public bool HasDroppedFrames => DroppedFrames > 0;
+    public string StatusDroppedFramesText => DroppedFrames.ToString("N0", CultureInfo.CurrentCulture);
+    public bool IsStatusDurationVisible => IsConnected;
+    public string StatusConnectionText => ConnectionState switch
+    {
+        SessionConnectionState.Connected => SelectedPort?.PortName ?? (LocalizationService.IsChinese ? "已连接" : "Connected"),
+        SessionConnectionState.Reconnecting => LocalizationService.IsChinese ? "等待设备回来…" : "Waiting for the device…",
+        SessionConnectionState.Faulted => LocalizationService.IsChinese ? "已断开" : "Disconnected",
+        _ => LocalizationService.IsChinese ? "未连接" : "Not connected",
+    };
+    public string StatusConfigText => IsConnected ? $" · {BuildCurrentSettings().ToShortSummary()}" : string.Empty;
+
+    // Disk Logging
+    [ObservableProperty] private bool _isLoggingToDisk;
+    [ObservableProperty] private string _logDirectory;
+    [ObservableProperty] private LogFileFormat _logFormat = LogFileFormat.RawBinary;
+    [ObservableProperty] private int _logMaxFileSizeMb = 50;
+    [ObservableProperty] private string _loggedBytesText = "0 B";
+
+    // File Transfer
+    [ObservableProperty] private FileTransferProtocol _transferProtocol = FileTransferProtocol.XModem1K;
+    [ObservableProperty] private string _transferFilePath = string.Empty;
+    [ObservableProperty] private bool _isTransferring;
+    [ObservableProperty] private double _transferPercent;
+    [ObservableProperty] private string _transferStatusText = string.Empty;
+
+    public bool IsMockPort => SelectedPort?.IsMock == true;
+    public bool IsCustomBaudSelected => SelectedBaudPreset == "自定义…";
+    public string TabDisplayLabel => IsDraft
+        ? (LocalizationService.IsChinese ? "新建连接" : "New connection")
+        : $"{SelectedPort?.PortName} @ {BaudRate}" + (ConnectionState switch
+        {
+            SessionConnectionState.Disconnected => LocalizationService.IsChinese ? " · 已关闭" : " · closed",
+            SessionConnectionState.Reconnecting => LocalizationService.IsChinese ? " · 等待重连" : " · reconnecting",
+            SessionConnectionState.Faulted => LocalizationService.IsChinese ? " · 已断开" : " · disconnected",
+            _ => string.Empty
+        });
+    public string DraftSummary => SelectedPort is null
+        ? (LocalizationService.IsChinese ? "未检测到串口，插入设备后自动刷新" : "No port detected; the list refreshes when one is plugged in")
+        : (LocalizationService.IsChinese ? $"将以 {SelectedPort.PortName} {ParamsSummary} 打开（参数在左侧）"
+            : $"Open {SelectedPort.PortName} {ParamsSummary} (parameters in the sidebar)");
+
+    public string OpenCloseButtonLabel => IsConnected
+        ? (LocalizationService.IsChinese ? "关闭串口" : "Close Port")
+        : (LocalizationService.IsChinese ? "打开串口" : "Open Port");
+
+    partial void OnSelectedBaudPresetChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsCustomBaudSelected));
+        if (value != "自定义…" && int.TryParse(value, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+        {
+            BaudRate = parsed;
+            CustomBaudText = value;
+        }
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
+        UpdateTitleAndSummaries();
+    }
+
+    partial void OnCustomBaudTextChanged(string value)
+    {
+        if (int.TryParse(value?.Trim(), CultureInfo.InvariantCulture, out var parsed) && parsed >= 110)
+        {
+            BaudRate = parsed;
+        }
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
+        UpdateTitleAndSummaries();
+    }
+
+    partial void OnSendTextChanged(string value) => UpdateTxBytePreview();
+    partial void OnSendIsHexChanged(bool value) => UpdateTxBytePreview();
+    partial void OnEnableEscapeChanged(bool value) => UpdateTxBytePreview();
+    partial void OnSelectedLineEndingChanged(string value) => UpdateTxBytePreview();
+    partial void OnSelectedChecksumChanged(string value) => UpdateTxBytePreview();
+
+    public void UpdateTxBytePreview()
+    {
+        if (string.IsNullOrEmpty(SendText))
+        {
+            TxPreviewText = string.Empty;
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+            return;
+        }
+
+        try
+        {
+            var bytes = PayloadCodec.EncodeSendPayload(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum);
+            var hex = PayloadCodec.ToSpacedHex(bytes, 12);
+            var suffix = bytes.Length > 12 ? " …" : string.Empty;
+            TxPreviewText = bytes.Length > 0 ? $"{bytes.Length} B：{hex}{suffix}" : string.Empty;
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+        }
+        catch (Exception ex)
+        {
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+        }
+    }
+
+    public void RecallHistory(int step, IReadOnlyList<string> history)
+    {
+        if (history.Count == 0)
+        {
+            return;
+        }
+
+        if (_historyCursor == -1)
+        {
+            _historyDraftBackup = SendText;
+        }
+
+        var next = _historyCursor + step;
+        if (next < -1)
+        {
+            next = -1;
+        }
+        else if (next >= history.Count)
+        {
+            next = history.Count - 1;
+        }
+
+        _historyCursor = next;
+        SendText = _historyCursor == -1 ? _historyDraftBackup : history[_historyCursor];
+    }
+
+    [RelayCommand]
+    public void ToggleHistoryPopover() => IsHistoryPopoverOpen = !IsHistoryPopoverOpen;
+
+    [RelayCommand]
+    public void CloseHistoryPopover() => IsHistoryPopoverOpen = false;
+
+    [RelayCommand]
+    public void SelectHistoryPayload(string? text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            SendText = text;
+            _historyCursor = -1;
+        }
+
+        IsHistoryPopoverOpen = false;
+    }
+
+    [RelayCommand]
+    public void ClearSendInput()
+    {
+        SendText = string.Empty;
+        SendErrorText = string.Empty;
+    }
+
+    partial void OnSelectedPortChanged(SerialPortInfo? value)
+    {
+        if (value?.IsMock == true)
+        {
+            MockPreset = value.PortName switch
+            {
+                "MOCK-10M" => MockThroughputPreset.Extreme10MBps,
+                "MOCK-LB" => MockThroughputPreset.LoopbackOnly,
+                _ => MockThroughputPreset.High2MBps,
+            };
+        }
+        ConnectionErrorText = string.Empty;
+        OnPropertyChanged(nameof(IsMockPort));
+        OnPropertyChanged(nameof(PortDetailsText));
+        OnPropertyChanged(nameof(StatusConnectionText));
+        OnPropertyChanged(nameof(StatusConfigText));
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
+        UpdateTitleAndSummaries();
+    }
+
+    partial void OnBaudRateChanged(int value) => UpdateTitleAndSummaries();
+    partial void OnDataBitsChanged(int value)
+    {
+        OnPropertyChanged(nameof(DraftDataBits));
+        UpdateTitleAndSummaries();
+    }
+    partial void OnParityChanged(SerialParity value) => UpdateTitleAndSummaries();
+    partial void OnStopBitsChanged(SerialStopBits value)
+    {
+        OnPropertyChanged(nameof(DraftStopBits));
+        UpdateTitleAndSummaries();
+    }
+    partial void OnMockPresetChanged(MockThroughputPreset value) => UpdateTitleAndSummaries();
+    partial void OnFramingModeChanged(FramingMode value) => ApplyFramingLive();
+    partial void OnFramingTimeoutMsChanged(int value) => ApplyFramingLive();
+    partial void OnFramingFixedLengthChanged(int value) => ApplyFramingLive();
+    partial void OnFramingHeaderHexChanged(string value) => ApplyFramingLive();
+    partial void OnFramingFooterHexChanged(string value) => ApplyFramingLive();
+
+    partial void OnDtrEnabledChanged(bool value)
+    {
+        UpdateTitleAndSummaries();
+        if (IsConnected)
+        {
+            _ = Session.SetDtrAsync(value);
+        }
+    }
+
+    partial void OnRtsEnabledChanged(bool value)
+    {
+        UpdateTitleAndSummaries();
+        if (IsConnected)
+        {
+            _ = Session.SetRtsAsync(value);
+        }
+    }
+
+    partial void OnIsLoopSendingChanged(bool value)
+    {
+        if (value)
+        {
+            StartLoopSend();
+        }
+        else
+        {
+            StopLoopSend();
+        }
+    }
+
+    private bool CanToggleConnection() => IsConnected || ConnectionState == SessionConnectionState.Reconnecting
+        || (SelectedPort is not null && (!IsCustomBaudSelected ||
+            (int.TryParse(CustomBaudText, CultureInfo.InvariantCulture, out var baud) && baud >= 110)));
+
+    [RelayCommand(CanExecute = nameof(CanToggleConnection))]
+    public async Task ToggleConnectionAsync()
+    {
+        if (!CanToggleConnection()) return;
+        ConnectionErrorText = string.Empty;
+        if (IsConnected || ConnectionState == SessionConnectionState.Reconnecting)
+        {
+            StopLoopSend();
+            await Session.DisconnectAsync();
+            UpdateConnectionState(Session.State);
+            return;
+        }
+
+        try
+        {
+            ApplyFramingLive();
+            var settings = BuildCurrentSettings();
+            await Session.ConnectAsync(settings);
+            UpdateConnectionState(Session.State);
+            if (IsDraft)
+            {
+                IsDraft = false;
+                OnPropertyChanged(nameof(HasTerminal));
+                UpdateTitleAndSummaries();
+                FirstOpened?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        catch (Exception ex)
+        {
+            ConnectionErrorText = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    public void CloseSession() => _onCloseRequested(this);
+
+    [RelayCommand]
+    public async Task SendCurrentPayloadAsync()
+    {
+        await SendCustomPayloadAsync(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum, recordHistory: true);
+    }
+
+    public async Task SendCustomPayloadAsync(
+        string payloadText,
+        bool isHex,
+        bool enableEscape,
+        string lineEnding,
+        string checksumMode,
+        bool recordHistory = false)
+    {
+        SendErrorText = string.Empty;
+        if (!IsConnected)
+        {
+            SendErrorText = LocalizationService.IsChinese ? "请先打开串口再发送。" : "Open the serial port before sending.";
+            return;
+        }
+
+        try
+        {
+            var bytes = PayloadCodec.EncodeSendPayload(payloadText, isHex, enableEscape, lineEnding, checksumMode);
+            if (bytes.Length == 0)
+            {
+                return;
+            }
+
+            await Session.SendAsync(bytes);
+            if (recordHistory && !string.IsNullOrWhiteSpace(payloadText))
+            {
+                _onHistoryAdded(payloadText);
+                _historyCursor = -1;
+            }
+
+            var hexPrev = PayloadCodec.ToSpacedHex(bytes, 12) + (bytes.Length > 12 ? " …" : string.Empty);
+            TxPreviewText = (LocalizationService.IsChinese ? "已发送 " : "Sent ") + $"{bytes.Length} B: {hexPrev}";
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#89D185"));
+        }
+        catch (Exception ex)
+        {
+            SendErrorText = ex.Message;
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+        }
+    }
+
+    [RelayCommand]
+    public void ClearTerminal()
+    {
+        if (!_session.IsValueCreated) return;
+        RingBuffer.Clear();
+        Session.ResetStats();
+        LineCount = 0;
+        RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    public void TogglePause() => IsPaused = !IsPaused;
+
+    [RelayCommand]
+    public void SetAsciiDisplay() => IsHexDisplay = false;
+
+    [RelayCommand]
+    public void SetHexDisplay() => IsHexDisplay = true;
+
+    [RelayCommand]
+    public void SetSendAscii() => SendIsHex = false;
+
+    [RelayCommand]
+    public void SetSendHex() => SendIsHex = true;
+
+    [RelayCommand]
+    public void JumpToBottom() => RequestJumpToBottom?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    public void ToggleFindBar()
+    {
+        IsFindBarOpen = !IsFindBarOpen;
+        if (IsFindBarOpen)
+        {
+            RequestFocusFindBox?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            SearchQuery = string.Empty;
+            SearchMatchBadge = "—";
+            RequestSearch?.Invoke(this, (string.Empty, true));
+        }
+    }
+
+    [RelayCommand]
+    public void OpenFindBar()
+    {
+        IsFindBarOpen = true;
+        RequestFocusFindBox?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    public void CloseFindBar()
+    {
+        if (!IsFindBarOpen)
+        {
+            return;
+        }
+
+        IsFindBarOpen = false;
+        SearchQuery = string.Empty;
+        SearchMatchBadge = "—";
+        RequestSearch?.Invoke(this, (string.Empty, true));
+    }
+
+    [RelayCommand]
+    public void ToggleTxCollapsed() => IsTxCollapsed = !IsTxCollapsed;
+
+    [RelayCommand]
+    public async Task SendQuickPayloadAsync()
+    {
+        if (string.IsNullOrEmpty(QuickSendText))
+        {
+            return;
+        }
+
+        var payload = QuickSendText;
+        await SendCustomPayloadAsync(payload, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum, recordHistory: true);
+        if (string.IsNullOrEmpty(SendErrorText))
+        {
+            QuickSendText = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    public void ExecuteSearch() => RequestSearch?.Invoke(this, (SearchQuery, true));
+
+    [RelayCommand]
+    public void SearchPrevious() => RequestNavigateSearch?.Invoke(this, false);
+
+    [RelayCommand]
+    public void SearchNext() => RequestNavigateSearch?.Invoke(this, true);
+
+    [RelayCommand]
+    public async Task ToggleDiskLoggingAsync()
+    {
+        if (IsDraft) return;
+        if (IsLoggingToDisk)
+        {
+            await Session.StopDiskLoggingAsync();
+            IsLoggingToDisk = false;
+            return;
+        }
+
+        var dir = string.IsNullOrWhiteSpace(LogDirectory)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
+            : LogDirectory;
+
+        Session.StartDiskLogging(new LogWriterOptions
+        {
+            DirectoryPath = dir,
+            FilePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial",
+            Format = LogFormat,
+            StreamBufferBytes = 128 * 1024,
+            FlushIntervalMs = 300,
+            MaxFileSizeBytes = Math.Max(1, LogMaxFileSizeMb) * 1024L * 1024L,
+        });
+        IsLoggingToDisk = true;
+    }
+
+    [RelayCommand]
+    public async Task StartFileTransferAsync()
+    {
+        if (IsTransferring)
+        {
+            return;
+        }
+
+        if (!IsConnected || _activeTransportRef is null)
+        {
+            TransferStatusText = LocalizationService.IsChinese ? "请先打开串口" : "Open port first";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(TransferFilePath) || !File.Exists(TransferFilePath))
+        {
+            TransferStatusText = LocalizationService.IsChinese ? "请选择有效文件" : "Select a valid file";
+            return;
+        }
+
+        IsTransferring = true;
+        TransferPercent = 0;
+        TransferStatusText = LocalizationService.IsChinese ? "正在传输..." : "Transferring...";
+        _transferCts = new CancellationTokenSource();
+
+        var progress = new Progress<FileTransferProgress>(p =>
+        {
+            TransferPercent = p.Percent;
+            TransferStatusText = $"{p.StatusText} ({p.Percent:F1}% · {FormatRate(p.BytesPerSecond)} · Retries:{p.Retries})";
+        });
+
+        try
+        {
+            await SerialFileTransferEngine.SendFileAsync(
+                _activeTransportRef,
+                TransferFilePath,
+                TransferProtocol,
+                progress,
+                _transferCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            TransferStatusText = LocalizationService.IsChinese ? "已取消传输" : "Transfer canceled";
+        }
+        catch (Exception ex)
+        {
+            TransferStatusText = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            IsTransferring = false;
+            _transferCts?.Dispose();
+            _transferCts = null;
+        }
+    }
+
+    [RelayCommand]
+    public void CancelFileTransfer()
+    {
+        _transferCts?.Cancel();
+    }
+
+    /// <summary>
+    /// Called by the 30 Hz UI timer to refresh counters and signal the Skia terminal cleanly.
+    /// </summary>
+    public void RefreshUiTick()
+    {
+        if (IsDraft) return;
+        var st = Session.SampleStats();
+        LineCount = RingBuffer.GetStats().Count;
+        RxRateText = FormatRate(st.RxBytesPerSecond);
+        TxRateText = FormatRate(st.TxBytesPerSecond);
+        StatusRxBytesText = FormatBytes(st.TotalRxBytes);
+        StatusTxBytesText = FormatBytes(st.TotalTxBytes);
+        StatusRxFrames = st.TotalRxFrames;
+        StatusTxFrames = st.TotalTxFrames;
+        RxTotalText = $"RX: {StatusRxBytesText} ({st.TotalRxFrames:N0})";
+        TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
+        DroppedFrames = st.DroppedFrames;
+        DurationText = IsConnected ? FormatDuration(st.ConnectedDuration) : "—";
+        OnPropertyChanged(nameof(StatusDroppedFramesText));
+        OnPropertyChanged(nameof(HasDroppedFrames));
+        IsLoggingToDisk = st.IsLoggingToDisk;
+        LoggedBytesText = FormatBytes(st.LoggedBytes);
+
+        RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void UpdateTitleAndSummaries()
+    {
+        var statusDot = ConnectionState switch
+        {
+            SessionConnectionState.Connected => "●",
+            SessionConnectionState.Reconnecting => "◐",
+            _ => "○",
+        };
+
+        Title = IsDraft ? TabDisplayLabel : $"{statusDot} {TabDisplayLabel}";
+        OnPropertyChanged(nameof(TabDisplayLabel));
+        PortSummary = SelectedPort is { IsMock: true }
+            ? $"{SelectedPort.PortName} · {MockPreset}"
+            : SelectedPort?.PortName ?? "—";
+        var baudText = IsDraft && IsCustomBaudSelected
+            ? (string.IsNullOrWhiteSpace(CustomBaudText) ? "?" : CustomBaudText.Trim()) : null;
+        ParamsSummary = BuildCurrentSettings().ToShortSummary(baudText);
+        OnPropertyChanged(nameof(DraftSummary));
+
+        var hi = LocalizationService.IsChinese ? "高" : "H";
+        var lo = LocalizationService.IsChinese ? "低" : "L";
+        PinsSummary = $"DTR {(DtrEnabled ? hi : lo)} · RTS {(RtsEnabled ? hi : lo)}";
+        FramingSummary = BuildFramingOptions().ToShortSummary(LocalizationService.IsChinese);
+        OnPropertyChanged(nameof(OpenCloseButtonLabel));
+    }
+
+    public SerialPortSettings BuildCurrentSettings() => new()
+    {
+        PortName = SelectedPort?.PortName ?? string.Empty,
+        BaudRate = BaudRate,
+        DataBits = DataBits,
+        Parity = Parity,
+        StopBits = StopBits,
+        FlowControl = FlowControl,
+        DtrEnable = DtrEnabled,
+        RtsEnable = RtsEnabled,
+        AutoOpenOnStartup = AutoOpenOnStartup,
+        AutoReconnect = AutoReconnect,
+    };
+
+    public FramingOptions BuildFramingOptions()
+    {
+        byte[] header;
+        byte[] footer;
+        try { header = PayloadCodec.ParseHex(FramingHeaderHex); } catch { header = [0xAA, 0x55]; }
+        try { footer = PayloadCodec.ParseHex(FramingFooterHex); } catch { footer = [0x0D, 0x0A]; }
+
+        return new FramingOptions
+        {
+            Mode = FramingMode,
+            TimeoutMs = Math.Clamp(FramingTimeoutMs, 1, 5000),
+            FixedLengthBytes = Math.Clamp(FramingFixedLength, 1, 65536),
+            HeaderBytes = header,
+            FooterBytes = footer,
+        };
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        StopLoopSend();
+        _transferCts?.Cancel();
+        if (_session.IsValueCreated)
+        {
+            Session.FramesBatchProcessed -= OnFramesBatchProcessed;
+            await Session.DisposeAsync();
+        }
+    }
+
+    private ISerialTransport CreateTransport()
+    {
+        ISerialTransport transport = SelectedPort is { IsMock: true }
+            ? new MockSerialTransport(new MockSerialOptions
+            {
+                PortName = SelectedPort.PortName,
+                Preset = MockPreset,
+                ChunkSizeBytes = MockPreset == MockThroughputPreset.Extreme10MBps ? 32 * 1024 : 16 * 1024,
+                EnableLoopback = true,
+                UseAsciiTelemetryLines = true,
+            })
+            : new Win32SerialTransport();
+
+        _activeTransportRef = transport;
+        return transport;
+    }
+
+    private void ApplyFramingLive()
+    {
+        if (_session.IsValueCreated) Session.UpdateFraming(BuildFramingOptions());
+        UpdateTitleAndSummaries();
+    }
+
+    private void UpdateConnectionState(SessionConnectionState state)
+    {
+        ConnectionState = state;
+        IsConnected = state == SessionConnectionState.Connected;
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
+        StatusDotBrush = state switch
+        {
+            SessionConnectionState.Connected => new SolidColorBrush(Color.Parse("#3FB950")),
+            SessionConnectionState.Reconnecting => new SolidColorBrush(Color.Parse("#E89B3C")),
+            SessionConnectionState.Faulted => new SolidColorBrush(Color.Parse("#F85149")),
+            _ => new SolidColorBrush(Color.Parse("#6E7781")),
+        };
+
+        OnPropertyChanged(nameof(StatusConnectionText));
+        OnPropertyChanged(nameof(StatusConfigText));
+        OnPropertyChanged(nameof(IsStatusDurationVisible));
+
+        UpdateTitleAndSummaries();
+    }
+
+    private void ApplyPinStates(SerialPinStates pins)
+    {
+        CtsHigh = pins.Cts;
+        DsrHigh = pins.Dsr;
+        DcdHigh = pins.Dcd;
+        RiHigh = pins.Ri;
+    }
+
+    private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
+    {
+        if (direction != FrameDirection.Rx)
+        {
+            return;
+        }
+
+        // Sample up to 8 frames per batch for protocol/auto-reply to preserve 10 MB/s pipeline headroom
+        var limit = Math.Min(slices.Length, 8);
+        for (var i = 0; i < limit; i++)
+        {
+            var slice = slices[i];
+            var frame = payload.Slice(slice.Offset, slice.Length);
+
+            if (_protocolParser.TryParse(frame, out var parsed) && parsed is not null)
+            {
+                _onParsedFrame(parsed);
+            }
+
+            var actions = _autoResponder.EvaluateRxFrame(frame);
+            if (actions.Count > 0)
+            {
+                foreach (var act in actions)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            if (act.DelayMs > 0)
+                            {
+                                await Task.Delay(act.DelayMs).ConfigureAwait(false);
+                            }
+
+                            if (Session.IsConnected)
+                            {
+                                await Session.SendAsync(act.Payload).ConfigureAwait(false);
+                            }
+                        }
+                        catch
+                        {
+                            // Ignore transient send faults from background auto-reply
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    private void StartLoopSend()
+    {
+        StopLoopSend();
+        _loopSendCts = new CancellationTokenSource();
+        var ct = _loopSendCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var delay = Math.Clamp(LoopIntervalMs, 20, 60_000);
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    if (IsConnected)
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(SendCurrentPayloadAsync);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    private void StopLoopSend()
+    {
+        if (_loopSendCts is not null)
+        {
+            _loopSendCts.Cancel();
+            _loopSendCts.Dispose();
+            _loopSendCts = null;
+        }
+
+        if (IsLoopSending)
+        {
+            IsLoopSending = false;
+        }
+    }
+
+    private static string FormatRate(double bps) => bps switch
+    {
+        >= 1024 * 1024 => $"{bps / (1024 * 1024):F2} MB/s",
+        >= 1024 => $"{bps / 1024:F1} KB/s",
+        _ => $"{bps:F0} B/s",
+    };
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024 * 1024):F2} GB",
+        >= 1024L * 1024 => $"{bytes / (1024.0 * 1024):F2} MB",
+        >= 1024L => $"{bytes / 1024.0:F1} KB",
+        _ => $"{bytes} B",
+    };
+
+    private static string FormatDuration(TimeSpan duration) =>
+        $"{(long)duration.TotalHours}:{duration.Minutes:D2}:{duration.Seconds:D2}";
+}

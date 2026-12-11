@@ -1,0 +1,281 @@
+using System.Globalization;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Models;
+using Avalonia.Controls.ApplicationLifetimes;
+
+namespace HaGemiSerial.App.Services;
+
+internal enum VisualVerificationScene
+{
+    DarkEmpty,
+    DarkDraft,
+    LightDraft,
+}
+
+internal sealed class VisualVerificationOptions
+{
+    private const string DataDirectoryEnvironmentVariable = "HAGEMISERIAL_DATA_DIR";
+
+    private readonly string _dataDirectory;
+
+    private VisualVerificationOptions(
+        VisualVerificationScene scene,
+        string outputPath,
+        string portsPath,
+        IReadOnlyList<SerialPortInfo> ports,
+        int width,
+        int height)
+    {
+        Scene = scene;
+        OutputPath = outputPath;
+        PortsPath = portsPath;
+        Ports = ports;
+        Width = width;
+        Height = height;
+        _dataDirectory = Path.Combine(Path.GetTempPath(), "HaGemiSerial.VisualVerification", Guid.NewGuid().ToString("N"));
+    }
+
+    public VisualVerificationScene Scene { get; }
+    public string OutputPath { get; }
+    public string PortsPath { get; }
+    public IReadOnlyList<SerialPortInfo> Ports { get; }
+    public int Width { get; }
+    public int Height { get; }
+
+    public static VisualVerificationOptions? Parse(string[] args)
+    {
+        string? sceneText = null;
+        string? outputPath = null;
+        string? portsPath = null;
+        var hasVerificationArgument = false;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--capture-scene":
+                    hasVerificationArgument = true;
+                    sceneText = RequireValue(args, ref i, "--capture-scene");
+                    break;
+                case "--capture-output":
+                    hasVerificationArgument = true;
+                    outputPath = RequireValue(args, ref i, "--capture-output");
+                    break;
+                case "--capture-ports":
+                    hasVerificationArgument = true;
+                    portsPath = RequireValue(args, ref i, "--capture-ports");
+                    break;
+            }
+        }
+
+        if (!hasVerificationArgument)
+        {
+            return null;
+        }
+
+        var normalizedScene = sceneText?.Replace("-", string.Empty, StringComparison.Ordinal);
+        if (!Enum.TryParse<VisualVerificationScene>(normalizedScene, ignoreCase: true, out var scene))
+        {
+            throw new ArgumentException("Capture scene must be DarkEmpty, DarkDraft, or LightDraft.");
+        }
+
+        if (string.IsNullOrWhiteSpace(outputPath) || string.IsNullOrWhiteSpace(portsPath))
+        {
+            throw new ArgumentException("Capture mode requires --capture-output and --capture-ports.");
+        }
+
+        var absolutePortsPath = Path.GetFullPath(portsPath);
+        if (!File.Exists(absolutePortsPath))
+        {
+            throw new FileNotFoundException("The fixed port enumeration file does not exist.", absolutePortsPath);
+        }
+
+        var ports = LoadReferencePorts(absolutePortsPath);
+        var absoluteOutputPath = Path.GetFullPath(outputPath);
+        var outputDirectory = Path.GetDirectoryName(absoluteOutputPath);
+        if (string.IsNullOrEmpty(outputDirectory))
+        {
+            throw new ArgumentException("Capture output must have a parent directory.");
+        }
+
+        Directory.CreateDirectory(outputDirectory);
+        return new VisualVerificationOptions(scene, absoluteOutputPath, absolutePortsPath, ports, 1280, 800);
+    }
+
+    public void PrepareIsolatedSettings()
+    {
+        Directory.CreateDirectory(_dataDirectory);
+        Environment.SetEnvironmentVariable(DataDirectoryEnvironmentVariable, _dataDirectory);
+
+        var settings = AppSettings.CreateDefault() with
+        {
+            Language = "zh-CN",
+            IsDarkTheme = Scene != VisualVerificationScene.LightDraft,
+            BackdropMode = AppBackdropMode.Solid,
+            LeftDrawerWidth = 285,
+        };
+        new AppConfigStore(_dataDirectory).Save(settings);
+    }
+
+    public void ConfigureWindow(Window window)
+    {
+        window.Width = Width;
+        window.Height = Height;
+        window.CanResize = false;
+        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+    }
+
+    public void ScheduleCapture(
+        Window window,
+        MainWindowViewModel viewModel,
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (Scene != VisualVerificationScene.DarkEmpty)
+        {
+            viewModel.AddNewSession();
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            try
+            {
+                Capture(window);
+                Console.WriteLine(FormattableString.Invariant(
+                    $"Captured {Scene} at {Width}x{Height}; render scaling={window.RenderScaling:0.##}; output={OutputPath}"));
+                desktop.Shutdown(0);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine($"Visual verification capture failed: {exception}");
+                desktop.Shutdown(2);
+            }
+        };
+        timer.Start();
+    }
+
+    public void CleanUp()
+    {
+        try
+        {
+            if (Directory.Exists(_dataDirectory))
+            {
+                Directory.Delete(_dataDirectory, recursive: true);
+            }
+        }
+        catch (IOException exception)
+        {
+            Console.Error.WriteLine($"Could not remove temporary verification settings: {exception.Message}");
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            Console.Error.WriteLine($"Could not remove temporary verification settings: {exception.Message}");
+        }
+    }
+
+    private void Capture(Window window)
+    {
+        var bounds = window.Bounds;
+        if (Math.Abs(bounds.Width - Width) > 0.1 || Math.Abs(bounds.Height - Height) > 0.1)
+        {
+            throw new InvalidOperationException(
+                FormattableString.Invariant($"Window client bounds were {bounds.Width:0.##}x{bounds.Height:0.##}, expected {Width}x{Height}."));
+        }
+
+        using var bitmap = new RenderTargetBitmap(new PixelSize(Width, Height), new Vector(96, 96));
+        bitmap.Render(window);
+        bitmap.Save(OutputPath, PngBitmapEncoderOptions.Default);
+
+        using var check = new Avalonia.Media.Imaging.Bitmap(OutputPath);
+        if (check.PixelSize.Width != Width || check.PixelSize.Height != Height)
+        {
+            throw new InvalidDataException($"Saved image size was {check.PixelSize.Width}x{check.PixelSize.Height}.");
+        }
+    }
+
+    private static string RequireValue(string[] args, ref int index, string option)
+    {
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"{option} requires a value.");
+        }
+
+        return args[++index];
+    }
+
+    private static List<SerialPortInfo> LoadReferencePorts(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("The fixed port enumeration must be a JSON array.");
+        }
+
+        var ports = new List<SerialPortInfo>();
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            var portName = ReadString(item, "portName");
+            if (string.IsNullOrWhiteSpace(portName))
+            {
+                throw new InvalidDataException("Each fixed port must have a portName.");
+            }
+
+            ports.Add(new SerialPortInfo
+            {
+                PortName = portName,
+                FriendlyName = ReadString(item, "label") ?? portName,
+                Vid = ReadHex(item, "vid"),
+                Pid = ReadHex(item, "pid"),
+                Manufacturer = ReadString(item, "manufacturer"),
+                ProductName = ReadString(item, "product"),
+                SerialNumber = ReadString(item, "serialNumber"),
+            });
+        }
+
+        if (ports.Count == 0)
+        {
+            throw new InvalidDataException("The fixed port enumeration is empty.");
+        }
+
+        return ports;
+    }
+
+    private static string? ReadString(JsonElement element, string propertyName)
+    {
+        return TryGetProperty(element, propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    private static string? ReadHex(JsonElement element, string propertyName)
+    {
+        if (!TryGetProperty(element, propertyName, out var value) || value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number))
+        {
+            return null;
+        }
+
+        return number.ToString("X4", CultureInfo.InvariantCulture);
+    }
+
+    private static bool TryGetProperty(JsonElement element, string propertyName, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+}

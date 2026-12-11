@@ -1,0 +1,302 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+
+  <!-- Titlebar Action Buttons (VS Code 38px full-height flat buttons) -->
+  <Style Selector="Button.tb-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+  </Style>
+  <Style Selector="Button.tb-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1AFFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- Titlebar Window Caption Buttons (46px VS Code / Windows native cadence) -->
+  <Style Selector="Button.win-caption">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Width" Value="46" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+  </Style>
+  <Style Selector="Button.win-caption:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1AFFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#E81123" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Ghost Icon Button -->
+  <Style Selector="Button.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="5,3" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+  </Style>
+  <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- VS Code Primary Accent Button (26px uniform ctl-h, 7px radius) -->
+  <Style Selector="Button.accent">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+  <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- FeiyuSerial / VS Code Secondary Button (26px ctl-h, 7px radius, #3C3C3C) -->
+  <Style Selector="Button.compact">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+  </Style>
+  <Style Selector="Button.compact:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- Square Icon Button (26x26) -->
+  <Style Selector="Button.icon-btn">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+  </Style>
+  <Style Selector="Button.icon-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector="Button.icon-btn.gact">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+  </Style>
+  <Style Selector="Button.icon-btn.gact:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- VS Code Activity Bar (48px wide, 2px left blue indicator bar!) -->
+  <Style Selector="Button.activity">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="#858585" />
+  </Style>
+  <Style Selector="Button.activity:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#10FFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.activity.active">
+    <!-- FeiyuSerial places the active left indicator at left:-9px, i.e. clipped off the bar,
+         so the visible active state is only the white icon (golden dark-draft shows no blue bar). -->
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- FeiyuSerial Segmented Toggle (ASCII | HEX) -->
+  <Style Selector="Button.seg">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="MinHeight" Value="20" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+  </Style>
+  <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#10FFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.seg.active">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <!-- FeiyuSerial flat accordion: left chevron + section icon + title + meta (no heavy header boxes) -->
+  <Style Selector="Expander.accordion">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Background="Transparent">
+          <ToggleButton Name="PART_Header" Focusable="False"
+                        Background="Transparent" BorderThickness="0"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        Padding="8,9,12,9"
+                        IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+            <Grid ColumnDefinitions="Auto,*">
+              <Path Name="Chev" Grid.Column="0" Width="9" Height="9" Margin="0,0,7,0"
+                    VerticalAlignment="Center" Stretch="Uniform"
+                    Data="{StaticResource IconChevron}" Fill="Transparent"
+                    Stroke="{DynamicResource Brush.TextSecondary}"
+                    StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+              <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+            </Grid>
+          </ToggleButton>
+          <Border Padding="12,2,12,20" IsVisible="{TemplateBinding IsExpanded}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+          </Border>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+  <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header:checked Path#Chev">
+    <Setter Property="RenderTransform">
+      <RotateTransform Angle="90" />
+    </Setter>
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+  </Style>
+
+  <!-- Uniform 26px Input & ComboBox Controls (FeiyuSerial ctl-h 26px, radius 7px) -->
+  <Style Selector="TextBox.compact">
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="7,3" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox.compact:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+  <Style Selector="ComboBox.compact">
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <!-- Resizer Hover Accent (VS Code / FeiyuSerial splitter feel) -->
+  <Style Selector="GridSplitter.vs-splitter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="GridSplitter.vs-splitter:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+
+  <!-- FeiyuSerial Unified Tab Pill Styles (.tab / .tab.active / .tab-new) -->
+  <Style Selector="Border.feiyu-tab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1,2,1,1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="9,0,6,0" />
+    <Setter Property="Margin" Value="0,0,2,0" />
+  </Style>
+  <Style Selector="Border.feiyu-tab:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+  <Style Selector="Border.feiyu-tab.active">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+  </Style>
+
+  <!-- FeiyuSerial Command Palette Row Active State -->
+  <Style Selector="Button.palette-row">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.palette-row:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+  <Style Selector="Button.palette-row.selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
+  </Style>
+
+  <!-- FeiyuSerial Tree Row (Open Connections List) -->
+  <Style Selector="Border.tree-row">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="Margin" Value="0,1" />
+  </Style>
+  <Style Selector="Border.tree-row:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+  <Style Selector="Border.tree-row.active">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+
+  <!-- The reference reserves room for the counter fields so changing byte counts
+       cannot pull the right edge of the status bar toward the center. -->
+  <Style Selector="Border.stat-rx">
+    <Setter Property="MinWidth" Value="222" />
+  </Style>
+  <Style Selector="Border.stat-tx">
+    <Setter Property="MinWidth" Value="104" />
+  </Style>
+  <Style Selector="Border.stat-uptime">
+    <Setter Property="MinWidth" Value="120" />
+  </Style>
+</Styles>

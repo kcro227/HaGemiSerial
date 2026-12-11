@@ -1,0 +1,92 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="using:System">
+  <sys:String x:Key="Loc.AppName">HaGemiSerial</sys:String>
+  <sys:String x:Key="Loc.LangSwitch">中</sys:String>
+  <sys:String x:Key="Loc.Nav.Connections">Connections</sys:String>
+  <sys:String x:Key="Loc.Nav.QuickCommands">Quick Commands</sys:String>
+  <sys:String x:Key="Loc.Nav.Protocols">Protocol &amp; Script</sys:String>
+  <sys:String x:Key="Loc.Nav.FilesAndLogs">Files &amp; Logging</sys:String>
+  <sys:String x:Key="Loc.Nav.Highlights">Highlights</sys:String>
+  <sys:String x:Key="Loc.Nav.Settings">Settings</sys:String>
+
+  <sys:String x:Key="Loc.Connections.OpenList">OPEN CONNECTIONS</sys:String>
+  <sys:String x:Key="Loc.Connections.NewSession">New Session</sys:String>
+  <sys:String x:Key="Loc.Connections.NewMock">New Mock Stress</sys:String>
+  <sys:String x:Key="Loc.Connections.SplitRight">Split Pane</sys:String>
+  <sys:String x:Key="Loc.Connections.PortSection">Port</sys:String>
+  <sys:String x:Key="Loc.Connections.ParamsSection">Parameters</sys:String>
+  <sys:String x:Key="Loc.Connections.PinsSection">Signal Lines</sys:String>
+  <sys:String x:Key="Loc.Connections.FramingSection">Framing</sys:String>
+  <sys:String x:Key="Loc.Connections.Open">Open Port</sys:String>
+  <sys:String x:Key="Loc.Connections.Close">Close Port</sys:String>
+  <sys:String x:Key="Loc.Connections.AutoOpen">Open port on startup</sys:String>
+  <sys:String x:Key="Loc.Connections.AutoReconnect">Auto reconnect on unplug</sys:String>
+  <sys:String x:Key="Loc.Connections.BaudRate">Baud Rate</sys:String>
+  <sys:String x:Key="Loc.Connections.DataBits">Data Bits</sys:String>
+  <sys:String x:Key="Loc.Connections.Parity">Parity</sys:String>
+  <sys:String x:Key="Loc.Connections.StopBits">Stop Bits</sys:String>
+  <sys:String x:Key="Loc.Connections.FlowControl">Flow Control</sys:String>
+  <sys:String x:Key="Loc.Connections.MockRate">Mock Speed Preset</sys:String>
+  <sys:String x:Key="Loc.Connections.FramingMode">Framing Mode</sys:String>
+  <sys:String x:Key="Loc.Connections.TimeoutMs">Timeout (ms)</sys:String>
+  <sys:String x:Key="Loc.Connections.FixedLen">Fixed (bytes)</sys:String>
+  <sys:String x:Key="Loc.Connections.HeaderHex">Header (HEX)</sys:String>
+  <sys:String x:Key="Loc.Connections.FooterHex">Footer (HEX)</sys:String>
+
+  <sys:String x:Key="Loc.Terminal.SearchPlaceholder">Search logs (Enter to jump)...</sys:String>
+  <sys:String x:Key="Loc.Terminal.Pause">Pause</sys:String>
+  <sys:String x:Key="Loc.Terminal.Resume">Resume</sys:String>
+  <sys:String x:Key="Loc.Terminal.Clear">Clear</sys:String>
+  <sys:String x:Key="Loc.Terminal.Timestamp">Time</sys:String>
+  <sys:String x:Key="Loc.Terminal.LineMode">Lines</sys:String>
+  <sys:String x:Key="Loc.Terminal.JumpBottom">Jump to Latest</sys:String>
+
+  <sys:String x:Key="Loc.Send.LineEnding">EOL</sys:String>
+  <sys:String x:Key="Loc.Send.Escape">Escape</sys:String>
+  <sys:String x:Key="Loc.Send.Checksum">CRC</sys:String>
+  <sys:String x:Key="Loc.Send.Loop">Loop(ms)</sys:String>
+  <sys:String x:Key="Loc.Send.History">History</sys:String>
+  <sys:String x:Key="Loc.Send.Button">Send</sys:String>
+  <sys:String x:Key="Loc.Send.InputPlaceholder">Type payload (Ctrl+Enter to send; HEX mode e.g. AA 55 01)...</sys:String>
+
+  <sys:String x:Key="Loc.Quick.Add">Add Command</sys:String>
+  <sys:String x:Key="Loc.Quick.Send">Send</sys:String>
+  <sys:String x:Key="Loc.Quick.Delete">Delete</sys:String>
+
+  <sys:String x:Key="Loc.Highlight.Title">Keyword Highlight Rules</sys:String>
+  <sys:String x:Key="Loc.Highlight.Add">Add Rule</sys:String>
+  <sys:String x:Key="Loc.Highlight.Export">Export JSON</sys:String>
+  <sys:String x:Key="Loc.Highlight.Import">Import JSON</sys:String>
+
+  <sys:String x:Key="Loc.Proto.ParserTitle">Structured Protocol Parser</sys:String>
+  <sys:String x:Key="Loc.Proto.AutoReplyTitle">Auto-Reply &amp; JS Automation</sys:String>
+
+  <sys:String x:Key="Loc.File.DiskLogTitle">High-Speed Background Disk Logger</sys:String>
+  <sys:String x:Key="Loc.File.TransferTitle">Serial File Transfer (Raw / X / Y / ZModem)</sys:String>
+  <sys:String x:Key="Loc.File.StartLog">Start Logging</sys:String>
+  <sys:String x:Key="Loc.File.StopLog">Stop Logging</sys:String>
+  <sys:String x:Key="Loc.File.StartTransfer">Start Transfer</sys:String>
+  <sys:String x:Key="Loc.File.CancelTransfer">Cancel</sys:String>
+
+  <sys:String x:Key="Loc.Settings.Title">Global Settings &amp; Theme</sys:String>
+  <sys:String x:Key="Loc.Settings.Theme">Appearance &amp; Material</sys:String>
+  <sys:String x:Key="Loc.Settings.Colors">Custom Palette</sys:String>
+  <sys:String x:Key="Loc.Settings.Fonts">Fonts &amp; Performance</sys:String>
+  <sys:String x:Key="Loc.Settings.Save">Save Settings</sys:String>
+
+  <sys:String x:Key="Loc.Status.Disconnected">Disconnected</sys:String>
+  <sys:String x:Key="Loc.Status.Reconnecting">Reconnecting...</sys:String>
+  <sys:String x:Key="Loc.Status.Logging">Logging</sys:String>
+  <sys:String x:Key="Loc.Status.NotLogging">Idle</sys:String>
+  <sys:String x:Key="Loc.Draft.Title">New connection</sys:String>
+  <sys:String x:Key="Loc.Draft.Hint">Open a port to make it the current tab. Parameters are in the sidebar.</sys:String>
+  <sys:String x:Key="Loc.Draft.Open">Open port</sys:String>
+  <sys:String x:Key="Loc.Draft.Custom">Custom</sys:String>
+  <sys:String x:Key="Loc.Draft.CustomOption">Custom…</sys:String>
+  <sys:String x:Key="Loc.Draft.None">None</sys:String>
+  <sys:String x:Key="Loc.Draft.Odd">Odd</sys:String>
+  <sys:String x:Key="Loc.Draft.Even">Even</sys:String>
+  <sys:String x:Key="Loc.Draft.Software">Software XON/XOFF</sys:String>
+  <sys:String x:Key="Loc.Draft.Hardware">Hardware RTS/CTS</sys:String>
+</ResourceDictionary>

@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:views="using:HaGemiSerial.App.Views" x:Class="HaGemiSerial.App.Views.DraftConnectionView"
+             x:DataType="vm:SessionDocumentViewModel">
+  <UserControl.Resources>
+    <views:DraftChoiceTemplate x:Key="ChoiceText" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="TextBlock.field-label">
+      <Setter Property="MinWidth" Value="56" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    </Style>
+    <Style Selector="ComboBox.compact">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="7,0,0,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="ItemTemplate" Value="{StaticResource ChoiceText}" />
+      <Setter Property="SelectionBoxItemTemplate" Value="{StaticResource ChoiceText}" />
+    </Style>
+    <Style Selector="CheckBox.signal">
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="9" Margin="4,0,0,0" VerticalAlignment="Center">
+            <Border Name="SignalBox" Width="14" Height="14" CornerRadius="3" BorderThickness="1"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}" Background="{DynamicResource Brush.BgInput}">
+              <PathIcon Name="SignalCheck" Foreground="White" Width="9" Height="8" IsVisible="False"
+                        Data="M0 4 L1.4 2.6 L3.5 4.7 L7.8 0 L9.2 1.3 L3.5 7.5 Z" />
+            </Border>
+            <ContentPresenter Content="{TemplateBinding Content}" FontSize="13" VerticalAlignment="Center" />
+          </StackPanel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="CheckBox.signal:checked /template/ Border#SignalBox">
+      <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    </Style>
+    <Style Selector="CheckBox.signal:checked /template/ PathIcon#SignalCheck">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Border Name="ViewportInset" Padding="24,72,24,24">
+      <StackPanel MaxWidth="460" Spacing="10">
+        <TextBlock Text="{DynamicResource Loc.Draft.Title}" FontSize="18" FontWeight="SemiBold" LineHeight="24"
+                   Foreground="{DynamicResource Brush.TextPrimary}" />
+        <TextBlock Text="{DynamicResource Loc.Draft.Hint}" FontSize="13" LineHeight="21.45" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextMuted}" />
+        <Grid ColumnDefinitions="Auto,8,*" Margin="0,0,0,7">
+          <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.PortSection}" />
+          <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{DynamicResource Loc.Connections.PortSection}"
+                    ItemsSource="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AvailablePorts}"
+                    SelectedItem="{Binding SelectedPort, Mode=TwoWay}" />
+        </Grid>
+        <StackPanel>
+          <WrapPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,6,7">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.BaudRate}" />
+              <ComboBox Classes="compact" Width="86" ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}"
+                        AutomationProperties.Name="{DynamicResource Loc.Connections.BaudRate}"
+                        SelectedItem="{Binding SelectedBaudPreset, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7" IsVisible="{Binding IsCustomBaudSelected}">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Draft.Custom}" />
+              <TextBox Classes="compact" Width="125" Height="26" FontFamily="{DynamicResource Font.Terminal}"
+                       AutomationProperties.Name="{DynamicResource Loc.Draft.Custom}" Text="{Binding CustomBaudText}" />
+            </StackPanel>
+          </WrapPanel>
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.DataBits}" />
+              <ComboBox Classes="compact" Width="44" Padding="2,0,0,0" AutomationProperties.Name="{DynamicResource Loc.Connections.DataBits}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.DraftDataBitsOptions}"
+                        SelectedItem="{Binding DraftDataBits, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.StopBits}" />
+              <ComboBox Classes="compact" Width="44" Padding="2,0,0,0" AutomationProperties.Name="{DynamicResource Loc.Connections.StopBits}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.DraftStopBitsOptions}"
+                        SelectedItem="{Binding DraftStopBits, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.Parity}" />
+              <ComboBox Classes="compact" Width="75" AutomationProperties.Name="{DynamicResource Loc.Connections.Parity}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
+              <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.FlowControl}" />
+              <ComboBox Classes="compact" Width="128" AutomationProperties.Name="{DynamicResource Loc.Connections.FlowControl}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl, Mode=TwoWay}" />
+            </StackPanel>
+          </WrapPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+            <CheckBox Classes="signal" Content="DTR" IsChecked="{Binding DtrEnabled}" />
+            <CheckBox Classes="signal" Content="RTS" IsChecked="{Binding RtsEnabled}" />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Text="{Binding DraftSummary}" FontSize="12" MinHeight="14.4" TextWrapping="Wrap"
+                   FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextMuted}" />
+        <Button Classes="accent" HorizontalAlignment="Left" Padding="18,0" Height="26" FontSize="13"
+                Content="{DynamicResource Loc.Draft.Open}" Command="{Binding ToggleConnectionCommand}" />
+        <TextBlock Text="{Binding ConnectionErrorText}" TextWrapping="Wrap" Foreground="#F14C4C"
+                   IsVisible="{Binding ConnectionErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Border>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,398 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:ctrl="using:HaGemiSerial.App.Controls"
+             xmlns:views="using:HaGemiSerial.App.Views"
+             x:Class="HaGemiSerial.App.Views.EditorGroupView"
+             x:DataType="vm:EditorGroupViewModel"
+             Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
+             Classes.find-open="{Binding ActiveTab.IsFindBarOpen}"
+             PointerPressed="OnPanePointerPressed">
+  <UserControl.Styles>
+    <Style Selector="Border.editor-group-toolbar">
+      <Setter Property="Height" Value="35" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <!-- The reference keeps the RX tools over the terminal in focus mode. If Find is open,
+         put them back into the header row so they do not cover the search field. -->
+    <Style Selector="UserControl.focus Border.editor-group-toolbar">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,8,14,0" />
+      <Setter Property="Panel.ZIndex" Value="2" />
+    </Style>
+    <Style Selector="UserControl.focus.find-open Border.editor-group-toolbar">
+      <Setter Property="Grid.Row" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="Panel.ZIndex" Value="0" />
+    </Style>
+    <Style Selector="UserControl.focus Grid.tab-strip">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.focus Border.rx-display-mode">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.focus Grid.tx-pane">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="TextBlock.g-port">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.focus TextBlock.g-port">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+  <Panel Background="{DynamicResource Brush.BgDeep}">
+    <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto" Margin="0,8,0,8">
+      <!-- ==================== 1. FEIYU UNIFIED 35px TAB-AND-TOOLS CARD BAR ==================== -->
+      <Border Classes="editor-group-toolbar" Padding="6,0"
+              Background="{DynamicResource Brush.BgSidebar}"
+              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="7">
+        <Border.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="新建连接 (Ctrl+N)" Command="{Binding AddTabCommand}" />
+            <MenuItem Header="收掉这一栏（并入相邻栏）" IsVisible="{Binding IsSecondaryPane}" Command="{Binding MergePaneAwayCommand}" />
+          </ContextMenu>
+        </Border.ContextMenu>
+
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <!-- Left: Scrollable Tab Strip + Pinned [+] New Tab Button -->
+          <Grid Grid.Column="0" Classes="tab-strip" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding Tabs}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SessionDocumentViewModel">
+                    <Border Classes="feiyu-tab" Classes.active="{Binding IsActiveTab}">
+                      <Border.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="{Binding OpenCloseButtonLabel}" Command="{Binding ToggleConnectionCommand}" />
+                          <MenuItem Header="向右分栏打开"
+                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SplitTabRightCommand}"
+                                    CommandParameter="{Binding}" />
+                          <MenuItem Header="收掉这一栏（并入相邻栏）"
+                                    IsVisible="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).IsSecondaryPane}"
+                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).MergePaneAwayCommand}" />
+                          <Separator />
+                          <MenuItem Header="关闭标签" Foreground="#F14C4C"
+                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                                    CommandParameter="{Binding}" />
+                        </ContextMenu>
+                      </Border.ContextMenu>
+
+                      <Grid RowDefinitions="2,*">
+                        <!-- Top 2px VS Code Active Tab Focus Bar -->
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Focus}"
+                                IsVisible="{Binding IsActiveTab}" CornerRadius="2,2,0,0" Margin="-9,-2,-6,0" />
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                          <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                          <Button Classes="ghost" Padding="0" VerticalAlignment="Center"
+                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SelectTabCommand}"
+                                  CommandParameter="{Binding}">
+                            <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12.5"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                          </Button>
+                          <Button Classes="ghost" Padding="3,0" VerticalAlignment="Center"
+                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                                  CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
+                            <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+                          </Button>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Pinned [+] New Tab Button (never scrolls out of sight!) -->
+            <Button Grid.Column="1" Classes="ghost" Width="26" Height="26" Padding="0" Margin="2,0,4,0"
+                    IsVisible="{Binding IsSecondaryPane}"
+                    Command="{Binding AddTabCommand}" ToolTip.Tip="新建连接 (Ctrl+N)">
+              <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <!-- Right: Merged Tab Tools (Port, Line Count, Find, Pause, Clear, ASCII|HEX) -->
+          <StackPanel Grid.Column="2" DataContext="{Binding ToolbarSession}"
+                      Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="8,0,0,0">
+            <TextBlock Classes="g-port" Text="{Binding SelectedPort.PortName}"
+                       FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextPrimary}"
+                       MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+              <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}">
+                <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
+                <Run Text=" 行" />
+              </TextBlock>
+            </Border>
+
+            <Button Classes="icon-btn" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
+              <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" />
+            </Button>
+
+            <Button Classes="compact" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" />
+                <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="compact" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+
+            <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                    BorderThickness="1" CornerRadius="5" Padding="2" Height="26">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
+                <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
+              </StackPanel>
+            </Border>
+
+            <Button Classes="compact"
+                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTerminalModeUnavailableCommand}"
+                    ToolTip.Tip="VT/ANSI 串口终端尚未实现"
+                    Content="终端" />
+
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- ==================== 2. FLOATING 10px ROUNDED RX TERMINAL CARD ==================== -->
+      <views:DraftConnectionView Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding IsDraft, FallbackValue=False}"/>
+      <Border Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
+              Background="{DynamicResource Brush.BgEditor}"
+              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+              CornerRadius="10" ClipToBounds="True" MinHeight="96">
+        <Grid RowDefinitions="Auto,*">
+          <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
+          <Border Grid.Row="0" IsVisible="{Binding IsFindBarOpen}"
+                  Background="{DynamicResource Brush.BgSidebar}"
+                  BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                  Padding="10,6">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+              <TextBox Name="SearchBox" Grid.Column="0" Classes="compact" Text="{Binding SearchQuery}"
+                       PlaceholderText="{DynamicResource Loc.Terminal.SearchPlaceholder}"
+                       KeyDown="OnSearchBoxKeyDown" />
+              <TextBlock Grid.Column="1" Text="{Binding SearchMatchBadge}" FontFamily="{DynamicResource Font.Terminal}"
+                         FontSize="12" Foreground="{DynamicResource Brush.TextMuted}"
+                         VerticalAlignment="Center" Margin="10,0,8,0" MinWidth="44" TextAlignment="Right" />
+              <Button Grid.Column="2" Classes="icon-btn" Margin="0,0,4,0" Command="{Binding SearchPreviousCommand}" ToolTip.Tip="上一个 (Shift+Enter)">
+                <TextBlock Text="▲" FontSize="9" />
+              </Button>
+              <Button Grid.Column="3" Classes="icon-btn" Margin="0,0,4,0" Command="{Binding SearchNextCommand}" ToolTip.Tip="下一个 (Enter)">
+                <TextBlock Text="▼" FontSize="9" />
+              </Button>
+              <Button Grid.Column="4" Classes="icon-btn" Command="{Binding CloseFindBarCommand}" ToolTip.Tip="关闭 (Esc)">
+                <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <!-- Skia GPU Virtualized Terminal + ScrollBar + Feiyu RX Context Menu + Jump Button -->
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+            <ctrl:VirtualTerminalControl Name="TerminalControl" Grid.Column="0">
+              <ctrl:VirtualTerminalControl.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
+                  <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
+                  <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
+                  <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
+                  <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
+                  <Separator />
+                  <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
+                </ContextMenu>
+              </ctrl:VirtualTerminalControl.ContextMenu>
+            </ctrl:VirtualTerminalControl>
+
+            <ScrollBar Name="TerminalScrollBar" Grid.Column="1" Orientation="Vertical"
+                       Minimum="0" Maximum="0" Value="0" ViewportSize="20"
+                       SmallChange="1" LargeChange="20" AllowAutoHide="False"
+                       ValueChanged="OnScrollBarValueChanged" />
+
+            <Button Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="0,0,18,14" Classes="accent" CornerRadius="5" Padding="12,5"
+                    IsVisible="{Binding !IsAtBottom}" Command="{Binding JumpToBottomCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
+                <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <!-- ==================== 3–4. COLLAPSIBLE TX PANE ==================== -->
+      <Grid Classes="tx-pane" Grid.Row="2" RowDefinitions="Auto,Auto">
+      <!-- ==================== 3. FEIYU SNAP-COLLAPSIBLE TX ROW SPLITTER ==================== -->
+      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="7" Margin="6,2" CornerRadius="3"
+              Background="Transparent" Cursor="SizeNorthSouth"
+              PointerPressed="OnTxSplitterPointerPressed"
+              PointerMoved="OnTxSplitterPointerMoved"
+              PointerReleased="OnTxSplitterPointerReleased"
+              PointerEntered="OnTxSplitterPointerEntered"
+              PointerExited="OnTxSplitterPointerExited"
+              ToolTip.Tip="拖动调整发送区高度（拖到最底部自动折叠成快捷条）" />
+
+      <!-- ==================== 4. FLOATING 10px ROUNDED COLLAPSIBLE TX SEND CARD ==================== -->
+      <Border Name="TxCard" Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
+              Background="{DynamicResource Brush.BgEditor}"
+              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+              CornerRadius="10" ClipToBounds="True" MinHeight="38">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <!-- TX Toolbar Header -->
+          <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
+                  BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                  MinHeight="36" Padding="10,4">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <!-- Left Options -->
+              <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                        BorderThickness="1" CornerRadius="5" Padding="2" Height="26" Margin="0,0,10,0">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button Classes="seg" Classes.active="{Binding !SendIsHex}" Content="ASCII" Command="{Binding SetSendAsciiCommand}" />
+                    <Button Classes="seg" Classes.active="{Binding SendIsHex}" Content="HEX" Command="{Binding SetSendHexCommand}" />
+                  </StackPanel>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,10,0">
+                  <TextBlock Text="{DynamicResource Loc.Send.LineEnding}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.LineEndingOptions}"
+                            SelectedItem="{Binding SelectedLineEnding}" Width="74" />
+                </StackPanel>
+
+                <CheckBox IsChecked="{Binding EnableEscape}" IsEnabled="{Binding !SendIsHex}"
+                          Content="{DynamicResource Loc.Send.Escape}"
+                          FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center" />
+
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,10,0">
+                  <TextBlock Text="{DynamicResource Loc.Send.Checksum}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.ChecksumOptions}"
+                            SelectedItem="{Binding SelectedChecksum}" Width="118" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <CheckBox IsChecked="{Binding IsLoopSending}" Content="{DynamicResource Loc.Send.Loop}" FontSize="12" VerticalAlignment="Center" />
+                  <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="56" />
+                </StackPanel>
+
+                <!-- FeiyuSerial History Clock Icon Button -->
+                <Button Classes="icon-btn" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
+                  <TextBlock Text="↺" FontSize="13" />
+                </Button>
+              </WrapPanel>
+
+              <!-- Center: Inline Quick-Send (when collapsed) OR Live Byte Preview (when expanded) -->
+              <Panel Grid.Column="1" Margin="8,0">
+                <TextBox Name="QuickSendBox" Classes="compact"
+                         IsVisible="{Binding IsTxCollapsed}"
+                         FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
+                         Text="{Binding QuickSendText}"
+                         PlaceholderText="快速发送（回车）"
+                         KeyDown="OnQuickSendKeyDown" />
+
+                <TextBlock Text="{Binding TxPreviewText}" Foreground="{Binding TxPreviewBrush}"
+                           IsVisible="{Binding !IsTxCollapsed}"
+                           FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5"
+                           VerticalAlignment="Center" HorizontalAlignment="Right"
+                           TextTrimming="CharacterEllipsis" />
+              </Panel>
+
+              <!-- Right: Send [Ctrl]+[Enter] + Collapse Chevron -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                <Button Classes="accent" Height="26" Padding="11,0" Command="{Binding SendCurrentPayloadCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <TextBlock Text="{DynamicResource Loc.Send.Button}" FontSize="12.5" VerticalAlignment="Center" />
+                    <Border Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
+                      <TextBlock Text="Ctrl" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#FFFFFF" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" VerticalAlignment="Center" Foreground="#CCFFFFFF" />
+                    <Border Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
+                      <TextBlock Text="Enter" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#FFFFFF" />
+                    </Border>
+                  </StackPanel>
+                </Button>
+
+                <Button Classes="icon-btn" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="折叠 / 展开发送区">
+                  <Panel>
+                    <TextBlock Text="⌄" FontSize="13" IsVisible="{Binding !IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-3,0,0" />
+                    <TextBlock Text="⌃" FontSize="13" IsVisible="{Binding IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                  </Panel>
+                </Button>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- Expanded TX Input Body -->
+          <Grid Name="TxBodyGrid" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !IsTxCollapsed}" Height="124">
+            <TextBlock Grid.Row="0" Text="未连接，无法发送。" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}"
+                       Margin="11,6,11,0" IsVisible="{Binding !IsConnected}" />
+            <TextBox Name="SendInputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                     FontFamily="{DynamicResource Font.Terminal}" FontSize="13"
+                     Background="Transparent" BorderThickness="0" Padding="11,8"
+                     Text="{Binding SendText}"
+                     PlaceholderText="{DynamicResource Loc.Send.InputPlaceholder}"
+                     KeyDown="OnSendInputKeyDown">
+              <TextBox.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="发送 (Ctrl+Enter)" Command="{Binding SendCurrentPayloadCommand}" />
+                  <MenuItem Header="清空输入" Command="{Binding ClearSendInputCommand}" />
+                  <Separator />
+                  <MenuItem Header="复制" Click="OnCopyTxClick" />
+                  <MenuItem Header="粘贴" Click="OnPasteTxClick" />
+                </ContextMenu>
+              </TextBox.ContextMenu>
+            </TextBox>
+          </Grid>
+        </Grid>
+      </Border>
+      </Grid>
+    </Grid>
+
+    <!-- ==================== FLOATING FEIYU HISTORY POPOVER (.history-pop) ==================== -->
+    <Border DataContext="{Binding ActiveTab}"
+            IsVisible="{Binding IsHistoryPopoverOpen}"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,54"
+            Width="330" MaxHeight="260"
+            Background="{DynamicResource Brush.BgPanelElevated}"
+            BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+            CornerRadius="10" ClipToBounds="True"
+            BoxShadow="0 8 26 0 #88000000">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
+                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                Padding="10,6">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Text="发送历史" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost" Padding="6,1" Margin="0,0,4,0"
+                    Click="OnClearHistoryClick" ToolTip.Tip="清空历史">
+              <TextBlock Text="清空" FontSize="11" />
+            </Button>
+            <Button Grid.Column="2" Classes="ghost" Padding="4,1" Command="{Binding CloseHistoryPopoverCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+            </Button>
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1" Padding="4">
+          <ItemsControl Name="HistoryPopoverList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Padding="8,5" Click="OnHistoryItemClick">
+                  <TextBlock Text="{Binding}" FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
+                             Foreground="{DynamicResource Brush.TextNormal}" TextTrimming="CharacterEllipsis" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Panel>
+</UserControl>

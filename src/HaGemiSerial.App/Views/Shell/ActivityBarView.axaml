@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             x:Class="HaGemiSerial.App.Views.Shell.ActivityBarView"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Resources>
+    <StreamGeometry x:Key="Activity.Connection">M9 2.5v5M15 2.5v5M6.5 7.5h11v3.2a5.5 5.5 0 0 1-11 0V7.5zM12 16.2v5.3</StreamGeometry>
+    <StreamGeometry x:Key="Activity.Recording">M4 6.5A1.5 1.5 0 0 1 5.5 5h4l2 2.5h7A1.5 1.5 0 0 1 20 9v8.5A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-11zM8.5 13.5h7</StreamGeometry>
+    <StreamGeometry x:Key="Activity.Display">M2.8 12.2S6.4 6.4 12 6.4s9.2 5.8 9.2 5.8-3.6 5.8-9.2 5.8-9.2-5.8-9.2-5.8zM14.6 12.2a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0z</StreamGeometry>
+    <StreamGeometry x:Key="Activity.Plugins">M10 3h4v2.2a1.8 1.8 0 1 0 0 3.6V11h2.2a1.8 1.8 0 1 1 0 3.6H14V18h-4v-2.2a1.8 1.8 0 1 0 0-3.6V9H7.8a1.8 1.8 0 1 1 0-3.6H10V3z</StreamGeometry>
+    <StreamGeometry x:Key="Activity.About">M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.4v.1</StreamGeometry>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Path.activity-icon">
+      <Setter Property="Fill" Value="Transparent" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+  </UserControl.Styles>
+  <Border Background="{DynamicResource Brush.BgActivity}"
+          BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,1,0">
+    <StackPanel Spacing="3" Margin="0,5">
+      <Button Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="连接">
+        <Path Classes="activity-icon" Data="{StaticResource Activity.Connection}" Width="23" Height="23"
+              Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" />
+      </Button>
+      <Button Classes="activity" Classes.active="{Binding IsFilesTab}" Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="记录到文件">
+        <Path Classes="activity-icon" Data="{StaticResource Activity.Recording}" Width="23" Height="23"
+              Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" />
+      </Button>
+      <Button Classes="activity" Classes.active="{Binding IsHighlightsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="4" ToolTip.Tip="显示">
+        <Path Classes="activity-icon" Data="{StaticResource Activity.Display}" Width="23" Height="23"
+              Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" />
+      </Button>
+      <Button Classes="activity" Classes.active="{Binding IsPluginsTab}" Command="{Binding OpenPluginsCommand}" ToolTip.Tip="插件">
+        <Path Classes="activity-icon" Data="{StaticResource Activity.Plugins}" Width="23" Height="23"
+              Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" />
+      </Button>
+      <Button Classes="activity" Classes.active="{Binding IsAboutTab}" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
+        <Path Classes="activity-icon" Data="{StaticResource Activity.About}" Width="23" Height="23"
+              Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}" />
+      </Button>
+    </StackPanel>
+  </Border>
+</UserControl>

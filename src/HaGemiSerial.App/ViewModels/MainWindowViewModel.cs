@@ -1,0 +1,1360 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.App.Services;
+using HaGemiSerial.Core.Abstractions;
+using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Mock;
+using HaGemiSerial.Core.Models;
+using HaGemiSerial.Protocols.Automation;
+using HaGemiSerial.Protocols.Parsing;
+using HaGemiSerial.Transports.Win32;
+
+namespace HaGemiSerial.App.ViewModels;
+
+public sealed partial class CommandPaletteEntry(string title, string shortcut, Action execute) : ObservableObject
+{
+    public string Title { get; } = title;
+    public string Shortcut { get; } = shortcut;
+    public Action Execute { get; } = execute;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposable
+{
+    private readonly AppConfigStore _configStore;
+    private readonly Win32DeviceEnumerator _deviceEnumerator = new();
+    private readonly Win32HotPlugMonitor? _hotPlugMonitor;
+    private readonly SerialPortInfo[]? _validationPorts;
+    private readonly HighlightEngine _highlightEngine = new();
+    private readonly ProtocolParserEngine _protocolParser = new();
+    private readonly AutoResponderService _autoResponder = new();
+    private readonly DispatcherTimer _uiRefreshTimer;
+
+    private Window? _hostWindow;
+    private AppSettings _settings;
+    private int _mockCounter = 1;
+    private readonly List<CommandPaletteEntry> _allPaletteCommands = [];
+    private CancellationTokenSource? _toastCts;
+    private int _paletteSelectedIndex;
+    private EditorGroupViewModel _focusedGroup;
+    private SessionDocumentViewModel? _idleDraft;
+    private readonly DispatcherTimer _sidebarSettingsSaveTimer;
+    private EventHandler<SizeChangedEventArgs>? _hostWindowSizeChanged;
+    private bool _applyingAdaptiveSidebarWidth;
+
+    private const string ApplicationVersion = "1.15.14";
+    private const double InitialWindowWidth = 1360.0;
+
+    public static string[] AccentPresetNames { get; } = ["TechBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "Custom"];
+    public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
+
+    // Supplying a port list creates a deterministic UI-validation instance that never starts
+    // physical-device enumeration or the Windows hot-plug watcher.
+    public MainWindowViewModel(IReadOnlyList<SerialPortInfo>? validationPorts = null)
+    {
+        _validationPorts = validationPorts?.ToArray();
+        _hotPlugMonitor = validationPorts is null ? new Win32HotPlugMonitor() : null;
+        _configStore = new AppConfigStore();
+        _settings = _configStore.Load();
+
+        // Sync initial settings fields
+        _isDarkTheme = _settings.IsDarkTheme;
+        _selectedAccentPreset = _settings.AccentPreset;
+        _customAccentHex = _settings.CustomAccentHex;
+        _rxColorHex = _settings.RxColorHex;
+        _txColorHex = _settings.TxColorHex;
+        _sysColorHex = _settings.SysColorHex;
+        _selectedBackdropMode = _settings.BackdropMode;
+        _uiFontFamily = _settings.UiFontFamily;
+        _terminalFontFamily = _settings.TerminalFontFamily;
+        _terminalFontSize = _settings.TerminalFontSize;
+        _ringBufferCapacity = _settings.RingBufferCapacity;
+        _applicationTitle = GetApplicationTitle(_settings.Language);
+        _versionBadge = $"v{ApplicationVersion}";
+        _isFocusMode = _settings.IsFocusMode;
+
+        // Populate observable collections from persisted settings
+        foreach (var rule in _settings.HighlightRules)
+        {
+            HighlightRules.Add(new HighlightRuleItemViewModel(rule));
+        }
+
+        foreach (var cmd in _settings.QuickCommands)
+        {
+            QuickCommands.Add(new QuickCommandItemViewModel(cmd));
+        }
+
+        foreach (var ar in _settings.AutoReplyRules)
+        {
+            AutoReplyRules.Add(new AutoReplyRuleItemViewModel(ar));
+        }
+
+        foreach (var h in _settings.SendHistory)
+        {
+            SendHistory.Add(h);
+        }
+
+        ApplyHighlightRulesToEngine();
+        _protocolParser.UpdateRules(_settings.ProtocolRules);
+        ApplyAutoReplyRulesToEngine();
+
+        // Initialize FeiyuSerial single/split Editor Groups (Primary + Secondary)
+        PrimaryGroup = new EditorGroupViewModel(
+            "g1",
+            isSecondaryPane: false,
+            () => IdleDraft,
+            OnGroupSelectTab,
+            OnGroupAddTab,
+            OnGroupCloseTab,
+            OnGroupSplitTabRight,
+            _ => { });
+
+        SecondaryGroup = new EditorGroupViewModel(
+            "g2",
+            isSecondaryPane: true,
+            () => IdleDraft,
+            OnGroupSelectTab,
+            OnGroupAddTab,
+            OnGroupCloseTab,
+            OnGroupSplitTabRight,
+            _ => MergeSecondaryPaneAway());
+
+        _focusedGroup = PrimaryGroup;
+        _sidebarWidth = _settings.SidebarWidthUser == true
+            ? Math.Clamp(_settings.LeftDrawerWidth, 190, 620)
+            : GetAdaptiveSidebarWidth(InitialWindowWidth);
+
+        // Enumerate real Win32 COM ports + Mock stress ports
+        RefreshAvailablePorts();
+
+        // Start WM_DEVICECHANGE hot-plug monitoring
+        if (_hotPlugMonitor is not null)
+        {
+            _hotPlugMonitor.DeviceChanged += (_, _) => Dispatcher.UIThread.Post(RefreshAvailablePorts);
+            _hotPlugMonitor.Start();
+        }
+
+        // 30 Hz UI batch refresh timer (33ms) — completely decoupled from serial I/O threads
+        _uiRefreshTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(33),
+        };
+        _uiRefreshTimer.Tick += OnUiRefreshTimerTick;
+        _uiRefreshTimer.Start();
+
+        _sidebarSettingsSaveTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(350),
+        };
+        _sidebarSettingsSaveTimer.Tick += (_, _) =>
+        {
+            _sidebarSettingsSaveTimer.Stop();
+            SaveSettingsQuietly();
+        };
+
+        BuildCommandPalette();
+    }
+
+    public AppSettings CurrentSettings => _settings;
+    public EditorGroupViewModel PrimaryGroup { get; }
+    public EditorGroupViewModel SecondaryGroup { get; }
+    public HighlightEngine HighlightEngine => _highlightEngine;
+
+    public ObservableCollection<SerialPortInfo> AvailablePorts { get; } = [];
+    public int PhysicalPortCount => AvailablePorts.Count(port => !port.IsMock);
+    public ObservableCollection<SessionDocumentViewModel> Sessions { get; } = [];
+    public ObservableCollection<SessionDocumentViewModel> OpenedSessions { get; } = [];
+    public bool HasOpenedSessions => OpenedSessions.Count > 0;
+    private SessionDocumentViewModel IdleDraft => _idleDraft ??= CreateDraft(AvailablePorts.FirstOrDefault(p => !p.IsMock));
+    public SessionDocumentViewModel SidebarSession => ActiveSession ?? IdleDraft;
+    public ObservableCollection<HighlightRuleItemViewModel> HighlightRules { get; } = [];
+    public ObservableCollection<QuickCommandItemViewModel> QuickCommands { get; } = [];
+    public ObservableCollection<AutoReplyRuleItemViewModel> AutoReplyRules { get; } = [];
+    public ObservableCollection<ParsedFieldRowDisplay> ParsedFields { get; } = [];
+    public ObservableCollection<string> SendHistory { get; } = [];
+    public ObservableCollection<CommandPaletteEntry> FilteredPaletteCommands { get; } = [];
+
+    [ObservableProperty] private string _applicationTitle = "HaGemiSerial";
+    [ObservableProperty] private string _versionBadge = "v1.0.0";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SidebarSession))] private SessionDocumentViewModel? _activeSession;
+
+    // Navigation & Shell State
+    [ObservableProperty] private int _activeActivityIndex;
+    [ObservableProperty] private bool _isLeftDrawerOpen = true;
+    [ObservableProperty] private double _sidebarWidth = 285.0;
+    [ObservableProperty] private bool _isSplitActive;
+    [ObservableProperty] private bool _isFocusMode;
+    [ObservableProperty] private bool _isWindowMaximized;
+
+    // Sidebar Accordion States
+    [ObservableProperty] private bool _isPortExpanded = true;
+    [ObservableProperty] private bool _isParamsExpanded;
+    [ObservableProperty] private bool _isPinsExpanded;
+    [ObservableProperty] private bool _isFramingExpanded;
+
+    // VS Code Command Palette (Ctrl+Shift+P)
+    [ObservableProperty] private bool _isCommandPaletteOpen;
+    [ObservableProperty] private string _commandPaletteQuery = string.Empty;
+
+    // Toast Notification
+    [ObservableProperty] private string _toastMessage = string.Empty;
+    [ObservableProperty] private bool _isToastVisible;
+
+    // Theme, Material & Fonts
+    [ObservableProperty] private bool _isDarkTheme;
+    [ObservableProperty] private string _selectedAccentPreset;
+    [ObservableProperty] private string _customAccentHex;
+    [ObservableProperty] private string _rxColorHex;
+    [ObservableProperty] private string _txColorHex;
+    [ObservableProperty] private string _sysColorHex;
+    [ObservableProperty] private AppBackdropMode _selectedBackdropMode;
+    [ObservableProperty] private string _uiFontFamily;
+    [ObservableProperty] private string _terminalFontFamily;
+    [ObservableProperty] private double _terminalFontSize;
+    [ObservableProperty] private int _ringBufferCapacity;
+    [ObservableProperty] private string _settingsStatusMessage = string.Empty;
+
+    // Quick Command Draft Inputs
+    [ObservableProperty] private string _newCmdGroup = "Custom";
+    [ObservableProperty] private string _newCmdName = "New Command";
+    [ObservableProperty] private string _newCmdPayload = "AT";
+    [ObservableProperty] private bool _newCmdIsHex;
+
+    // Highlight JSON status
+    [ObservableProperty] private string _highlightJsonBuffer = string.Empty;
+    [ObservableProperty] private string _highlightStatusMessage = string.Empty;
+
+    // Auto-reply trigger counter display
+    [ObservableProperty] private long _autoReplyTriggerCount;
+
+    public bool IsConnectionsTab => ActiveActivityIndex == 0;
+    public bool IsQuickCommandsTab => ActiveActivityIndex == 1;
+    public bool IsProtocolsTab => ActiveActivityIndex == 2;
+    public bool IsFilesTab => ActiveActivityIndex == 3;
+    public bool IsHighlightsTab => ActiveActivityIndex == 4;
+    public bool IsSettingsTab => ActiveActivityIndex == 5;
+    public bool IsPluginsTab => ActiveActivityIndex == 6;
+    public bool IsExtensionTab => ActiveActivityIndex == 7;
+    public bool IsAboutTab => ActiveActivityIndex == 8;
+    public double TitleBarHeight => IsFocusMode ? 30.0 : 38.0;
+
+    public string StatusRxBytesText => ActiveSession?.StatusRxBytesText ?? "0 B";
+    public string StatusTxBytesText => ActiveSession?.StatusTxBytesText ?? "0 B";
+    public long StatusRxFrames => ActiveSession?.StatusRxFrames ?? 0;
+    public long StatusDroppedFrames => ActiveSession?.StatusDroppedFrames ?? 0;
+    public string StatusDroppedFramesText => ActiveSession?.StatusDroppedFramesText ?? "0";
+    public bool HasDroppedFrames => ActiveSession?.HasDroppedFrames ?? false;
+    public string StatusRxRateText => ActiveSession?.RxRateText ?? "0 B/s";
+    public string StatusTxRateText => ActiveSession?.TxRateText ?? "0 B/s";
+    public string StatusConnectionText => ActiveSession?.StatusConnectionText
+        ?? (LocalizationService.IsChinese ? "未连接" : "Not connected");
+    public string StatusConfigText => ActiveSession?.StatusConfigText ?? string.Empty;
+    public string StatusDurationText => ActiveSession?.DurationText ?? "—";
+    public bool StatusIsConnected => ActiveSession?.IsConnected ?? false;
+    public bool StatusIsLoggingToDisk => ActiveSession?.IsLoggingToDisk ?? false;
+    public string StatusLoggedBytesText => ActiveSession?.LoggedBytesText ?? "0 B";
+
+    public string BackdropCapabilityHint => _backdropCapabilityHint;
+    private readonly string _backdropCapabilityHint = Win32TransportModule.SupportsNativeMica
+        ? "Windows 11 Native Mica Supported"
+        : "Windows 10 Detected (Mica auto-maps to Acrylic)";
+
+    public string SettingsFilePath => _configStore.SettingsFilePath;
+
+    private static string GetApplicationTitle(string language) =>
+        language.Equals("en-US", StringComparison.OrdinalIgnoreCase) ? "FeiyuSerial" : "肥鱼串口";
+
+    private static double GetAdaptiveSidebarWidth(double windowWidth) =>
+        Math.Round(Math.Clamp(windowWidth * 0.23, 200.0, 320.0));
+
+    private void ApplyAdaptiveSidebarWidth(double windowWidth)
+    {
+        _applyingAdaptiveSidebarWidth = true;
+        SidebarWidth = GetAdaptiveSidebarWidth(windowWidth);
+        _applyingAdaptiveSidebarWidth = false;
+    }
+
+    public void AttachHostWindow(Window window)
+    {
+        if (_hostWindow is not null && _hostWindowSizeChanged is not null)
+        {
+            _hostWindow.SizeChanged -= _hostWindowSizeChanged;
+        }
+
+        _hostWindow = window;
+        _hostWindowSizeChanged = (_, e) =>
+        {
+            if (_settings.SidebarWidthUser != true)
+            {
+                ApplyAdaptiveSidebarWidth(e.NewSize.Width);
+            }
+        };
+        window.SizeChanged += _hostWindowSizeChanged;
+        if (_settings.SidebarWidthUser != true)
+        {
+            ApplyAdaptiveSidebarWidth(window.ClientSize.Width > 0 ? window.ClientSize.Width : window.Width);
+        }
+
+        LocalizationService.ApplyLanguage(_settings.Language);
+        ThemeService.ApplyTheme(_settings, _hostWindow);
+        _idleDraft?.UpdateTitleAndSummaries();
+        foreach (var s in Sessions)
+        {
+            s.UpdateTitleAndSummaries();
+        }
+    }
+
+    partial void OnActiveActivityIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsConnectionsTab));
+        OnPropertyChanged(nameof(IsQuickCommandsTab));
+        OnPropertyChanged(nameof(IsProtocolsTab));
+        OnPropertyChanged(nameof(IsFilesTab));
+        OnPropertyChanged(nameof(IsHighlightsTab));
+        OnPropertyChanged(nameof(IsSettingsTab));
+        OnPropertyChanged(nameof(IsPluginsTab));
+        OnPropertyChanged(nameof(IsExtensionTab));
+        OnPropertyChanged(nameof(IsAboutTab));
+    }
+
+    partial void OnActiveSessionChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnActiveSessionPropertyChanged;
+        }
+
+        if (newValue is not null)
+        {
+            newValue.PropertyChanged += OnActiveSessionPropertyChanged;
+        }
+
+        NotifyStatusBarProperties();
+    }
+
+    partial void OnIsDarkThemeChanged(bool value) => ApplyAndNotifyTheme();
+    partial void OnSelectedAccentPresetChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnCustomAccentHexChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnRxColorHexChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnTxColorHexChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnSysColorHexChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnSelectedBackdropModeChanged(AppBackdropMode value) => ApplyAndNotifyTheme();
+    partial void OnUiFontFamilyChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnTerminalFontFamilyChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnTerminalFontSizeChanged(double value) => ApplyAndNotifyTheme();
+    partial void OnSidebarWidthChanged(double value)
+    {
+        if (_applyingAdaptiveSidebarWidth)
+        {
+            return;
+        }
+
+        _settings = _settings with
+        {
+            LeftDrawerWidth = Math.Clamp(value, 190, 620),
+            SidebarWidthUser = true,
+        };
+        _sidebarSettingsSaveTimer.Stop();
+        _sidebarSettingsSaveTimer.Start();
+    }
+
+    partial void OnIsFocusModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSidebar));
+        OnPropertyChanged(nameof(TitleBarHeight));
+        _settings = _settings with { IsFocusMode = value };
+        SaveSettingsQuietly();
+    }
+
+    private void OnActiveSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SessionDocumentViewModel.StatusRxBytesText)
+            or nameof(SessionDocumentViewModel.StatusTxBytesText)
+            or nameof(SessionDocumentViewModel.StatusRxFrames)
+            or nameof(SessionDocumentViewModel.StatusDroppedFrames)
+            or nameof(SessionDocumentViewModel.StatusDroppedFramesText)
+            or nameof(SessionDocumentViewModel.HasDroppedFrames)
+            or nameof(SessionDocumentViewModel.RxRateText)
+            or nameof(SessionDocumentViewModel.TxRateText)
+            or nameof(SessionDocumentViewModel.StatusConnectionText)
+            or nameof(SessionDocumentViewModel.StatusConfigText)
+            or nameof(SessionDocumentViewModel.DurationText)
+            or nameof(SessionDocumentViewModel.IsConnected)
+            or nameof(SessionDocumentViewModel.IsLoggingToDisk)
+            or nameof(SessionDocumentViewModel.LoggedBytesText))
+        {
+            NotifyStatusBarProperties();
+        }
+    }
+
+    private void NotifyStatusBarProperties()
+    {
+        OnPropertyChanged(nameof(StatusRxBytesText));
+        OnPropertyChanged(nameof(StatusTxBytesText));
+        OnPropertyChanged(nameof(StatusRxFrames));
+        OnPropertyChanged(nameof(StatusDroppedFrames));
+        OnPropertyChanged(nameof(StatusDroppedFramesText));
+        OnPropertyChanged(nameof(HasDroppedFrames));
+        OnPropertyChanged(nameof(StatusRxRateText));
+        OnPropertyChanged(nameof(StatusTxRateText));
+        OnPropertyChanged(nameof(StatusConnectionText));
+        OnPropertyChanged(nameof(StatusConfigText));
+        OnPropertyChanged(nameof(StatusDurationText));
+        OnPropertyChanged(nameof(StatusIsConnected));
+        OnPropertyChanged(nameof(StatusIsLoggingToDisk));
+        OnPropertyChanged(nameof(StatusLoggedBytesText));
+    }
+
+    [RelayCommand]
+    public void SelectActivity(string indexStr)
+    {
+        if (!int.TryParse(indexStr, CultureInfo.InvariantCulture, out var idx))
+        {
+            return;
+        }
+
+        if (ActiveActivityIndex == idx && IsLeftDrawerOpen)
+        {
+            IsLeftDrawerOpen = false;
+        }
+        else
+        {
+            ActiveActivityIndex = idx;
+            IsLeftDrawerOpen = true;
+        }
+    }
+
+    [RelayCommand]
+    public void ToggleLanguage()
+    {
+        var next = LocalizationService.ToggleLanguage();
+        _settings = _settings with { Language = next };
+        ApplicationTitle = GetApplicationTitle(next);
+        _idleDraft?.UpdateTitleAndSummaries();
+        foreach (var s in Sessions)
+        {
+            s.UpdateTitleAndSummaries();
+        }
+
+        SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+
+    [RelayCommand]
+    public void SelectAccentPreset(string preset) => SelectedAccentPreset = preset;
+
+    [RelayCommand]
+    public void CycleBackdrop()
+    {
+        SelectedBackdropMode = SelectedBackdropMode switch
+        {
+            AppBackdropMode.Mica => AppBackdropMode.Acrylic,
+            AppBackdropMode.Acrylic => AppBackdropMode.Solid,
+            _ => AppBackdropMode.Mica,
+        };
+    }
+
+    public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
+    // The window frame line is painted by the overlay border grid in MainWindow.axaml (FrameTop/
+    // FrameLeft/...). It must NOT reserve layout space, otherwise the whole body shifts down 1px
+    // versus the reference (golden titlebar occupies rows 0..37 and the body begins at y=38).
+    public Avalonia.Thickness WindowFrameBorderThickness => new Avalonia.Thickness(0);
+
+    partial void OnIsLeftDrawerOpenChanged(bool value) => OnPropertyChanged(nameof(ShowSidebar));
+    partial void OnIsWindowMaximizedChanged(bool value) => OnPropertyChanged(nameof(WindowFrameBorderThickness));
+    partial void OnCommandPaletteQueryChanged(string value) => RefreshFilteredPaletteCommands();
+
+    public void ShowToast(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        _toastCts = new CancellationTokenSource();
+        var ct = _toastCts.Token;
+
+        ToastMessage = message;
+        IsToastVisible = true;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2200, ct).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() => IsToastVisible = false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    [RelayCommand]
+    public void ShowTerminalModeUnavailable() => ShowToast("VT/ANSI 串口终端尚未实现");
+
+    [RelayCommand]
+    public void ToggleSidebar()
+    {
+        if (IsFocusMode)
+        {
+            IsFocusMode = false;
+            IsLeftDrawerOpen = true;
+            return;
+        }
+
+        IsLeftDrawerOpen = !IsLeftDrawerOpen;
+    }
+
+    [RelayCommand]
+    public void OpenPlugins() => SelectActivity("6");
+
+    [RelayCommand]
+    public void OpenExtension() => SelectActivity("7");
+
+    [RelayCommand]
+    public void OpenAbout() => SelectActivity("8");
+
+    [RelayCommand]
+    public void CollapseAllGroups()
+    {
+        var anyOpen = IsPortExpanded || IsParamsExpanded || IsPinsExpanded || IsFramingExpanded;
+        IsPortExpanded = !anyOpen;
+        IsParamsExpanded = false;
+        IsPinsExpanded = false;
+        IsFramingExpanded = false;
+    }
+
+    [RelayCommand]
+    public void OpenCommandPalette()
+    {
+        CommandPaletteQuery = string.Empty;
+        RefreshFilteredPaletteCommands();
+        IsCommandPaletteOpen = true;
+    }
+
+    [RelayCommand]
+    public void CloseCommandPalette() => IsCommandPaletteOpen = false;
+
+    [RelayCommand]
+    public void ExecutePaletteCommand(CommandPaletteEntry? entry)
+    {
+        IsCommandPaletteOpen = false;
+        entry?.Execute();
+    }
+
+    [RelayCommand]
+    public void ExecuteFirstPaletteCommand()
+    {
+        if (FilteredPaletteCommands.Count > 0)
+        {
+            var idx = Math.Clamp(_paletteSelectedIndex, 0, FilteredPaletteCommands.Count - 1);
+            ExecutePaletteCommand(FilteredPaletteCommands[idx]);
+        }
+    }
+
+    public void MovePaletteSelection(int delta)
+    {
+        if (FilteredPaletteCommands.Count == 0)
+        {
+            return;
+        }
+
+        _paletteSelectedIndex = (_paletteSelectedIndex + delta + FilteredPaletteCommands.Count) % FilteredPaletteCommands.Count;
+        UpdatePaletteSelectionHighlight();
+    }
+
+    [RelayCommand]
+    public void ClearSendHistory()
+    {
+        SendHistory.Clear();
+        SaveSettingsQuietly();
+        ShowToast("已清空发送历史");
+    }
+
+    [RelayCommand]
+    public void OpenConfigDirectory()
+    {
+        var dir = Path.GetDirectoryName(_configStore.SettingsFilePath);
+        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+    }
+
+    [RelayCommand]
+    public void OpenActiveLogDirectory()
+    {
+        var dir = ActiveSession?.LogDirectory;
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+    }
+
+    public void FocusEditorGroup(EditorGroupViewModel group)
+    {
+        _focusedGroup = group;
+        if (group.ActiveTab is not null)
+        {
+            ActiveSession = group.ActiveTab;
+        }
+    }
+
+    public void SelectTabByIndex(int zeroBasedIndex)
+    {
+        var tabs = _focusedGroup.Tabs;
+        if (zeroBasedIndex >= 0 && zeroBasedIndex < tabs.Count)
+        {
+            _focusedGroup.SelectTab(tabs[zeroBasedIndex]);
+        }
+    }
+
+    public void CycleActiveTab(int delta)
+    {
+        var tabs = _focusedGroup.Tabs;
+        if (tabs.Count <= 1 || _focusedGroup.ActiveTab is null)
+        {
+            return;
+        }
+
+        var idx = tabs.IndexOf(_focusedGroup.ActiveTab);
+        var next = (idx + delta + tabs.Count) % tabs.Count;
+        _focusedGroup.SelectTab(tabs[next]);
+    }
+
+    public void ResetTerminalFontSize()
+    {
+        TerminalFontSize = 13.0;
+        ShowToast("已重置接收区字号为 13 px");
+    }
+
+    public void MergeSecondaryPaneAway()
+    {
+        if (!IsSplitActive)
+        {
+            return;
+        }
+
+        var moving = SecondaryGroup.Tabs.ToList();
+        SecondaryGroup.Tabs.Clear();
+        SecondaryGroup.ActiveTab = null;
+
+        foreach (var tab in moving)
+        {
+            PrimaryGroup.Tabs.Add(tab);
+        }
+
+        if (moving.Count > 0)
+        {
+            PrimaryGroup.ActiveTab = moving[^1];
+            ActiveSession = moving[^1];
+        }
+
+        IsSplitActive = false;
+        _focusedGroup = PrimaryGroup;
+        ShowToast("已收起分栏并合并标签");
+    }
+
+    [RelayCommand]
+    public void ToggleFocusMode()
+    {
+        IsFocusMode = !IsFocusMode;
+        ShowToast(IsFocusMode ? "专注接收模式（按 F11 或 Esc 退出）" : "已退出专注模式");
+    }
+
+    private void BuildCommandPalette()
+    {
+        _allPaletteCommands.Clear();
+        _allPaletteCommands.AddRange(
+        [
+            new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarSession.ToggleConnectionCommand.Execute(null)),
+            new("连接：刷新端口列表 (Refresh Ports)", "", RefreshAvailablePorts),
+            new("连接：新建串口标签页 (New Session)", "Ctrl+N", AddNewSession),
+            new("压测：新建 2 MB/s 模拟压测会话 (New Mock 2 MB/s)", "", AddMockStressSession),
+            new("布局：向右分栏 (Split Right)", "", SplitNewSessionRight),
+            new("布局：收起分栏并合并 (Merge Split Pane)", "", MergeSecondaryPaneAway),
+            new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
+            new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
+            new("插件：打开插件管理 (Plugins)", "", OpenPlugins),
+            new("扩展：打开扩展视图 (Extensions)", "", OpenExtension),
+            new("帮助：关于 FeiyuSerial (About)", "", OpenAbout),
+            new("编辑：搜索接收区 (Find in Terminal)", "Ctrl+F", () => ActiveSession?.OpenFindBarCommand.Execute(null)),
+            new("接收：暂停 / 继续画面刷新 (Pause / Resume)", "", () => ActiveSession?.TogglePauseCommand.Execute(null)),
+            new("接收：清空终端缓冲 (Clear Terminal)", "", () => ActiveSession?.ClearTerminalCommand.Execute(null)),
+            new("接收：切换 ASCII / HEX 显示", "", () => { if (ActiveSession is not null) { ActiveSession.IsHexDisplay = !ActiveSession.IsHexDisplay; } }),
+            new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => { TerminalFontSize = Math.Min(32, TerminalFontSize + 1); ShowToast($"字号 {TerminalFontSize:F0} px"); }),
+            new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => { TerminalFontSize = Math.Max(8, TerminalFontSize - 1); ShowToast($"字号 {TerminalFontSize:F0} px"); }),
+            new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
+            new("发送：折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),
+            new("外观：切换深色 / 浅色主题 (Toggle Theme)", "", ToggleTheme),
+            new("语言：切换中文 / English (Switch Language)", "", ToggleLanguage),
+            new("配置：打开配置目录 (Open Config Folder)", "", OpenConfigDirectory),
+            new("配置：立即保存全部配置 (Save Settings)", "", SaveAllSettings),
+        ]);
+        RefreshFilteredPaletteCommands();
+    }
+
+    private void RefreshFilteredPaletteCommands()
+    {
+        FilteredPaletteCommands.Clear();
+        var q = CommandPaletteQuery?.Trim() ?? string.Empty;
+        foreach (var cmd in _allPaletteCommands)
+        {
+            if (string.IsNullOrEmpty(q) || cmd.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredPaletteCommands.Add(cmd);
+            }
+        }
+
+        _paletteSelectedIndex = 0;
+        UpdatePaletteSelectionHighlight();
+    }
+
+    private void UpdatePaletteSelectionHighlight()
+    {
+        for (var i = 0; i < FilteredPaletteCommands.Count; i++)
+        {
+            FilteredPaletteCommands[i].IsSelected = i == _paletteSelectedIndex;
+        }
+    }
+
+    [RelayCommand]
+    public void RefreshAvailablePorts()
+    {
+        var physical = _validationPorts ?? _deviceEnumerator.EnumeratePorts();
+        var drafts = Sessions.ToList();
+        if (_idleDraft is not null) drafts.Add(_idleDraft);
+        var previousSelections = drafts.Select(doc => (doc, port: doc.SelectedPort)).ToArray();
+        var updated = physical.ToList();
+
+        // Always append built-in high-speed Mock stress ports so users can test 2–10 MB/s without hardware
+        updated.Add(new SerialPortInfo
+        {
+            PortName = "MOCK-2M",
+            FriendlyName = "HaGemi Stress Engine (2 MB/s)",
+            Vid = "CAFE",
+            Pid = "2000",
+            Manufacturer = "HaGemiSerial Virtual",
+            ProductName = "High-Throughput Mock UART (2 MB/s)",
+            SerialNumber = "MOCK-2MBPS-01",
+            IsMock = true,
+        });
+        updated.Add(new SerialPortInfo
+        {
+            PortName = "MOCK-10M",
+            FriendlyName = "HaGemi Extreme Engine (10 MB/s)",
+            Vid = "CAFE",
+            Pid = "9999",
+            Manufacturer = "HaGemiSerial Virtual",
+            ProductName = "Extreme Mock UART (10 MB/s)",
+            SerialNumber = "MOCK-10MBPS-01",
+            IsMock = true,
+        });
+        updated.Add(new SerialPortInfo
+        {
+            PortName = "MOCK-LB",
+            FriendlyName = "HaGemi Loopback Port",
+            Vid = "CAFE",
+            Pid = "0001",
+            Manufacturer = "HaGemiSerial Virtual",
+            ProductName = "Full-Duplex Loopback UART",
+            SerialNumber = "MOCK-LOOP-01",
+            IsMock = true,
+        });
+
+        if (AvailablePorts.SequenceEqual(updated)) return;
+        for (var i = AvailablePorts.Count - 1; i >= 0; i--)
+        {
+            if (!updated.Contains(AvailablePorts[i])) AvailablePorts.RemoveAt(i);
+        }
+        for (var i = 0; i < updated.Count; i++)
+        {
+            var index = AvailablePorts.IndexOf(updated[i]);
+            if (index < 0) AvailablePorts.Insert(i, updated[i]);
+            else if (index != i) AvailablePorts.Move(index, i);
+        }
+        foreach (var (doc, port) in previousSelections)
+        {
+            var match = updated.FirstOrDefault(p => string.Equals(p.PortName, port?.PortName, StringComparison.OrdinalIgnoreCase));
+            doc.SelectedPort = match ?? (doc.IsDraft ? (physical.Count > 0 ? physical[0] : null) : port);
+        }
+        OnPropertyChanged(nameof(PhysicalPortCount));
+    }
+
+    [RelayCommand]
+    public void AddNewSession()
+    {
+        OnGroupAddTab(_focusedGroup);
+    }
+
+    [RelayCommand]
+    public void AddMockStressSession()
+    {
+        var mockPort = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-2M")
+                       ?? new SerialPortInfo
+                       {
+                           PortName = $"MOCK-{_mockCounter++}",
+                           FriendlyName = "HaGemi Mock Stress Port",
+                           Vid = "CAFE",
+                           Pid = "2000",
+                           Manufacturer = "HaGemiSerial Virtual",
+                           ProductName = "High-Throughput Mock UART",
+                           SerialNumber = $"MOCK-{_mockCounter:D4}",
+                           IsMock = true,
+                       };
+
+        AddToGroup(CreateDraft(mockPort, MockThroughputPreset.High2MBps), _focusedGroup);
+    }
+
+    [RelayCommand]
+    public void SplitNewSessionRight()
+    {
+        var mockPort = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.First();
+        IsSplitActive = true;
+        AddToGroup(CreateDraft(mockPort, MockThroughputPreset.Extreme10MBps), SecondaryGroup);
+    }
+
+    [RelayCommand]
+    public void ActivateSession(SessionDocumentViewModel? session)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        if (PrimaryGroup.Tabs.Contains(session))
+        {
+            PrimaryGroup.ActiveTab = session;
+            _focusedGroup = PrimaryGroup;
+        }
+        else if (SecondaryGroup.Tabs.Contains(session))
+        {
+            SecondaryGroup.ActiveTab = session;
+            _focusedGroup = SecondaryGroup;
+        }
+
+        ActiveSession = session;
+    }
+
+    // Quick Commands CRUD
+    [RelayCommand]
+    public void AddQuickCommand()
+    {
+        if (string.IsNullOrWhiteSpace(NewCmdName) || string.IsNullOrWhiteSpace(NewCmdPayload))
+        {
+            return;
+        }
+
+        QuickCommands.Add(new QuickCommandItemViewModel(new QuickCommandItem
+        {
+            GroupName = string.IsNullOrWhiteSpace(NewCmdGroup) ? "Custom" : NewCmdGroup.Trim(),
+            Name = NewCmdName.Trim(),
+            Payload = NewCmdPayload,
+            IsHex = NewCmdIsHex,
+            LineEnding = NewCmdIsHex ? "None" : "CRLF",
+        }));
+
+        SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public async Task SendQuickCommandAsync(QuickCommandItemViewModel? item)
+    {
+        if (item is null || ActiveSession is null)
+        {
+            return;
+        }
+
+        await ActiveSession.SendCustomPayloadAsync(
+            item.Payload,
+            item.IsHex,
+            item.EnableEscape,
+            item.LineEnding,
+            item.ChecksumMode,
+            recordHistory: true);
+    }
+
+    [RelayCommand]
+    public void DeleteQuickCommand(QuickCommandItemViewModel? item)
+    {
+        if (item is not null && QuickCommands.Remove(item))
+        {
+            SaveSettingsQuietly();
+        }
+    }
+
+    // Highlight Rules CRUD & Priority & JSON Import/Export
+    [RelayCommand]
+    public void AddHighlightRule()
+    {
+        var topPriority = HighlightRules.Count > 0 ? HighlightRules.Max(r => r.Priority) + 10 : 50;
+        HighlightRules.Insert(0, new HighlightRuleItemViewModel(new HighlightRule
+        {
+            Name = "Custom Keyword",
+            GroupName = "Custom",
+            Pattern = "TEMP=",
+            MatchMode = HighlightMatchMode.PlainText,
+            Scope = HighlightScope.MatchedText,
+            ForegroundHex = "#38BDF8",
+            BackgroundHex = "#2438BDF8",
+            IsBold = true,
+            IsEnabled = true,
+            Priority = topPriority,
+        }));
+
+        ApplyHighlightRulesToEngine();
+        SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public void DeleteHighlightRule(HighlightRuleItemViewModel? item)
+    {
+        if (item is not null && HighlightRules.Remove(item))
+        {
+            ApplyHighlightRulesToEngine();
+            SaveSettingsQuietly();
+        }
+    }
+
+    [RelayCommand]
+    public void MoveHighlightRuleUp(HighlightRuleItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var idx = HighlightRules.IndexOf(item);
+        if (idx > 0)
+        {
+            HighlightRules.Move(idx, idx - 1);
+            RecomputeHighlightPriorities();
+            ApplyHighlightRulesToEngine();
+            SaveSettingsQuietly();
+        }
+    }
+
+    [RelayCommand]
+    public void MoveHighlightRuleDown(HighlightRuleItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var idx = HighlightRules.IndexOf(item);
+        if (idx >= 0 && idx < HighlightRules.Count - 1)
+        {
+            HighlightRules.Move(idx, idx + 1);
+            RecomputeHighlightPriorities();
+            ApplyHighlightRulesToEngine();
+            SaveSettingsQuietly();
+        }
+    }
+
+    [RelayCommand]
+    public void ApplyHighlightRules()
+    {
+        ApplyHighlightRulesToEngine();
+        SaveSettingsQuietly();
+        HighlightStatusMessage = LocalizationService.IsChinese
+            ? $"已热更新 {_highlightEngine.ActiveRuleCount} 条生效规则"
+            : $"Applied {_highlightEngine.ActiveRuleCount} active rules";
+    }
+
+    [RelayCommand]
+    public void ExportHighlightRulesJson()
+    {
+        HighlightJsonBuffer = AppConfigStore.ExportHighlightRules(HighlightRules.Select(r => r.ToModel()));
+        HighlightStatusMessage = LocalizationService.IsChinese ? "已导出至下方 JSON 文本框" : "Exported to JSON box below";
+    }
+
+    [RelayCommand]
+    public void ImportHighlightRulesJson()
+    {
+        if (string.IsNullOrWhiteSpace(HighlightJsonBuffer))
+        {
+            return;
+        }
+
+        try
+        {
+            var imported = AppConfigStore.ImportHighlightRules(HighlightJsonBuffer);
+            if (imported.Count == 0)
+            {
+                HighlightStatusMessage = LocalizationService.IsChinese ? "未解析到有效规则" : "No valid rules found";
+                return;
+            }
+
+            HighlightRules.Clear();
+            foreach (var r in imported)
+            {
+                HighlightRules.Add(new HighlightRuleItemViewModel(r));
+            }
+
+            ApplyHighlightRulesToEngine();
+            SaveSettingsQuietly();
+            HighlightStatusMessage = LocalizationService.IsChinese
+                ? $"成功导入 {imported.Count} 条规则"
+                : $"Imported {imported.Count} rules";
+        }
+        catch (Exception ex)
+        {
+            HighlightStatusMessage = $"JSON Error: {ex.Message}";
+        }
+    }
+
+    // Auto-Reply / Script CRUD
+    [RelayCommand]
+    public void AddAutoReplyRule()
+    {
+        AutoReplyRules.Add(new AutoReplyRuleItemViewModel(new AutoReplyRuleConfig
+        {
+            Name = "Script Echo Rule",
+            IsEnabled = true,
+            MatchMode = "PlainText",
+            MatchPattern = "STATUS",
+            DelayMs = 10,
+            UseScript = true,
+            ScriptCode = "return 'OK: ' + text.trim() + '\\r\\n';",
+            MaxTriggersPerSecond = 10,
+        }));
+
+        ApplyAutoReplyRulesToEngine();
+        SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public void DeleteAutoReplyRule(AutoReplyRuleItemViewModel? item)
+    {
+        if (item is not null && AutoReplyRules.Remove(item))
+        {
+            ApplyAutoReplyRulesToEngine();
+            SaveSettingsQuietly();
+        }
+    }
+
+    [RelayCommand]
+    public void ApplyAutoReplyRules()
+    {
+        ApplyAutoReplyRulesToEngine();
+        SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public void ClearParsedFields() => ParsedFields.Clear();
+
+    [RelayCommand]
+    public void SaveAllSettings()
+    {
+        SaveSettingsQuietly();
+        SettingsStatusMessage = LocalizationService.IsChinese
+            ? $"配置已保存至 {_configStore.SettingsFilePath}"
+            : $"Saved to {_configStore.SettingsFilePath}";
+        ShowToast(LocalizationService.IsChinese ? "配置已保存" : "Settings saved");
+    }
+
+    public void SelectHistoryItem(string? text)
+    {
+        if (!string.IsNullOrEmpty(text) && ActiveSession is not null)
+        {
+            ActiveSession.SendText = text;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _uiRefreshTimer.Stop();
+        _sidebarSettingsSaveTimer.Stop();
+        _hotPlugMonitor?.Dispose();
+        SaveSettingsQuietly();
+
+        foreach (var s in Sessions.ToArray())
+        {
+            s.FirstOpened -= OnFirstOpened;
+            await s.DisposeAsync();
+        }
+        if (_idleDraft is not null)
+        {
+            _idleDraft.FirstOpened -= OnFirstOpened;
+            await _idleDraft.DisposeAsync();
+        }
+    }
+
+    private SessionDocumentViewModel CreateDraft(SerialPortInfo? port, MockThroughputPreset? presetOverride = null,
+        SessionDocumentViewModel? settingsSource = null)
+    {
+        var preset = presetOverride ?? port?.PortName switch
+        {
+            "MOCK-10M" => MockThroughputPreset.Extreme10MBps,
+            "MOCK-LB" => MockThroughputPreset.LoopbackOnly,
+            _ => MockThroughputPreset.High2MBps,
+        };
+
+        var sessionVm = new SessionDocumentViewModel(
+            port,
+            settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
+            settingsSource?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
+            RingBufferCapacity,
+            _highlightEngine,
+            _protocolParser,
+            _autoResponder,
+            _hotPlugMonitor,
+            OnParsedFrameReceived,
+            OnHistoryRecorded,
+            OnCloseSessionRequested,
+            preset);
+
+        sessionVm.FirstOpened += OnFirstOpened;
+        return sessionVm;
+    }
+
+    private void OnFirstOpened(object? sender, EventArgs e)
+    {
+        if (sender is not SessionDocumentViewModel session) return;
+        if (session == _idleDraft)
+        {
+            _idleDraft = null;
+            AddToGroup(session, _focusedGroup);
+        }
+        OpenedSessions.Add(session);
+        OnPropertyChanged(nameof(HasOpenedSessions));
+    }
+
+    private void AddToGroup(SessionDocumentViewModel sessionVm, EditorGroupViewModel targetGroup)
+    {
+        Sessions.Add(sessionVm);
+        targetGroup.Tabs.Add(sessionVm);
+        targetGroup.ActiveTab = sessionVm;
+        _focusedGroup = targetGroup;
+        ActiveSession = sessionVm;
+    }
+
+    private void OnGroupSelectTab(EditorGroupViewModel group, SessionDocumentViewModel tab)
+    {
+        _focusedGroup = group;
+        ActiveSession = tab;
+    }
+
+    private void OnGroupAddTab(EditorGroupViewModel group)
+    {
+        var source = SidebarSession;
+        var draft = source == _idleDraft ? source : CreateDraft(source.SelectedPort, settingsSource: source);
+        if (draft == _idleDraft) _idleDraft = null;
+        AddToGroup(draft, group);
+    }
+
+    private void OnGroupCloseTab(EditorGroupViewModel group, SessionDocumentViewModel tab)
+    {
+        OnCloseSessionRequested(tab);
+    }
+
+    private void OnGroupSplitTabRight(EditorGroupViewModel sourceGroup, SessionDocumentViewModel tab)
+    {
+        if (sourceGroup == SecondaryGroup)
+        {
+            return;
+        }
+
+        if (PrimaryGroup.Tabs.Count <= 1)
+        {
+            // If only 1 tab exists, open a new Mock/port tab in SecondaryGroup right away
+            SplitNewSessionRight();
+            return;
+        }
+
+        PrimaryGroup.Tabs.Remove(tab);
+        PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
+        IsSplitActive = true;
+        SecondaryGroup.Tabs.Add(tab);
+        SecondaryGroup.ActiveTab = tab;
+        _focusedGroup = SecondaryGroup;
+        ActiveSession = tab;
+    }
+
+    private void OnCloseSessionRequested(SessionDocumentViewModel doc)
+    {
+        doc.FirstOpened -= OnFirstOpened;
+        if (PrimaryGroup.Tabs.Remove(doc))
+        {
+            if (PrimaryGroup.ActiveTab == doc)
+            {
+                PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
+            }
+
+            if (PrimaryGroup.Tabs.Count == 0 && IsSplitActive && SecondaryGroup.Tabs.Count > 0)
+            {
+                var moved = SecondaryGroup.Tabs.ToList();
+                SecondaryGroup.ActiveTab = null;
+                SecondaryGroup.Tabs.Clear();
+                foreach (var t in moved)
+                {
+                    PrimaryGroup.Tabs.Add(t);
+                }
+
+                PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
+                IsSplitActive = false;
+                _focusedGroup = PrimaryGroup;
+            }
+        }
+        else if (SecondaryGroup.Tabs.Remove(doc))
+        {
+            if (SecondaryGroup.ActiveTab == doc)
+            {
+                SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
+            }
+
+            if (SecondaryGroup.Tabs.Count == 0)
+            {
+                IsSplitActive = false;
+                _focusedGroup = PrimaryGroup;
+            }
+        }
+
+        Sessions.Remove(doc);
+        if (OpenedSessions.Remove(doc)) OnPropertyChanged(nameof(HasOpenedSessions));
+        _ = Task.Run(async () => await doc.DisposeAsync().ConfigureAwait(false));
+        ActiveSession = _focusedGroup.ActiveTab ?? Sessions.FirstOrDefault();
+    }
+
+    private void OnParsedFrameReceived(ParsedFrameResult parsed)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var stamp = parsed.TimestampLocal.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+            var crc = parsed.ChecksumValid ? "OK" : "BAD";
+            foreach (var f in parsed.Fields)
+            {
+                var val = string.IsNullOrEmpty(f.Unit) ? f.DisplayValue : $"{f.DisplayValue} {f.Unit}";
+                ParsedFields.Insert(0, new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
+            }
+
+            while (ParsedFields.Count > 200)
+            {
+                ParsedFields.RemoveAt(ParsedFields.Count - 1);
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void OnHistoryRecorded(string payload)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var existingIdx = SendHistory.IndexOf(payload);
+            if (existingIdx >= 0)
+            {
+                SendHistory.Move(existingIdx, 0);
+            }
+            else
+            {
+                SendHistory.Insert(0, payload);
+                while (SendHistory.Count > 30)
+                {
+                    SendHistory.RemoveAt(SendHistory.Count - 1);
+                }
+            }
+        });
+    }
+
+    private void OnUiRefreshTimerTick(object? sender, EventArgs e)
+    {
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            Sessions[i].RefreshUiTick();
+        }
+
+        AutoReplyTriggerCount = _autoResponder.TotalTriggered;
+    }
+
+    private void ApplyAndNotifyTheme()
+    {
+        _settings = _settings with
+        {
+            IsDarkTheme = IsDarkTheme,
+            AccentPreset = SelectedAccentPreset,
+            CustomAccentHex = CustomAccentHex,
+            RxColorHex = RxColorHex,
+            TxColorHex = TxColorHex,
+            SysColorHex = SysColorHex,
+            BackdropMode = SelectedBackdropMode,
+            UiFontFamily = UiFontFamily,
+            TerminalFontFamily = TerminalFontFamily,
+            TerminalFontSize = TerminalFontSize,
+            RingBufferCapacity = RingBufferCapacity,
+        };
+
+        ThemeService.ApplyTheme(_settings, _hostWindow);
+    }
+
+    private void ApplyHighlightRulesToEngine()
+    {
+        _highlightEngine.UpdateRules(HighlightRules.Select(r => r.ToModel()));
+        ThemeService.ApplyTheme(_settings, _hostWindow);
+    }
+
+    private void ApplyAutoReplyRulesToEngine()
+    {
+        _autoResponder.UpdateRules(AutoReplyRules.Select(r => r.ToModel()));
+    }
+
+    private void RecomputeHighlightPriorities()
+    {
+        var p = HighlightRules.Count * 10;
+        foreach (var r in HighlightRules)
+        {
+            r.Priority = p;
+            p -= 10;
+        }
+    }
+
+    private void SaveSettingsQuietly()
+    {
+        try
+        {
+            _settings = _settings with
+            {
+                IsDarkTheme = IsDarkTheme,
+                AccentPreset = SelectedAccentPreset,
+                CustomAccentHex = CustomAccentHex,
+                RxColorHex = RxColorHex,
+                TxColorHex = TxColorHex,
+                SysColorHex = SysColorHex,
+                BackdropMode = SelectedBackdropMode,
+                UiFontFamily = UiFontFamily,
+                TerminalFontFamily = TerminalFontFamily,
+                TerminalFontSize = TerminalFontSize,
+                RingBufferCapacity = RingBufferCapacity,
+                LeftDrawerWidth = SidebarWidth,
+                SidebarWidthUser = _settings.SidebarWidthUser ?? false,
+                IsFocusMode = IsFocusMode,
+                DefaultPortSettings = (ActiveSession ?? _idleDraft)?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
+                DefaultFramingOptions = (ActiveSession ?? _idleDraft)?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
+                HighlightRules = [.. HighlightRules.Select(r => r.ToModel())],
+                QuickCommands = [.. QuickCommands.Select(c => c.ToModel())],
+                AutoReplyRules = [.. AutoReplyRules.Select(a => a.ToModel())],
+                SendHistory = [.. SendHistory],
+            };
+
+            _configStore.Save(_settings);
+        }
+        catch
+        {
+            // Never crash UI on disk settings write error
+        }
+    }
+}

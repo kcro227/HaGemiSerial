@@ -1,0 +1,12 @@
+[
+  {
+    "portName": "COM16",
+    "kind": "usb",
+    "vid": 6790,
+    "pid": 29987,
+    "serialNumber": "7",
+    "manufacturer": "wch.cn",
+    "product": "USB-SERIAL CH340 (COM16)",
+    "label": "COM16 · USB-SERIAL CH340"
+  }
+]

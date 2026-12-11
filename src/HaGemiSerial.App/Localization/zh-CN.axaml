@@ -1,0 +1,92 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="using:System">
+  <sys:String x:Key="Loc.AppName">HaGemiSerial</sys:String>
+  <sys:String x:Key="Loc.LangSwitch">EN</sys:String>
+  <sys:String x:Key="Loc.Nav.Connections">串口连接</sys:String>
+  <sys:String x:Key="Loc.Nav.QuickCommands">快捷指令</sys:String>
+  <sys:String x:Key="Loc.Nav.Protocols">协议与脚本</sys:String>
+  <sys:String x:Key="Loc.Nav.FilesAndLogs">文件传输与日志</sys:String>
+  <sys:String x:Key="Loc.Nav.Highlights">关键词高亮</sys:String>
+  <sys:String x:Key="Loc.Nav.Settings">全局设置</sys:String>
+
+  <sys:String x:Key="Loc.Connections.OpenList">打开的连接</sys:String>
+  <sys:String x:Key="Loc.Connections.NewSession">新建会话</sys:String>
+  <sys:String x:Key="Loc.Connections.NewMock">新建压测模拟</sys:String>
+  <sys:String x:Key="Loc.Connections.SplitRight">并排分屏</sys:String>
+  <sys:String x:Key="Loc.Connections.PortSection">串口</sys:String>
+  <sys:String x:Key="Loc.Connections.ParamsSection">参数</sys:String>
+  <sys:String x:Key="Loc.Connections.PinsSection">信号线</sys:String>
+  <sys:String x:Key="Loc.Connections.FramingSection">分帧</sys:String>
+  <sys:String x:Key="Loc.Connections.Open">打开串口</sys:String>
+  <sys:String x:Key="Loc.Connections.Close">关闭串口</sys:String>
+  <sys:String x:Key="Loc.Connections.AutoOpen">启动时自动打开串口</sys:String>
+  <sys:String x:Key="Loc.Connections.AutoReconnect">掉线后自动重连</sys:String>
+  <sys:String x:Key="Loc.Connections.BaudRate">波特率</sys:String>
+  <sys:String x:Key="Loc.Connections.DataBits">数据位</sys:String>
+  <sys:String x:Key="Loc.Connections.Parity">校验位</sys:String>
+  <sys:String x:Key="Loc.Connections.StopBits">停止位</sys:String>
+  <sys:String x:Key="Loc.Connections.FlowControl">流控</sys:String>
+  <sys:String x:Key="Loc.Connections.MockRate">模拟速率档位</sys:String>
+  <sys:String x:Key="Loc.Connections.FramingMode">分帧模式</sys:String>
+  <sys:String x:Key="Loc.Connections.TimeoutMs">超时 (ms)</sys:String>
+  <sys:String x:Key="Loc.Connections.FixedLen">定长 (字节)</sys:String>
+  <sys:String x:Key="Loc.Connections.HeaderHex">帧头 (HEX)</sys:String>
+  <sys:String x:Key="Loc.Connections.FooterHex">帧尾 (HEX)</sys:String>
+
+  <sys:String x:Key="Loc.Terminal.SearchPlaceholder">搜索日志 (Enter 跳转)...</sys:String>
+  <sys:String x:Key="Loc.Terminal.Pause">暂停</sys:String>
+  <sys:String x:Key="Loc.Terminal.Resume">继续</sys:String>
+  <sys:String x:Key="Loc.Terminal.Clear">清空</sys:String>
+  <sys:String x:Key="Loc.Terminal.Timestamp">时间戳</sys:String>
+  <sys:String x:Key="Loc.Terminal.LineMode">行模式</sys:String>
+  <sys:String x:Key="Loc.Terminal.JumpBottom">回到最新日志</sys:String>
+
+  <sys:String x:Key="Loc.Send.LineEnding">行尾</sys:String>
+  <sys:String x:Key="Loc.Send.Escape">转义</sys:String>
+  <sys:String x:Key="Loc.Send.Checksum">校验</sys:String>
+  <sys:String x:Key="Loc.Send.Loop">循环(ms)</sys:String>
+  <sys:String x:Key="Loc.Send.History">历史</sys:String>
+  <sys:String x:Key="Loc.Send.Button">发送</sys:String>
+  <sys:String x:Key="Loc.Send.InputPlaceholder">输入待发送内容（支持 Ctrl+Enter 发送，HEX 模式如 AA 55 01）...</sys:String>
+
+  <sys:String x:Key="Loc.Quick.Add">添加指令</sys:String>
+  <sys:String x:Key="Loc.Quick.Send">发送</sys:String>
+  <sys:String x:Key="Loc.Quick.Delete">删除</sys:String>
+
+  <sys:String x:Key="Loc.Highlight.Title">关键词高亮规则</sys:String>
+  <sys:String x:Key="Loc.Highlight.Add">新增规则</sys:String>
+  <sys:String x:Key="Loc.Highlight.Export">导出 JSON</sys:String>
+  <sys:String x:Key="Loc.Highlight.Import">导入 JSON</sys:String>
+
+  <sys:String x:Key="Loc.Proto.ParserTitle">结构化协议解析</sys:String>
+  <sys:String x:Key="Loc.Proto.AutoReplyTitle">条件自动应答 / JS 脚本</sys:String>
+
+  <sys:String x:Key="Loc.File.DiskLogTitle">高速后台流式落盘</sys:String>
+  <sys:String x:Key="Loc.File.TransferTitle">串口文件传输 (Raw / X / Y / ZModem)</sys:String>
+  <sys:String x:Key="Loc.File.StartLog">开始落盘</sys:String>
+  <sys:String x:Key="Loc.File.StopLog">停止落盘</sys:String>
+  <sys:String x:Key="Loc.File.StartTransfer">开始传输</sys:String>
+  <sys:String x:Key="Loc.File.CancelTransfer">取消传输</sys:String>
+
+  <sys:String x:Key="Loc.Settings.Title">全局设置与主题</sys:String>
+  <sys:String x:Key="Loc.Settings.Theme">外观与材质</sys:String>
+  <sys:String x:Key="Loc.Settings.Colors">自定义色板</sys:String>
+  <sys:String x:Key="Loc.Settings.Fonts">字体与性能</sys:String>
+  <sys:String x:Key="Loc.Settings.Save">保存配置</sys:String>
+
+  <sys:String x:Key="Loc.Status.Disconnected">未连接</sys:String>
+  <sys:String x:Key="Loc.Status.Reconnecting">重连中...</sys:String>
+  <sys:String x:Key="Loc.Status.Logging">落盘中</sys:String>
+  <sys:String x:Key="Loc.Status.NotLogging">未落盘</sys:String>
+  <sys:String x:Key="Loc.Draft.Title">新建连接</sys:String>
+  <sys:String x:Key="Loc.Draft.Hint">选择串口后打开，即成为当前标签。参数在左侧「参数」中调整。</sys:String>
+  <sys:String x:Key="Loc.Draft.Open">打开串口</sys:String>
+  <sys:String x:Key="Loc.Draft.Custom">自定义</sys:String>
+  <sys:String x:Key="Loc.Draft.CustomOption">自定义…</sys:String>
+  <sys:String x:Key="Loc.Draft.None">无</sys:String>
+  <sys:String x:Key="Loc.Draft.Odd">奇校验</sys:String>
+  <sys:String x:Key="Loc.Draft.Even">偶校验</sys:String>
+  <sys:String x:Key="Loc.Draft.Software">软件 XON/XOFF</sys:String>
+  <sys:String x:Key="Loc.Draft.Hardware">硬件 RTS/CTS</sys:String>
+</ResourceDictionary>

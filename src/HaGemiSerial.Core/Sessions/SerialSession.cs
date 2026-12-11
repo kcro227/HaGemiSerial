@@ -1,0 +1,757 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Text;
+using System.Threading.Channels;
+using HaGemiSerial.Core.Abstractions;
+using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Framing;
+using HaGemiSerial.Core.Logging;
+using HaGemiSerial.Core.Models;
+
+namespace HaGemiSerial.Core.Sessions;
+
+public delegate void SessionFramesBatchHandler(ReadOnlySpan<byte> batchPayload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction);
+
+/// <summary>
+/// High-throughput decoupled serial session orchestrating:
+/// Dedicated read loop -> StreamFramer -> Pooled FrameBatch bounded Channel -> Consumer (SlabRingBuffer + AsyncLogWriter + Protocol hooks)
+/// plus exponential-backoff auto-reconnect accelerated by hot-plug notifications.
+/// </summary>
+public sealed class SerialSession : IAsyncDisposable
+{
+    private sealed class PooledFrameBatch : IDisposable
+    {
+        public byte[] PayloadBuffer { get; }
+        public int PayloadLength { get; set; }
+        public FrameSlice[] Slices { get; }
+        public int SliceCount { get; set; }
+        public FrameDirection Direction { get; }
+
+        public PooledFrameBatch(int payloadCapacity, int sliceCapacity, FrameDirection direction)
+        {
+            PayloadBuffer = ArrayPool<byte>.Shared.Rent(Math.Max(256, payloadCapacity));
+            Slices = ArrayPool<FrameSlice>.Shared.Rent(Math.Max(16, sliceCapacity));
+            Direction = direction;
+        }
+
+        public void Dispose()
+        {
+            ArrayPool<byte>.Shared.Return(PayloadBuffer);
+            ArrayPool<FrameSlice>.Shared.Return(Slices);
+        }
+    }
+
+    private readonly Func<ISerialTransport> _transportFactory;
+    private readonly IDeviceHotPlugMonitor? _hotPlugMonitor;
+    private readonly SlabRingBuffer _ringBuffer;
+    private readonly StreamFramer _framer;
+    private readonly Channel<PooledFrameBatch> _batchChannel;
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly SemaphoreSlim _reconnectWakeSignal = new(0, 1);
+    private readonly Lock _logLock = new();
+
+    private ISerialTransport? _transport;
+    private AsyncLogWriter? _logWriter;
+    private CancellationTokenSource? _sessionCts;
+    private CancellationTokenSource? _reconnectCts;
+    private Task? _readTask;
+    private Task? _consumerTask;
+    private Task? _reconnectTask;
+
+    private SerialPortSettings _settings = new();
+    private SerialPinStates _pinStates;
+    private SessionConnectionState _state = SessionConnectionState.Disconnected;
+    private long _connectedStartTimestamp;
+    private int _disposed;
+
+    // Atomic counters
+    private long _totalRxBytes;
+    private long _totalTxBytes;
+    private long _totalRxFrames;
+    private long _totalTxFrames;
+    private long _droppedBatches;
+    private long _droppedFrames;
+
+    // Rate sampling window
+    private long _lastRateSampleTicks = Stopwatch.GetTimestamp();
+    private long _lastSampleRxBytes;
+    private long _lastSampleTxBytes;
+    private double _rxBytesPerSecond;
+    private double _txBytesPerSecond;
+
+    public SerialSession(
+        Func<ISerialTransport> transportFactory,
+        SlabRingBuffer? ringBuffer = null,
+        FramingOptions? framingOptions = null,
+        IDeviceHotPlugMonitor? hotPlugMonitor = null,
+        int batchChannelCapacity = 512)
+    {
+        ArgumentNullException.ThrowIfNull(transportFactory);
+        _transportFactory = transportFactory;
+        _ringBuffer = ringBuffer ?? new SlabRingBuffer();
+        _framer = new StreamFramer(framingOptions);
+        _hotPlugMonitor = hotPlugMonitor;
+
+        _batchChannel = Channel.CreateBounded<PooledFrameBatch>(new BoundedChannelOptions(Math.Max(32, batchChannelCapacity))
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropWrite,
+        });
+
+        if (_hotPlugMonitor is not null)
+        {
+            _hotPlugMonitor.DeviceChanged += OnHotPlugDeviceChanged;
+        }
+    }
+
+    public SlabRingBuffer RingBuffer => _ringBuffer;
+    public FramingOptions FramingOptions => _framer.Options;
+    public SerialPortSettings CurrentSettings => _settings;
+    public SerialPinStates PinStates => _pinStates;
+    public SessionConnectionState State => (SessionConnectionState)Volatile.Read(ref _stateAsInt);
+    public bool IsConnected => State == SessionConnectionState.Connected;
+
+    private int _stateAsInt;
+
+    public event EventHandler<SessionConnectionState>? StateChanged;
+    public event EventHandler<SerialPinStates>? PinStatesChanged;
+    public event SessionFramesBatchHandler? FramesBatchProcessed;
+
+    public void UpdateFraming(FramingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _framer.UpdateOptions(options);
+    }
+
+    public async Task ConnectAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await DisconnectInternalAsync(stopReconnect: true).ConfigureAwait(false);
+            _settings = settings;
+            SetState(SessionConnectionState.Connecting);
+            await OpenTransportAndStartLoopsAsync(settings, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            SetState(SessionConnectionState.Faulted);
+            throw;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task DisconnectAsync()
+    {
+        await _lifecycleLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await DisconnectInternalAsync(stopReconnect: true).ConfigureAwait(false);
+            SetState(SessionConnectionState.Disconnected);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    {
+        if (payload.IsEmpty)
+        {
+            return;
+        }
+
+        var transport = _transport;
+        if (transport is null || !transport.IsOpen)
+        {
+            throw new InvalidOperationException("Serial session is not connected.");
+        }
+
+        await transport.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        var nowTicks = Stopwatch.GetTimestamp();
+        Interlocked.Add(ref _totalTxBytes, payload.Length);
+        Interlocked.Increment(ref _totalTxFrames);
+
+        _ringBuffer.Append(payload.Span, FrameDirection.Tx, nowTicks);
+
+        AsyncLogWriter? writer;
+        using (_logLock.EnterScope())
+        {
+            writer = _logWriter;
+        }
+
+        writer?.TryEnqueue(payload.Span, FrameDirection.Tx);
+    }
+
+    public async Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        if (_transport is { IsOpen: true } transport)
+        {
+            await transport.SetDtrAsync(enabled, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        if (_transport is { IsOpen: true } transport)
+        {
+            await transport.SetRtsAsync(enabled, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public void StartDiskLogging(LogWriterOptions options)
+    {
+        var newWriter = new AsyncLogWriter(options);
+        AsyncLogWriter? oldWriter;
+        using (_logLock.EnterScope())
+        {
+            oldWriter = _logWriter;
+            _logWriter = newWriter;
+        }
+
+        if (oldWriter is not null)
+        {
+            _ = Task.Run(async () => await oldWriter.DisposeAsync().ConfigureAwait(false));
+        }
+    }
+
+    public async Task StopDiskLoggingAsync()
+    {
+        AsyncLogWriter? writer;
+        using (_logLock.EnterScope())
+        {
+            writer = _logWriter;
+            _logWriter = null;
+        }
+
+        if (writer is not null)
+        {
+            await writer.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    public void ResetStats()
+    {
+        Interlocked.Exchange(ref _totalRxBytes, 0);
+        Interlocked.Exchange(ref _totalTxBytes, 0);
+        Interlocked.Exchange(ref _totalRxFrames, 0);
+        Interlocked.Exchange(ref _totalTxFrames, 0);
+        Interlocked.Exchange(ref _droppedBatches, 0);
+        Interlocked.Exchange(ref _droppedFrames, 0);
+        _lastSampleRxBytes = 0;
+        _lastSampleTxBytes = 0;
+        _rxBytesPerSecond = 0;
+        _txBytesPerSecond = 0;
+        _lastRateSampleTicks = Stopwatch.GetTimestamp();
+    }
+
+    public SessionThroughputSnapshot SampleStats()
+    {
+        var rxBytes = Volatile.Read(ref _totalRxBytes);
+        var txBytes = Volatile.Read(ref _totalTxBytes);
+        var nowTicks = Stopwatch.GetTimestamp();
+        var elapsedSec = (nowTicks - _lastRateSampleTicks) / (double)Stopwatch.Frequency;
+
+        if (elapsedSec >= 0.15)
+        {
+            var deltaRx = Math.Max(0, rxBytes - _lastSampleRxBytes);
+            var deltaTx = Math.Max(0, txBytes - _lastSampleTxBytes);
+            _rxBytesPerSecond = deltaRx / elapsedSec;
+            _txBytesPerSecond = deltaTx / elapsedSec;
+            _lastSampleRxBytes = rxBytes;
+            _lastSampleTxBytes = txBytes;
+            _lastRateSampleTicks = nowTicks;
+        }
+
+        var state = State;
+        var connectedDuration = state == SessionConnectionState.Connected && _connectedStartTimestamp > 0
+            ? TimeSpan.FromSeconds((nowTicks - _connectedStartTimestamp) / (double)Stopwatch.Frequency)
+            : TimeSpan.Zero;
+
+        AsyncLogWriter? writer;
+        using (_logLock.EnterScope())
+        {
+            writer = _logWriter;
+        }
+
+        return new SessionThroughputSnapshot(
+            TotalRxBytes: rxBytes,
+            TotalTxBytes: txBytes,
+            TotalRxFrames: Volatile.Read(ref _totalRxFrames),
+            TotalTxFrames: Volatile.Read(ref _totalTxFrames),
+            DroppedBatches: Volatile.Read(ref _droppedBatches),
+            DroppedFrames: Volatile.Read(ref _droppedFrames),
+            RxBytesPerSecond: _rxBytesPerSecond,
+            TxBytesPerSecond: _txBytesPerSecond,
+            ConnectedDuration: connectedDuration,
+            State: state,
+            IsLoggingToDisk: writer is not null,
+            LoggedBytes: writer?.TotalBytesWritten ?? 0);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        if (_hotPlugMonitor is not null)
+        {
+            _hotPlugMonitor.DeviceChanged -= OnHotPlugDeviceChanged;
+        }
+
+        await DisconnectAsync().ConfigureAwait(false);
+        await StopDiskLoggingAsync().ConfigureAwait(false);
+
+        _batchChannel.Writer.TryComplete();
+        while (_batchChannel.Reader.TryRead(out var leftover))
+        {
+            leftover.Dispose();
+        }
+
+        _lifecycleLock.Dispose();
+        _reconnectWakeSignal.Dispose();
+    }
+
+    private async Task OpenTransportAndStartLoopsAsync(SerialPortSettings settings, CancellationToken ct)
+    {
+        var transport = _transportFactory();
+        transport.PinStatesChanged += OnTransportPinStatesChanged;
+        transport.Disconnected += OnTransportDisconnected;
+
+        try
+        {
+            await transport.OpenAsync(settings, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            transport.PinStatesChanged -= OnTransportPinStatesChanged;
+            transport.Disconnected -= OnTransportDisconnected;
+            await transport.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        _transport = transport;
+        _pinStates = transport.PinStates;
+        _connectedStartTimestamp = Stopwatch.GetTimestamp();
+        _framer.Reset();
+
+        _sessionCts = new CancellationTokenSource();
+        var loopCt = _sessionCts.Token;
+
+        _consumerTask = Task.Factory.StartNew(
+            () => RunConsumerLoopAsync(loopCt),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
+
+        _readTask = Task.Factory.StartNew(
+            () => RunReadLoopAsync(transport, loopCt),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
+
+        SetState(SessionConnectionState.Connected);
+        AppendSystemNotice($"Connected {settings.PortName} ({settings.ToShortSummary()})");
+    }
+
+    private async Task DisconnectInternalAsync(bool stopReconnect)
+    {
+        if (stopReconnect && _reconnectCts is not null)
+        {
+            await _reconnectCts.CancelAsync().ConfigureAwait(false);
+            if (_reconnectTask is not null)
+            {
+                try
+                {
+                    await _reconnectTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            _reconnectCts.Dispose();
+            _reconnectCts = null;
+            _reconnectTask = null;
+        }
+
+        if (_sessionCts is not null)
+        {
+            await _sessionCts.CancelAsync().ConfigureAwait(false);
+        }
+
+        var transport = _transport;
+        _transport = null;
+        if (transport is not null)
+        {
+            transport.PinStatesChanged -= OnTransportPinStatesChanged;
+            transport.Disconnected -= OnTransportDisconnected;
+            try
+            {
+                await transport.CloseAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignore transport close faults during teardown
+            }
+
+            await transport.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (_readTask is not null)
+        {
+            try
+            {
+                await _readTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            _readTask = null;
+        }
+
+        if (_consumerTask is not null)
+        {
+            try
+            {
+                await _consumerTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            _consumerTask = null;
+        }
+
+        _sessionCts?.Dispose();
+        _sessionCts = null;
+        _connectedStartTimestamp = 0;
+    }
+
+    private async Task RunReadLoopAsync(ISerialTransport transport, CancellationToken ct)
+    {
+        var readBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var stagingPayload = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        var stagingSlices = ArrayPool<FrameSlice>.Shared.Rent(2048);
+
+        try
+        {
+            while (!ct.IsCancellationRequested && transport.IsOpen)
+            {
+                int bytesRead;
+                try
+                {
+                    bytesRead = await transport.ReadAsync(readBuffer.AsMemory(0, 64 * 1024), ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    HandleUnexpectedDisconnect(ex);
+                    break;
+                }
+
+                var nowTicks = Stopwatch.GetTimestamp();
+                var payloadLen = 0;
+                var sliceCount = 0;
+
+                void CollectFrame(ReadOnlySpan<byte> frame, long ts)
+                {
+                    if (frame.IsEmpty)
+                    {
+                        return;
+                    }
+
+                    // Ensure staging buffers can fit
+                    if (payloadLen + frame.Length > stagingPayload.Length)
+                    {
+                        var grown = ArrayPool<byte>.Shared.Rent(Math.Max(stagingPayload.Length * 2, payloadLen + frame.Length));
+                        stagingPayload.AsSpan(0, payloadLen).CopyTo(grown);
+                        ArrayPool<byte>.Shared.Return(stagingPayload);
+                        stagingPayload = grown;
+                    }
+
+                    if (sliceCount >= stagingSlices.Length)
+                    {
+                        var grownSlices = ArrayPool<FrameSlice>.Shared.Rent(stagingSlices.Length * 2);
+                        stagingSlices.AsSpan(0, sliceCount).CopyTo(grownSlices);
+                        ArrayPool<FrameSlice>.Shared.Return(stagingSlices);
+                        stagingSlices = grownSlices;
+                    }
+
+                    frame.CopyTo(stagingPayload.AsSpan(payloadLen, frame.Length));
+                    stagingSlices[sliceCount++] = new FrameSlice(payloadLen, frame.Length, ts);
+                    payloadLen += frame.Length;
+                }
+
+                if (bytesRead > 0)
+                {
+                    Interlocked.Add(ref _totalRxBytes, bytesRead);
+                    _framer.Feed(readBuffer.AsSpan(0, bytesRead), nowTicks, CollectFrame);
+                }
+                else
+                {
+                    _framer.FlushIfTimedOut(nowTicks, CollectFrame);
+                }
+
+                if (sliceCount > 0)
+                {
+                    EnqueueBatch(stagingPayload.AsSpan(0, payloadLen), stagingSlices.AsSpan(0, sliceCount));
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(readBuffer);
+            ArrayPool<byte>.Shared.Return(stagingPayload);
+            ArrayPool<FrameSlice>.Shared.Return(stagingSlices);
+        }
+    }
+
+    private void EnqueueBatch(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices)
+    {
+        var batch = new PooledFrameBatch(payload.Length, slices.Length, FrameDirection.Rx);
+        payload.CopyTo(batch.PayloadBuffer);
+        batch.PayloadLength = payload.Length;
+        slices.CopyTo(batch.Slices);
+        batch.SliceCount = slices.Length;
+
+        if (!_batchChannel.Writer.TryWrite(batch))
+        {
+            Interlocked.Increment(ref _droppedBatches);
+            Interlocked.Add(ref _droppedFrames, slices.Length);
+            batch.Dispose();
+        }
+    }
+
+    private async Task RunConsumerLoopAsync(CancellationToken ct)
+    {
+        var batchItems = ArrayPool<BatchAppendItem>.Shared.Rent(2048);
+
+        try
+        {
+            var reader = _batchChannel.Reader;
+            while (await reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            {
+                while (reader.TryRead(out var batch))
+                {
+                    try
+                    {
+                        if (batch.SliceCount > batchItems.Length)
+                        {
+                            ArrayPool<BatchAppendItem>.Shared.Return(batchItems);
+                            batchItems = ArrayPool<BatchAppendItem>.Shared.Rent(batch.SliceCount);
+                        }
+
+                        var reasonFlag = (byte)(_framer.Options.Mode switch
+                        {
+                            FramingMode.NewLine => FramingReason.NewLine,
+                            FramingMode.Timeout => FramingReason.IdleTimeout,
+                            FramingMode.FixedLength => FramingReason.FixedChunk,
+                            FramingMode.Delimiter => FramingReason.CustomDelimiter,
+                            _ => FramingReason.None,
+                        });
+
+                        var payloadMem = batch.PayloadBuffer.AsMemory(0, batch.PayloadLength);
+                        for (var i = 0; i < batch.SliceCount; i++)
+                        {
+                            var slice = batch.Slices[i];
+                            batchItems[i] = new BatchAppendItem(
+                                payloadMem.Slice(slice.Offset, slice.Length),
+                                batch.Direction,
+                                slice.TimestampTicks,
+                                reasonFlag);
+                        }
+
+                        _ringBuffer.AppendBatch(batchItems.AsSpan(0, batch.SliceCount));
+                        Interlocked.Add(ref _totalRxFrames, batch.SliceCount);
+
+                        AsyncLogWriter? writer;
+                        using (_logLock.EnterScope())
+                        {
+                            writer = _logWriter;
+                        }
+
+                        if (writer is not null && batch.PayloadLength > 0)
+                        {
+                            writer.TryEnqueue(batch.PayloadBuffer.AsSpan(0, batch.PayloadLength), batch.Direction);
+                        }
+
+                        FramesBatchProcessed?.Invoke(
+                            batch.PayloadBuffer.AsSpan(0, batch.PayloadLength),
+                            batch.Slices.AsSpan(0, batch.SliceCount),
+                            batch.Direction);
+                    }
+                    finally
+                    {
+                        batch.Dispose();
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Drain any remaining items cleanly on shutdown so no frames already read are lost
+            while (_batchChannel.Reader.TryRead(out var batch))
+            {
+                try
+                {
+                    if (batch.SliceCount > batchItems.Length)
+                    {
+                        ArrayPool<BatchAppendItem>.Shared.Return(batchItems);
+                        batchItems = ArrayPool<BatchAppendItem>.Shared.Rent(batch.SliceCount);
+                    }
+
+                    var payloadMem = batch.PayloadBuffer.AsMemory(0, batch.PayloadLength);
+                    for (var i = 0; i < batch.SliceCount; i++)
+                    {
+                        var slice = batch.Slices[i];
+                        batchItems[i] = new BatchAppendItem(
+                            payloadMem.Slice(slice.Offset, slice.Length),
+                            batch.Direction,
+                            slice.TimestampTicks);
+                    }
+
+                    _ringBuffer.AppendBatch(batchItems.AsSpan(0, batch.SliceCount));
+                    Interlocked.Add(ref _totalRxFrames, batch.SliceCount);
+                }
+                finally
+                {
+                    batch.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<BatchAppendItem>.Shared.Return(batchItems);
+        }
+    }
+
+    private void OnTransportPinStatesChanged(object? sender, SerialPinStates e)
+    {
+        _pinStates = e;
+        PinStatesChanged?.Invoke(this, e);
+    }
+
+    private void OnTransportDisconnected(object? sender, Exception? ex)
+    {
+        HandleUnexpectedDisconnect(ex);
+    }
+
+    private void HandleUnexpectedDisconnect(Exception? ex)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (State is SessionConnectionState.Disconnected or SessionConnectionState.Reconnecting)
+        {
+            return;
+        }
+
+        AppendSystemNotice($"Disconnected: {ex?.Message ?? "Device removed"}");
+
+        if (_settings.AutoReconnect)
+        {
+            SetState(SessionConnectionState.Reconnecting);
+            StartReconnectLoop();
+        }
+        else
+        {
+            SetState(SessionConnectionState.Disconnected);
+        }
+    }
+
+    private void StartReconnectLoop()
+    {
+        if (_reconnectCts is not null && !_reconnectCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _reconnectCts = new CancellationTokenSource();
+        var ct = _reconnectCts.Token;
+        _reconnectTask = Task.Run(() => RunReconnectLoopAsync(ct), CancellationToken.None);
+    }
+
+    private async Task RunReconnectLoopAsync(CancellationToken ct)
+    {
+        var delayMs = 300;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await _reconnectWakeSignal.WaitAsync(delayMs, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            await _lifecycleLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (ct.IsCancellationRequested || State != SessionConnectionState.Reconnecting)
+                {
+                    return;
+                }
+
+                await DisconnectInternalAsync(stopReconnect: false).ConfigureAwait(false);
+                await OpenTransportAndStartLoopsAsync(_settings, ct).ConfigureAwait(false);
+                AppendSystemNotice($"Reconnected {_settings.PortName}");
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                delayMs = Math.Min(delayMs * 2, 5000);
+            }
+            finally
+            {
+                _lifecycleLock.Release();
+            }
+        }
+    }
+
+    private void OnHotPlugDeviceChanged(object? sender, DeviceChangeEventArgs e)
+    {
+        if (e.Kind == DeviceChangeKind.Arrived && State == SessionConnectionState.Reconnecting)
+        {
+            if (_reconnectWakeSignal.CurrentCount == 0)
+            {
+                _reconnectWakeSignal.Release();
+            }
+        }
+    }
+
+    private void AppendSystemNotice(string message)
+    {
+        var bytes = Encoding.UTF8.GetBytes(message + "\n");
+        _ringBuffer.Append(bytes, FrameDirection.System, Stopwatch.GetTimestamp());
+    }
+
+    private void SetState(SessionConnectionState newState)
+    {
+        var prev = (SessionConnectionState)Interlocked.Exchange(ref _stateAsInt, (int)newState);
+        _state = newState;
+        if (prev != newState)
+        {
+            StateChanged?.Invoke(this, newState);
+        }
+    }
+}

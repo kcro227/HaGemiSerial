@@ -1,0 +1,52 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="HaGemiSerial.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://HaGemiSerial.App/Assets/Icons.axaml" />
+        <ResourceInclude Source="avares://HaGemiSerial.App/Localization/zh-CN.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- VS Code Dark+ / FeiyuSerial Default Tokens (updated live by ThemeService) -->
+      <SolidColorBrush x:Key="Brush.BgDeep" Color="#181818" />
+      <SolidColorBrush x:Key="Brush.BgApp" Color="#181818" />
+      <SolidColorBrush x:Key="Brush.BgTitlebar" Color="#3C3C3C" />
+      <SolidColorBrush x:Key="Brush.BgActivity" Color="#333333" />
+      <SolidColorBrush x:Key="Brush.BgSidebar" Color="#252526" />
+      <SolidColorBrush x:Key="Brush.BgPanel" Color="#252526" />
+      <SolidColorBrush x:Key="Brush.BgPanelElevated" Color="#2D2D30" />
+      <SolidColorBrush x:Key="Brush.BgEditor" Color="#1E1E1E" />
+      <SolidColorBrush x:Key="Brush.BgTerminal" Color="#1E1E1E" />
+      <SolidColorBrush x:Key="Brush.BgStatus" Color="#181818" />
+      <SolidColorBrush x:Key="Brush.BgCardDark" Color="#181818" />
+      <SolidColorBrush x:Key="Brush.BgInput" Color="#3C3C3C" />
+      <SolidColorBrush x:Key="Brush.BgHover" Color="#2A2D2E" />
+      <SolidColorBrush x:Key="Brush.BgActiveRow" Color="#37373D" />
+      <SolidColorBrush x:Key="Brush.OverlayChip" Color="#38000000" />
+      <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#2D2D2D" />
+      <SolidColorBrush x:Key="Brush.BorderStrong" Color="#454545" />
+      <SolidColorBrush x:Key="Brush.FrameTop" Color="#4A4A4A" />
+      <SolidColorBrush x:Key="Brush.FrameLeft" Color="#414141" />
+      <SolidColorBrush x:Key="Brush.FrameRight" Color="#282828" />
+      <SolidColorBrush x:Key="Brush.FrameBottom" Color="#282828" />
+      <SolidColorBrush x:Key="Brush.TextPrimary" Color="#E7E7E7" />
+      <SolidColorBrush x:Key="Brush.TextNormal" Color="#CCCCCC" />
+      <SolidColorBrush x:Key="Brush.TextSecondary" Color="#BBBBBB" />
+      <SolidColorBrush x:Key="Brush.TextMuted" Color="#8F8F8F" />
+      <SolidColorBrush x:Key="Brush.Accent" Color="#0E639C" />
+      <SolidColorBrush x:Key="Brush.AccentSoft" Color="#2C007ACC" />
+      <SolidColorBrush x:Key="Brush.AccentHover" Color="#1177BB" />
+      <SolidColorBrush x:Key="Brush.Focus" Color="#007ACC" />
+      <FontFamily x:Key="Font.Ui">Segoe UI, Microsoft YaHei UI, Inter</FontFamily>
+      <FontFamily x:Key="Font.Terminal">Cascadia Mono, Consolas, Courier New</FontFamily>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Dock.Avalonia.Themes.Fluent/DockFluentTheme.axaml" />
+    <StyleInclude Source="avares://HaGemiSerial.App/Themes/AppStyles.axaml" />
+  </Application.Styles>
+</Application>

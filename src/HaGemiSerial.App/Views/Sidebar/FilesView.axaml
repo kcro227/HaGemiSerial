@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:models="using:HaGemiSerial.Core.Models"
+             x:Class="HaGemiSerial.App.Views.Sidebar.FilesView"
+             x:DataType="vm:MainWindowViewModel">
+              <ScrollViewer IsVisible="True">
+                <StackPanel Spacing="12" Margin="12" DataContext="{Binding ActiveSession}">
+                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                          BorderThickness="1" CornerRadius="10" Padding="10">
+                    <StackPanel Spacing="7">
+                      <TextBlock Text="{DynamicResource Loc.File.DiskLogTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                      <TextBox Classes="compact" Text="{Binding LogDirectory}" PlaceholderText="日志目录" />
+                      <Grid ColumnDefinitions="*,6,76">
+                        <ComboBox Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch"
+                                  ItemsSource="{x:Static vm:SessionDocumentViewModel.LogFormatOptions}" SelectedItem="{Binding LogFormat}" />
+                        <TextBox Grid.Column="2" Classes="compact" Text="{Binding LogMaxFileSizeMb}" PlaceholderText="MB" ToolTip.Tip="自动切片大小 (MB)" />
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBlock VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}">
+                          <Run Text="已写入: " />
+                          <Run Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}" Foreground="#4EC9B0" />
+                        </TextBlock>
+                        <Button Grid.Column="1" Classes="compact" Margin="0,0,6,0" Padding="8,4" Content="打开目录"
+                                Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenActiveLogDirectoryCommand}" />
+                        <Button Grid.Column="2" Classes="accent" Padding="10,4" Command="{Binding ToggleDiskLoggingCommand}">
+                          <Panel>
+                            <TextBlock Text="{DynamicResource Loc.File.StartLog}" IsVisible="{Binding !IsLoggingToDisk}" />
+                            <TextBlock Text="{DynamicResource Loc.File.StopLog}" IsVisible="{Binding IsLoggingToDisk}" />
+                          </Panel>
+                        </Button>
+                      </Grid>
+                    </StackPanel>
+                  </Border>
+
+                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                          BorderThickness="1" CornerRadius="10" Padding="10">
+                    <StackPanel Spacing="7">
+                      <TextBlock Text="{DynamicResource Loc.File.TransferTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                      <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                                ItemsSource="{x:Static vm:SessionDocumentViewModel.TransferProtocolOptions}"
+                                SelectedItem="{Binding TransferProtocol}" />
+                      <Grid ColumnDefinitions="*,6,Auto">
+                        <TextBox Grid.Column="0" Classes="compact" Text="{Binding TransferFilePath}" PlaceholderText="选择待发送文件..." />
+                        <Button Grid.Column="2" Classes="icon-btn" Content="…" Click="OnBrowseTransferFileClick" />
+                      </Grid>
+                      <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3" />
+                      <TextBlock Text="{Binding TransferStatusText}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+                      <Grid ColumnDefinitions="*,6,*">
+                        <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Content="{DynamicResource Loc.File.StartTransfer}" Command="{Binding StartFileTransferCommand}"
+                                IsEnabled="{Binding !IsTransferring}" />
+                        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Content="{DynamicResource Loc.File.CancelTransfer}" Command="{Binding CancelFileTransferCommand}"
+                                IsEnabled="{Binding IsTransferring}" />
+                      </Grid>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
+</UserControl>

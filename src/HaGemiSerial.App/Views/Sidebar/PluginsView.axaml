@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             x:Class="HaGemiSerial.App.Views.Sidebar.PluginsView"
+             x:DataType="vm:MainWindowViewModel">
+  <Grid Background="{DynamicResource Brush.BgSidebar}">
+    <StackPanel Margin="18" Spacing="8">
+      <TextBlock Text="插件" FontSize="14" FontWeight="SemiBold"
+                 Foreground="{DynamicResource Brush.TextPrimary}" />
+      <TextBlock Text="暂无已安装插件。" FontSize="12" TextWrapping="Wrap"
+                 Foreground="{DynamicResource Brush.TextMuted}" />
+    </StackPanel>
+  </Grid>
+</UserControl>

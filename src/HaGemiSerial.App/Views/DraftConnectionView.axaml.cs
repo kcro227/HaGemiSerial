@@ -1,0 +1,72 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
+using HaGemiSerial.Core.Models;
+
+namespace HaGemiSerial.App.Views;
+
+public partial class DraftConnectionView : UserControl
+{
+    private TopLevel? _window;
+
+    public DraftConnectionView() => InitializeComponent();
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this);
+        if (_window is not null)
+        {
+            UpdateViewportInset(_window.ClientSize.Height);
+            _window.SizeChanged += OnWindowSizeChanged;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_window is not null) _window.SizeChanged -= OnWindowSizeChanged;
+        _window = null;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateViewportInset(e.NewSize.Height);
+    private void UpdateViewportInset(double height) => ViewportInset.Padding = new Thickness(24, height * .09, 24, 24);
+}
+
+// Render the same enum values used by the connection settings, with the reference's display labels.
+public sealed class DraftChoiceTemplate : IDataTemplate
+{
+    public bool Match(object? data) => data is not null;
+
+    public Control Build(object? data)
+    {
+        while (data is ContentControl contentControl)
+        {
+            data = contentControl.Content;
+        }
+
+        var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        var resource = data switch
+        {
+            SerialParity.None or SerialFlowControl.None => "Loc.Draft.None",
+            SerialParity.Odd => "Loc.Draft.Odd",
+            SerialParity.Even => "Loc.Draft.Even",
+            SerialFlowControl.XOnXOff => "Loc.Draft.Software",
+            SerialFlowControl.RtsCts => "Loc.Draft.Hardware",
+            "自定义…" => "Loc.Draft.CustomOption",
+            _ => null
+        };
+        if (resource is not null) label.Bind(TextBlock.TextProperty, label.GetResourceObservable(resource));
+        else label.Text = data switch
+        {
+            SerialStopBits.One => "1",
+            SerialStopBits.OnePointFive => "1.5",
+            SerialStopBits.Two => "2",
+            SerialPortInfo port => port.FriendlyName.Contains(port.PortName, StringComparison.OrdinalIgnoreCase)
+                ? port.FriendlyName : string.IsNullOrEmpty(port.FriendlyName) ? port.PortName : $"{port.PortName} · {port.FriendlyName}",
+            _ => data?.ToString()
+        };
+        return label;
+    }
+}
