@@ -1,0 +1,138 @@
+using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.Core;
+using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Models;
+using Xunit;
+
+namespace HaGemiSerial.Tests.App;
+
+[Collection("Isolated app profile")]
+public sealed class ParityBehaviorTests
+{
+    // ---------- D2 send history ----------
+    [Fact]
+    public void SendHistory_DedupMovesToFront_AndBoundsToLimit()
+    {
+        var history = new List<string>();
+        SendHistoryPolicy.Apply(history, "A", 50);
+        SendHistoryPolicy.Apply(history, "B", 50);
+        SendHistoryPolicy.Apply(history, "A", 50);
+        Assert.Collection(history, x => Assert.Equal("A", x), x => Assert.Equal("B", x));
+
+        for (var i = 0; i < 60; i++)
+        {
+            SendHistoryPolicy.Apply(history, "X" + i, 50);
+        }
+
+        Assert.Equal(50, history.Count);
+    }
+
+    [Fact]
+    public void SendHistory_CustomLimitTwo_KeepsNewestTwo()
+    {
+        var history = new List<string>();
+        SendHistoryPolicy.Apply(history, "A", 2);
+        SendHistoryPolicy.Apply(history, "B", 2);
+        SendHistoryPolicy.Apply(history, "C", 2);
+        Assert.Collection(history, x => Assert.Equal("C", x), x => Assert.Equal("B", x));
+    }
+
+    [Fact]
+    public void AppSettings_DefaultSendHistoryLimitIs50() => Assert.Equal(50, new AppSettings().SendHistoryLimit);
+
+    // ---------- F configuration compatibility ----------
+    [Fact]
+    public void ConfigStore_MissingFieldsUseDefaults_AndRoundTrips()
+    {
+        var dir = Directory.CreateTempSubdirectory("hagemi-cfg-tests-");
+        try
+        {
+            var store = new AppConfigStore(dir.FullName);
+            File.WriteAllText(store.SettingsFilePath, "{\"language\":\"en-US\"}");
+            var loaded = store.Load();
+            Assert.Equal("en-US", loaded.Language);
+            Assert.True(loaded.IsDarkTheme);
+            Assert.Equal(200_000, loaded.RingBufferCapacity);
+
+            store.Save(loaded with { IsDarkTheme = false, LeftDrawerWidth = 275.5, SendHistory = new List<string> { "A", "B" } });
+            var reloaded = new AppConfigStore(dir.FullName).Load();
+            Assert.False(reloaded.IsDarkTheme);
+            Assert.Equal(275.5, reloaded.LeftDrawerWidth, 3);
+            Assert.Collection(reloaded.SendHistory, x => Assert.Equal("A", x), x => Assert.Equal("B", x));
+            Assert.Equal("en-US", reloaded.Language);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    // ---------- D1 shortcuts ----------
+    [Fact]
+    public async Task SelectTabByIndex_CountsOnlyConnections_SkipsDrafts()
+    {
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-d1-tests-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var ws = new MainWindowViewModel();
+            ws.AddNewSession();
+            var draft = ws.ActiveSession!;
+            ws.AddNewSession();
+            var connected = ws.ActiveSession!;
+            connected.SelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
+            await connected.ToggleConnectionAsync();
+
+            Assert.True(ws.SelectTabByIndex(0));
+            Assert.Same(connected, ws.ActiveSession);
+            Assert.NotSame(draft, ws.ActiveSession);
+            Assert.False(ws.SelectTabByIndex(8));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
+
+    // ---------- C2 send routing & loopback isolation ----------
+    [Fact]
+    public async Task SendRoutes_ToOwnSession_AndLoopbackStaysIsolated()
+    {
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-c2-tests-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var ws = new MainWindowViewModel();
+            ws.AddNewSession();
+            var left = ws.ActiveSession!;
+            left.SelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
+            await left.ToggleConnectionAsync();
+            left.SendText = "LEFT-101";
+            await left.SendCurrentPayloadAsync();
+            await Task.Delay(350);
+            left.RefreshUiTick();
+            Assert.Equal("10 B", left.StatusTxBytesText);
+            Assert.Equal("10 B", left.StatusRxBytesText);
+
+            ws.AddNewSession();
+            var right = ws.ActiveSession!;
+            right.SelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
+            await right.ToggleConnectionAsync();
+            right.SendText = "RIGHT-202";
+            await right.SendCurrentPayloadAsync();
+            await Task.Delay(350);
+            right.RefreshUiTick();
+            left.RefreshUiTick();
+            Assert.Equal("11 B", right.StatusRxBytesText);
+            Assert.Equal("10 B", left.StatusRxBytesText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
+}
