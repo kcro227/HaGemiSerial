@@ -108,15 +108,15 @@
   </Style>
 
   <Style Selector="Button.icon-btn.gact">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="CornerRadius" Value="5" />
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.icon-btn.gact:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
