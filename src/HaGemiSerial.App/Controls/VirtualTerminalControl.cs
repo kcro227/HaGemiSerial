@@ -55,6 +55,8 @@ public sealed class VirtualTerminalControl : Control
     private string _encodingName = "utf8";
     private Encoding _encoding = Encoding.UTF8;
     private bool _enableAnsiColors = true;
+    private bool _showGapMarker = true;
+    private bool _filterOnlyMatching;
     private bool _showTxInRx = true;
     private string _txMark = "»";
     private string _rxMark = "«";
@@ -117,6 +119,8 @@ public sealed class VirtualTerminalControl : Control
         bool showTimestamp,
         string timestampFormat,
         string timestampCustomTemplate,
+        bool showGapMarker,
+        bool filterOnlyMatching,
         bool showTxInRx,
         string txMark,
         string rxMark)
@@ -127,9 +131,26 @@ public sealed class VirtualTerminalControl : Control
         _showTimestamp = showTimestamp;
         _timestampFormat = timestampFormat ?? "hmsms";
         _timestampCustomTemplate = timestampCustomTemplate ?? "%h:%m:%s.%f";
+        _showGapMarker = showGapMarker;
+        _filterOnlyMatching = filterOnlyMatching;
         _showTxInRx = showTxInRx;
         _txMark = txMark ?? string.Empty;
         _rxMark = rxMark ?? string.Empty;
+        InvalidateVisual();
+    }
+
+    public void SelectAll()
+    {
+        var total = GetEffectiveTotalLines();
+        if (total <= 0)
+        {
+            return;
+        }
+
+        _selAnchor = (0, 0);
+        var lastRow = total - 1;
+        var lastLen = TryGetFormattedLine(lastRow, out var lastText, out _) ? lastText.Length : 0;
+        _selActive = (lastRow, lastLen);
         InvalidateVisual();
     }
 
@@ -572,6 +593,12 @@ public sealed class VirtualTerminalControl : Control
                 continue;
             }
 
+            if (_filterOnlyMatching && _highlightEngine is not null && _highlightEngine.ActiveRuleCount > 0
+                && wholeLineRule is null && _highlightScratch.Count == 0 && record.Direction != FrameDirection.System)
+            {
+                continue;
+            }
+
             // Draw base line text (with ANSI SGR color support when enabled)
             var maxVisibleChars = Math.Max(40, (int)((bounds.Width - textOriginX) / Math.Max(4.0, _charWidth)) + 8);
             var drawText = lineText;
@@ -792,6 +819,12 @@ public sealed class VirtualTerminalControl : Control
                 e.Handled = true;
                 return;
             }
+        }
+        else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
+        {
+            SelectAll();
+            e.Handled = true;
+            return;
         }
         else if (e.Key == Key.End && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {

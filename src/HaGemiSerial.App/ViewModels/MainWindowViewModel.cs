@@ -109,6 +109,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _timestampCustomTemplate = _settings.TimestampCustomTemplate;
         _showGapMarker = _settings.ShowGapMarker;
         _showFramingReason = _settings.ShowFramingReason;
+        _filterOnlyMatching = _settings.FilterOnlyMatching;
         _showTxInRx = _settings.ShowTxInRx;
         _txMark = _settings.TxMark;
         _rxMark = _settings.RxMark;
@@ -289,6 +290,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private string _timestampCustomTemplate = "%h:%m:%s.%f";
     [ObservableProperty] private bool _showGapMarker = true;
     [ObservableProperty] private bool _showFramingReason = true;
+    [ObservableProperty] private bool _filterOnlyMatching;
     [ObservableProperty] private bool _showTxInRx = true;
     [ObservableProperty] private string _txMark = "»";
     [ObservableProperty] private string _rxMark = "«";
@@ -461,8 +463,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ThemeService.ApplyTheme(_settings, _hostWindow);
     }
     partial void OnTimestampCustomTemplateChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
-    partial void OnShowGapMarkerChanged(bool value) => SaveSettingsQuietly();
-    partial void OnShowFramingReasonChanged(bool value) => SaveSettingsQuietly();
+    partial void OnShowGapMarkerChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnShowFramingReasonChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnFilterOnlyMatchingChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnShowTxInRxChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnTxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnRxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
@@ -1534,6 +1537,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 TimestampCustomTemplate = TimestampCustomTemplate,
                 ShowGapMarker = ShowGapMarker,
                 ShowFramingReason = ShowFramingReason,
+                FilterOnlyMatching = FilterOnlyMatching,
                 ShowTxInRx = ShowTxInRx,
                 TxMark = TxMark,
                 RxMark = RxMark,

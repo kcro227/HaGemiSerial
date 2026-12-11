@@ -95,6 +95,7 @@ public sealed record AppSettings
     public string TimestampCustomTemplate { get; init; } = "%h:%m:%s.%f";
     public bool ShowGapMarker { get; init; } = true;
     public bool ShowFramingReason { get; init; } = true;
+    public bool FilterOnlyMatching { get; init; }
     public bool ShowTxInRx { get; init; } = true;
     public string TxMark { get; init; } = "»";
     public string RxMark { get; init; } = "«";

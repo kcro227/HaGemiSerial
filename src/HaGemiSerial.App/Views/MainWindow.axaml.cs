@@ -290,6 +290,10 @@ public partial class MainWindow : Window
                     vm.AddNewSessionCommand.Execute(null);
                     e.Handled = true;
                     return;
+                case Key.S:
+                    _ = (vm.IsSplitActive && vm.SecondaryGroup.ActiveTab == vm.ActiveSession ? SecondaryGroupView : PrimaryGroupView).SaveRxDisplayAsync();
+                    e.Handled = true;
+                    return;
                 case Key.W:
                     vm.ActiveSession?.CloseSessionCommand.Execute(null);
                     e.Handled = true;

@@ -173,6 +173,8 @@ public partial class EditorGroupView : UserControl
                 s.ShowTimestamp,
                 s.TimestampFormat,
                 s.TimestampCustomTemplate,
+                s.ShowGapMarker,
+                s.FilterOnlyMatching,
                 s.ShowTxInRx,
                 s.TxMark,
                 s.RxMark);

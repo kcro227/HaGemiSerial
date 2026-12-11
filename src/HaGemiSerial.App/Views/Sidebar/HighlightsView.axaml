@@ -58,6 +58,7 @@
 
       <!-- Keyword Highlight Rules (existing engine & CRUD) -->
       <TextBlock Text="{DynamicResource Loc.Highlight.Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
+      <CheckBox IsChecked="{Binding FilterOnlyMatching}" Content="关键词过滤（仅显示命中规则的行）" FontSize="12" ToolTip.Tip="字节照常接收与计数，仅隐藏未命中规则的行" />
 
       <WrapPanel Orientation="Horizontal">
         <Button Classes="accent" Padding="9,4" Margin="0,0,5,5" FontSize="11.5"
