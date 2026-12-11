@@ -102,6 +102,7 @@ public sealed record AppSettings
     public List<ProtocolRuleConfig> ProtocolRules { get; init; } = [];
     public List<AutoReplyRuleConfig> AutoReplyRules { get; init; } = [];
     public List<string> SendHistory { get; init; } = [];
+    public int SendHistoryLimit { get; init; } = 50;
 
     public static AppSettings CreateDefault() => new()
     {

@@ -1253,22 +1253,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnHistoryRecorded(string payload)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            var existingIdx = SendHistory.IndexOf(payload);
-            if (existingIdx >= 0)
-            {
-                SendHistory.Move(existingIdx, 0);
-            }
-            else
-            {
-                SendHistory.Insert(0, payload);
-                while (SendHistory.Count > 30)
-                {
-                    SendHistory.RemoveAt(SendHistory.Count - 1);
-                }
-            }
-        });
+        Dispatcher.UIThread.Post(() => HaGemiSerial.Core.SendHistoryPolicy.Apply(SendHistory, payload, _settings.SendHistoryLimit));
     }
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
