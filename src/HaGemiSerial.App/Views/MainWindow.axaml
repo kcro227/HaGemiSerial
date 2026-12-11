@@ -29,7 +29,7 @@
   <Grid ColumnDefinitions="Auto,*,Auto">
     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7" Margin="10,0">
       <Border Width="18" Height="18" CornerRadius="3" ClipToBounds="True">
-        <Image Source="/Assets/FeiyuSerialLogo.png" Stretch="UniformToFill" />
+        <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
       </Border>
       <TextBlock Text="{Binding ApplicationTitle}" FontSize="13" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />

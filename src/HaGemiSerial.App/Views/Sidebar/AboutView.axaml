@@ -5,7 +5,7 @@
              x:DataType="vm:MainWindowViewModel">
   <Grid Background="{DynamicResource Brush.BgSidebar}">
     <StackPanel Margin="18" Spacing="8">
-      <TextBlock Text="关于 FeiyuSerial" FontSize="14" FontWeight="SemiBold"
+      <TextBlock Text="关于 HaGemiSerial" FontSize="14" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" />
       <TextBlock Text="串口调试工具" FontSize="12" TextWrapping="Wrap"
                  Foreground="{DynamicResource Brush.TextMuted}" />

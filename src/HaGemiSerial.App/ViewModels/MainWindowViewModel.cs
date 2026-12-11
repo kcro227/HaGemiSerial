@@ -51,7 +51,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private EventHandler<SizeChangedEventArgs>? _hostWindowSizeChanged;
     private bool _applyingAdaptiveSidebarWidth;
 
-    private const string ApplicationVersion = "1.15.14";
+    private static readonly string ApplicationVersion =
+        typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
     private const double InitialWindowWidth = 1360.0;
 
     public static string[] AccentPresetNames { get; } = ["TechBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "Custom"];
@@ -270,8 +271,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public string SettingsFilePath => _configStore.SettingsFilePath;
 
-    private static string GetApplicationTitle(string language) =>
-        language.Equals("en-US", StringComparison.OrdinalIgnoreCase) ? "FeiyuSerial" : "肥鱼串口";
+    // Product identity is HaGemiSerial (README / assembly). Reference-app branding is intentionally not used.
+    private static string GetApplicationTitle(string language) => "HaGemiSerial";
 
     private static double GetAdaptiveSidebarWidth(double windowWidth) =>
         Math.Round(Math.Clamp(windowWidth * 0.23, 200.0, 320.0));
