@@ -615,13 +615,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
-    public void SelectTabByIndex(int zeroBasedIndex)
+    // D1: Ctrl+1..9 counts only connection tabs (kind 'conn'); drafts are skipped, and an
+    // out-of-range index leaves the current tab active so the key event can keep propagating.
+    public bool SelectTabByIndex(int zeroBasedIndex)
     {
-        var tabs = _focusedGroup.Tabs;
+        var tabs = _focusedGroup.Tabs.Where(t => !t.IsDraft).ToList();
         if (zeroBasedIndex >= 0 && zeroBasedIndex < tabs.Count)
         {
             _focusedGroup.SelectTab(tabs[zeroBasedIndex]);
+            return true;
         }
+
+        return false;
     }
 
     public void CycleActiveTab(int delta)

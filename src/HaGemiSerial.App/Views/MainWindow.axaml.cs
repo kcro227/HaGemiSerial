@@ -179,11 +179,16 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // Ctrl+1..9: Switch to N-th connection tab (FeiyuSerial shortcuts.js)
-            if (e.Key >= Key.D1 && e.Key <= Key.D9)
+            // Ctrl+1..9: Switch to N-th connection tab (FeiyuSerial shortcuts.js). Only plain
+            // Ctrl (no Alt/Shift) counts; if there is no such tab the event keeps propagating.
+            if ((e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0
+                && e.Key >= Key.D1 && e.Key <= Key.D9)
             {
-                vm.SelectTabByIndex(e.Key - Key.D1);
-                e.Handled = true;
+                if (vm.SelectTabByIndex(e.Key - Key.D1))
+                {
+                    e.Handled = true;
+                }
+
                 return;
             }
 
