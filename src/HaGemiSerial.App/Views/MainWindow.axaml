@@ -85,7 +85,7 @@
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource Brush.BgDeep}">
           <!-- 1. Left VS Code Activity Bar (48px, #333333, 2px left blue indicator, hidden in Focus Mode) -->
-          <shell:ActivityBarView Grid.Column="0" Width="47" IsVisible="{Binding !IsFocusMode}" />
+          <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
                   Margin="8,8,0,8" CornerRadius="10"
                   IsVisible="{Binding ShowSidebar}"
