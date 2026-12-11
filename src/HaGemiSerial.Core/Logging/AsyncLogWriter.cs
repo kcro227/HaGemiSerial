@@ -48,6 +48,8 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     private long _totalBytesWritten;
     private long _totalChunksWritten;
     private long _droppedChunks;
+    private long _skippedBytes;
+    private int _paused;
     private int _disposed;
     private string _currentFilePath = string.Empty;
 
@@ -80,6 +82,12 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     public long TotalBytesWritten => Volatile.Read(ref _totalBytesWritten);
     public long TotalChunksWritten => Volatile.Read(ref _totalChunksWritten);
     public long DroppedChunks => Volatile.Read(ref _droppedChunks);
+    public long SkippedBytes => Volatile.Read(ref _skippedBytes);
+    public bool IsPaused
+    {
+        get => Volatile.Read(ref _paused) != 0;
+        set => Volatile.Write(ref _paused, value ? 1 : 0);
+    }
     public int RotatedFileCount => Volatile.Read(ref _fileSequence);
     public string CurrentFilePath => Volatile.Read(ref _currentFilePath);
 
@@ -90,6 +98,12 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     {
         if (data.IsEmpty || Volatile.Read(ref _disposed) != 0)
         {
+            return false;
+        }
+
+        if (Volatile.Read(ref _paused) != 0)
+        {
+            Interlocked.Add(ref _skippedBytes, data.Length);
             return false;
         }
 

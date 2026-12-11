@@ -13,85 +13,103 @@
         Height="860"
         MinWidth="1024"
         MinHeight="640"
-        Background="{DynamicResource Brush.BgDeep}"
+        Background="{DynamicResource Brush.BgCanvasBase}"
         WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="0"
         KeyDown="OnWindowKeyDown">
 
   <Panel>
+    <!-- ==================== LAYER 0: OPTIONAL CUSTOM BACKGROUND IMAGE ==================== -->
+    <Border Background="{DynamicResource Brush.BgCanvasBase}" IsHitTestVisible="False">
+      <Image Source="{Binding BackgroundImageBitmap}"
+             Stretch="{Binding BackgroundImageStretchMode}"
+             Opacity="{Binding BackgroundImageOpacity}"
+             IsVisible="{Binding HasBackgroundImage}">
+        <Image.Effect>
+          <BlurEffect Radius="{Binding BackgroundImageBlurRadius}" />
+        </Image.Effect>
+      </Image>
+    </Border>
+
     <Border Background="{DynamicResource Brush.BgDeep}"
             BorderBrush="Transparent"
             BorderThickness="{Binding WindowFrameBorderThickness}">
       <Grid RowDefinitions="Auto,*,Auto">
         <!-- ==================== ROW 0: VS CODE / FEIYU 38px TITLE BAR (#3C3C3C) ==================== -->
         <Border Name="TitleBarHost" Grid.Row="0" Height="{Binding TitleBarHeight}"
-        Background="{DynamicResource Brush.BgTitlebar}"
-        PointerPressed="OnTitleBarPointerPressed" DoubleTapped="OnTitleBarDoubleTapped">
-  <Grid ColumnDefinitions="Auto,*,Auto">
-    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7" Margin="10,0">
-      <Border Width="18" Height="18" CornerRadius="3" ClipToBounds="True">
-        <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
-      </Border>
-      <TextBlock Text="{Binding ApplicationTitle}" FontSize="13" FontWeight="SemiBold"
-                 Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-      <TextBlock Text="{Binding VersionBadge}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                 VerticalAlignment="Center" Margin="1,1,0,0" />
-    </StackPanel>
+                Background="{DynamicResource Brush.BgTitlebar}"
+                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                PointerPressed="OnTitleBarPointerPressed" DoubleTapped="OnTitleBarDoubleTapped">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7" Margin="10,0">
+              <Border Width="18" Height="18" CornerRadius="3" ClipToBounds="True">
+                <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
+              </Border>
+              <TextBlock Text="{Binding ApplicationTitle}" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding VersionBadge}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                         VerticalAlignment="Center" Margin="1,1,0,0" />
+            </StackPanel>
 
-    <Border Grid.Column="1" IsVisible="{Binding IsFocusMode}"
-            Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-            BorderThickness="1" CornerRadius="5" Padding="9,2" VerticalAlignment="Center" Margin="6,0"
-            HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal" Spacing="6">
-        <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
-        <Ellipse Width="7" Height="7" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
-        <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
-        <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                   Foreground="{DynamicResource Brush.TextMuted}" />
-      </StackPanel>
-    </Border>
+            <Border Grid.Column="1" IsVisible="{Binding IsFocusMode}"
+                    Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="1" CornerRadius="5" Padding="9,2" VerticalAlignment="Center" Margin="6,0"
+                    HorizontalAlignment="Left">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
+                <Ellipse Width="7" Height="7" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+                <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextMuted}" />
+              </StackPanel>
+            </Border>
 
-    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="0">
-      <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
-        <TextBlock Text="中/EN" FontSize="11.5" FontWeight="SemiBold" />
-      </Button>
-      <Button Classes="tb-btn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="切换深色 / 浅色主题">
-        <Panel>
-          <PathIcon Data="{StaticResource IconSun}" Width="15" Height="15" IsVisible="{Binding IsDarkTheme}" />
-          <PathIcon Data="{StaticResource IconMoon}" Width="15" Height="15" IsVisible="{Binding !IsDarkTheme}" />
-        </Panel>
-      </Button>
-      <Button Classes="tb-btn" Command="{Binding ToggleFocusModeCommand}" ToolTip.Tip="专注接收 (F11)">
-        <PathIcon Data="{StaticResource IconFocus}" Width="15" Height="15" />
-      </Button>
-      <Button Classes="tb-btn" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
-        <Path Data="{StaticResource IconInfo}" Width="15" Height="15" Fill="Transparent"
-              Stretch="Uniform"
-              Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35"
-              StrokeLineCap="Round" StrokeJoin="Round" />
-      </Button>
-      <Border Width="1" Height="18" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
-      <Button Classes="win-caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
-        <PathIcon Data="{StaticResource IconMin}" Width="11" Height="11" />
-      </Button>
-      <Button Classes="win-caption" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
-        <PathIcon Data="{StaticResource IconMax}" Width="11" Height="11" />
-      </Button>
-      <Button Classes="win-caption win-close" Click="OnCloseClick" ToolTip.Tip="关闭">
-        <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
-      </Button>
-    </StackPanel>
-  </Grid>
-</Border>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="0">
+              <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
+                <TextBlock Text="中/EN" FontSize="11.5" FontWeight="SemiBold" />
+              </Button>
+              <Button Classes="tb-btn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="切换深色 / 浅色主题">
+                <Panel>
+                  <PathIcon Data="{StaticResource IconSun}" Width="15" Height="15" IsVisible="{Binding IsDarkTheme}" />
+                  <PathIcon Data="{StaticResource IconMoon}" Width="15" Height="15" IsVisible="{Binding !IsDarkTheme}" />
+                </Panel>
+              </Button>
+              <Button Classes="tb-btn" Command="{Binding ToggleFocusModeCommand}" ToolTip.Tip="专注接收 (F11)">
+                <PathIcon Data="{StaticResource IconFocus}" Width="15" Height="15" />
+              </Button>
+              <Button Classes="tb-btn" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
+                <Path Data="{StaticResource IconInfo}" Width="15" Height="15" Fill="Transparent"
+                      Stretch="Uniform"
+                      Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <Border Width="1" Height="18" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
+              <Button Classes="win-caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
+                <PathIcon Data="{StaticResource IconMin}" Width="11" Height="11" />
+              </Button>
+              <Button Classes="win-caption" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
+                <PathIcon Data="{StaticResource IconMax}" Width="11" Height="11" />
+              </Button>
+              <Button Classes="win-caption win-close" Click="OnCloseClick" ToolTip.Tip="关闭">
+                <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Border>
+
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource Brush.BgDeep}">
-          <!-- 1. Left VS Code Activity Bar (48px, #333333, 2px left blue indicator, hidden in Focus Mode) -->
+          <!-- 1. Left VS Code Activity Bar (48px, #333333, hidden in Focus Mode) -->
           <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
+
+          <!-- 2. Sidebar Card -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
                   Margin="8,8,0,8" CornerRadius="10"
                   IsVisible="{Binding ShowSidebar}"
                   Background="{DynamicResource Brush.BgSidebar}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
-              BoxShadow="0 8 24 0 #38000000" Padding="0,1,0,0">
+                  BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                  BoxShadow="{DynamicResource Shadow.Sidebar}" Padding="0,1,0,0">
             <Panel>
               <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
               <sidebar:QuickCommandsView IsVisible="{Binding IsQuickCommandsTab}" />
@@ -105,8 +123,8 @@
             </Panel>
           </Border>
 
-          <!-- 3. FeiyuSerial 6px Snap-Collapse Sidebar Resizer (stays visible when collapsed so you can drag right to reopen!) -->
-          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="6" Margin="0,8" CornerRadius="3"
+          <!-- 3. VS Code 8px Sash Splitter (2px crisp line on hover; T-junction supports dual-axis resize) -->
+          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="8" Margin="0,8"
                   Background="Transparent" Cursor="SizeWestEast"
                   IsVisible="{Binding !IsFocusMode}"
                   PointerPressed="OnSidebarSplitterPointerPressed"
@@ -114,10 +132,14 @@
                   PointerReleased="OnSidebarSplitterPointerReleased"
                   PointerEntered="OnSidebarSplitterPointerEntered"
                   PointerExited="OnSidebarSplitterPointerExited"
-                  ToolTip.Tip="拖动调整侧栏宽度（小于 120px 自动收起，向右拉回重新展开）" />
+                  ToolTip.Tip="拖动调整侧栏宽度（交汇处可同时调整发送区高度，小于 120px 自动收起）">
+            <Border Name="SidebarSashLine" Width="2" CornerRadius="1"
+                    HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                    Background="Transparent" />
+          </Border>
 
-          <!-- 4. FeiyuSerial Unified Editor Groups Workspace (1-Pane or 2-Pane Split, ZERO double tab bar!) -->
-          <Grid Grid.Column="3" ColumnDefinitions="*,Auto,Auto" Margin="2,0,8,0">
+          <!-- 4. FeiyuSerial Unified Editor Groups Workspace (1-Pane or 2-Pane Split) -->
+          <Grid Grid.Column="3" ColumnDefinitions="*,Auto,Auto" Margin="0,0,8,0" ClipToBounds="False">
             <views:EditorGroupView Name="PrimaryGroupView" Grid.Column="0" DataContext="{Binding PrimaryGroup}" />
 
             <GridSplitter Grid.Column="1" Width="8" Margin="0,8" Classes="vs-splitter"
@@ -196,6 +218,3 @@
     </Grid>
   </Panel>
 </Window>
-
-
-

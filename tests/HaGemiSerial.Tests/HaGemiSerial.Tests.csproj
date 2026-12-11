@@ -21,4 +21,13 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
   </ItemGroup>
+
+  <!--
+    The prebuilt testhost.exe native apphost shipped with Microsoft.NET.Test.Sdk 17.x
+    fails DLL initialization (0xC0000142) under .NET 11 / restricted desktop sessions.
+    Removing testhost.exe makes vstest launch testhost.dll via dotnet.exe cleanly.
+  -->
+  <Target Name="RemoveNativeTestHostExe" AfterTargets="Build">
+    <Delete Files="$(TargetDir)testhost.exe" Condition="Exists('$(TargetDir)testhost.exe')" />
+  </Target>
 </Project>

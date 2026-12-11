@@ -12,6 +12,8 @@ if (Test-Path (Join-Path $localDotNet 'dotnet.exe')) {
     $env:DOTNET_ROOT = $localDotNet
     $env:PATH = "$localDotNet;$env:PATH"
 }
+$env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
+$env:MSBUILDDISABLENODEREUSE = '1'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $appProj = Join-Path $repoRoot 'src\HaGemiSerial.App\HaGemiSerial.App.csproj'
@@ -42,5 +44,14 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
 }
 
+# Remove native Skia/HarfBuzz PDB debug symbols from release output
+Get-ChildItem $outDir -Filter '*.pdb' -ErrorAction SilentlyContinue | Remove-Item -Force
+
 Write-Host "Published successfully to: $outDir" -ForegroundColor Green
 Get-ChildItem $outDir | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}}
+
+$zipPath = Join-Path $repoRoot "publish\HaGemiSerial-$Runtime.zip"
+if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+Compress-Archive -Path (Join-Path $outDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+$zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+Write-Host "Packaged zip: $zipPath ($zipMb MB)" -ForegroundColor Green

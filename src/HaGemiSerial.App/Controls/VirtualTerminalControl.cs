@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
 using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
 using HaGemiSerial.Protocols.Escaping;
@@ -32,6 +33,8 @@ public sealed class VirtualTerminalControl : Control
 
     private readonly byte[] _copyScratch = new byte[8192];
     private readonly List<HighlightSpan> _highlightScratch = new(32);
+    private readonly List<AnsiSegment> _ansiScratch = new(16);
+    private readonly StringBuilder _ansiPlainScratch = new(256);
     private readonly Dictionary<string, SolidColorBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
 
     private SlabRingBuffer? _ringBuffer;
@@ -47,7 +50,16 @@ public sealed class VirtualTerminalControl : Control
     // Appearance & mode flags (all zero-rebuild instant switches!)
     private bool _isHexMode;
     private bool _showTimestamp = true;
+    private string _timestampFormat = "hmsms";
+    private string _timestampCustomTemplate = "%h:%m:%s.%f";
+    private string _encodingName = "utf8";
+    private Encoding _encoding = Encoding.UTF8;
+    private bool _enableAnsiColors = true;
+    private bool _showTxInRx = true;
+    private string _txMark = "»";
+    private string _rxMark = "«";
     private bool _isLineMode = true;
+    private bool _isInteractiveTerminalMode;
     private FontFamily _terminalFontFamily = new("Cascadia Mono, Consolas, Courier New");
     private double _terminalFontSize = 13.0;
     private double _lineHeight = 20.0;
@@ -91,6 +103,35 @@ public sealed class VirtualTerminalControl : Control
     public event EventHandler<TerminalViewportMetrics>? ViewportChanged;
     public event EventHandler<double>? FontSizeZoomed;
     public event EventHandler<int>? TextCopied;
+    public event EventHandler<byte[]>? TerminalInputBytes;
+
+    public bool IsInteractiveTerminalMode
+    {
+        get => _isInteractiveTerminalMode;
+        set { if (_isInteractiveTerminalMode != value) { _isInteractiveTerminalMode = value; InvalidateVisual(); } }
+    }
+
+    public void ApplyDisplayOptions(
+        string encodingName,
+        bool enableAnsiColors,
+        bool showTimestamp,
+        string timestampFormat,
+        string timestampCustomTemplate,
+        bool showTxInRx,
+        string txMark,
+        string rxMark)
+    {
+        _encodingName = encodingName ?? "utf8";
+        _encoding = TimestampFormatter.ResolveEncoding(_encodingName);
+        _enableAnsiColors = enableAnsiColors;
+        _showTimestamp = showTimestamp;
+        _timestampFormat = timestampFormat ?? "hmsms";
+        _timestampCustomTemplate = timestampCustomTemplate ?? "%h:%m:%s.%f";
+        _showTxInRx = showTxInRx;
+        _txMark = txMark ?? string.Empty;
+        _rxMark = rxMark ?? string.Empty;
+        InvalidateVisual();
+    }
 
     public string EmptyStateHint
     {
@@ -526,18 +567,76 @@ public sealed class VirtualTerminalControl : Control
                 }
             }
 
-            // Draw base line text (clip extremely long lines to visible width + margin for speed)
-            var maxVisibleChars = Math.Max(40, (int)((bounds.Width - textOriginX) / Math.Max(4.0, _charWidth)) + 8);
-            var drawText = lineText.Length > maxVisibleChars ? lineText[..maxVisibleChars] : lineText;
+            if (record.Direction == FrameDirection.Tx && !_showTxInRx)
+            {
+                continue;
+            }
 
-            var baseFt = new FormattedText(
-                drawText,
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                baseTypeface,
-                _terminalFontSize,
-                baseBrush);
-            context.DrawText(baseFt, new Point(textOriginX, y + (_lineHeight - baseFt.Height) * 0.5));
+            // Draw base line text (with ANSI SGR color support when enabled)
+            var maxVisibleChars = Math.Max(40, (int)((bounds.Width - textOriginX) / Math.Max(4.0, _charWidth)) + 8);
+            var drawText = lineText;
+            var hasAnsi = _enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(lineText);
+            if (hasAnsi)
+            {
+                _ansiScratch.Clear();
+                _ansiPlainScratch.Clear();
+                AnsiParser.ParseLine(lineText, _ansiScratch, _ansiPlainScratch);
+                drawText = _ansiPlainScratch.ToString();
+                if (drawText.Length > maxVisibleChars)
+                {
+                    drawText = drawText[..maxVisibleChars];
+                }
+
+                var cx = textOriginX;
+                var drawn = 0;
+                for (var a = 0; a < _ansiScratch.Count && drawn < maxVisibleChars; a++)
+                {
+                    var seg = _ansiScratch[a];
+                    var segText = seg.Text.Length + drawn > maxVisibleChars
+                        ? seg.Text[..(maxVisibleChars - drawn)]
+                        : seg.Text;
+                    if (segText.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var segWidth = segText.Length * _charWidth;
+                    if (!string.IsNullOrEmpty(seg.BackgroundHex))
+                    {
+                        context.FillRectangle(GetCachedBrush(seg.BackgroundHex, "#264F78"), new Rect(cx, y + 1, segWidth, _lineHeight - 2));
+                    }
+
+                    var segBrush = !string.IsNullOrEmpty(seg.ForegroundHex)
+                        ? GetCachedBrush(seg.ForegroundHex, "#E7E7E7")
+                        : baseBrush;
+                    var segFt = new FormattedText(
+                        segText,
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        seg.IsBold ? boldTypeface : baseTypeface,
+                        _terminalFontSize,
+                        segBrush);
+                    context.DrawText(segFt, new Point(cx, y + (_lineHeight - segFt.Height) * 0.5));
+                    cx += segWidth;
+                    drawn += segText.Length;
+                }
+            }
+            else
+            {
+                if (drawText.Length > maxVisibleChars)
+                {
+                    drawText = drawText[..maxVisibleChars];
+                }
+
+                var baseFt = new FormattedText(
+                    drawText,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    baseTypeface,
+                    _terminalFontSize,
+                    baseBrush);
+                context.DrawText(baseFt, new Point(textOriginX, y + (_lineHeight - baseFt.Height) * 0.5));
+            }
 
             // Draw matched keyword highlight spans on top with pill background & colored text
             for (var s = 0; s < _highlightScratch.Count; s++)
@@ -685,12 +784,70 @@ public sealed class VirtualTerminalControl : Control
                 }
 
                 e.Handled = true;
+                return;
+            }
+            else if (_isInteractiveTerminalMode)
+            {
+                TerminalInputBytes?.Invoke(this, [0x03]);
+                e.Handled = true;
+                return;
             }
         }
         else if (e.Key == Key.End && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             JumpToBottom();
             e.Handled = true;
+            return;
+        }
+
+        if (_isInteractiveTerminalMode)
+        {
+            byte[]? seq = null;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                seq = e.Key switch
+                {
+                    Key.D => [0x04],
+                    Key.L => [0x0C],
+                    Key.Z => [0x1A],
+                    _ => null,
+                };
+            }
+            else
+            {
+                seq = e.Key switch
+                {
+                    Key.Enter => [(byte)'\r', (byte)'\n'],
+                    Key.Back => [0x08],
+                    Key.Tab => [0x09],
+                    Key.Escape => [0x1B],
+                    Key.Up => [0x1B, (byte)'[', (byte)'A'],
+                    Key.Down => [0x1B, (byte)'[', (byte)'B'],
+                    Key.Right => [0x1B, (byte)'[', (byte)'C'],
+                    Key.Left => [0x1B, (byte)'[', (byte)'D'],
+                    _ => null,
+                };
+            }
+
+            if (seq is not null)
+            {
+                TerminalInputBytes?.Invoke(this, seq);
+                e.Handled = true;
+            }
+        }
+    }
+
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        if (_isInteractiveTerminalMode && !string.IsNullOrEmpty(e.Text))
+        {
+            var bytes = _encoding.GetBytes(e.Text);
+            if (bytes.Length > 0)
+            {
+                TerminalInputBytes?.Invoke(this, bytes);
+                e.Handled = true;
+            }
         }
     }
 
@@ -746,27 +903,36 @@ public sealed class VirtualTerminalControl : Control
         }
 
         var sb = new StringBuilder(copied + 32);
-        if (_showTimestamp)
+        if (_showTimestamp && !_isInteractiveTerminalMode && _timestampFormat != "none")
         {
             var deltaSec = (record.TimestampTicks - AnchorTicks) / (double)Stopwatch.Frequency;
             var localDt = AnchorUtc.AddSeconds(deltaSec).ToLocalTime();
-            sb.Append('[');
-            sb.Append(localDt.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture));
-            sb.Append("] ");
+            var ts = TimestampFormatter.FormatTimestamp(localDt, _timestampFormat, _timestampCustomTemplate);
+            if (!string.IsNullOrEmpty(ts))
+            {
+                sb.Append('[');
+                sb.Append(ts);
+                sb.Append("] ");
+            }
         }
 
-        if (_isLineMode)
+        if (_isLineMode && !_isInteractiveTerminalMode)
         {
-            sb.Append(record.Direction switch
+            var mark = record.Direction switch
             {
-                FrameDirection.Tx => "» ",
-                FrameDirection.System => "• ",
-                _ => "« ",
-            });
+                FrameDirection.Tx => _txMark,
+                FrameDirection.System => "•",
+                _ => _rxMark,
+            };
+            if (!string.IsNullOrEmpty(mark))
+            {
+                sb.Append(mark);
+                sb.Append(' ');
+            }
         }
 
         var payload = _copyScratch.AsSpan(0, copied);
-        if (_isHexMode && record.Direction != FrameDirection.System)
+        if (_isHexMode && !_isInteractiveTerminalMode && record.Direction != FrameDirection.System)
         {
             sb.Append(PayloadCodec.ToSpacedHex(payload, 512));
         }
@@ -781,12 +947,19 @@ public sealed class VirtualTerminalControl : Control
 
             if (trimLen > 0)
             {
-                var decoded = Encoding.UTF8.GetString(payload[..trimLen]);
-                // Replace inline control chars cleanly so Skia single-line rendering stays aligned
+                var decoded = _encoding.GetString(payload[..trimLen]);
+                // Keep ESC (0x1B) when ANSI color parsing is enabled; replace other inline control chars
                 for (var i = 0; i < decoded.Length; i++)
                 {
                     var ch = decoded[i];
-                    sb.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
+                    if (ch == '\x1B' && _enableAnsiColors)
+                    {
+                        sb.Append(ch);
+                    }
+                    else
+                    {
+                        sb.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
+                    }
                 }
             }
         }

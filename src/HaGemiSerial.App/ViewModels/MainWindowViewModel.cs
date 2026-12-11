@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -53,10 +55,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private static readonly string ApplicationVersion =
         typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
-    private const double InitialWindowWidth = 1360.0;
+    private const double InitialWindowWidth = 1280.0;
 
     public static string[] AccentPresetNames { get; } = ["TechBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
+    public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
+    public static string[] DisplayEncodingOptions { get; } = ["UTF-8", "GBK / GB18030", "Latin-1"];
+    public static string[] TimestampFormatOptions { get; } = ["10:04:05.123", "10:04:05", "2026-02-14 10:04:05.123", "自定义模板…", "不显示"];
+    public static string[] RefreshCapOptions { get; } = ["无上限", "跟随刷新率", "120 / 秒", "60 / 秒", "30 / 秒"];
 
     // Supplying a port list creates a deterministic UI-validation instance that never starts
     // physical-device enumeration or the Windows hot-plug watcher.
@@ -75,10 +81,45 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _txColorHex = _settings.TxColorHex;
         _sysColorHex = _settings.SysColorHex;
         _selectedBackdropMode = _settings.BackdropMode;
+        _backgroundImagePath = _settings.BackgroundImagePath;
+        _backgroundImageOpacity = Math.Clamp(_settings.BackgroundImageOpacity, 0.02, 0.85);
+        _backgroundImageBlurRadius = Math.Clamp(_settings.BackgroundImageBlurRadius, 0.0, 30.0);
+        _backgroundImageStretch = string.IsNullOrWhiteSpace(_settings.BackgroundImageStretch) ? "UniformToFill" : _settings.BackgroundImageStretch;
+        _panelGlassOpacity = Math.Clamp(_settings.PanelGlassOpacity, 0.35, 1.0);
         _uiFontFamily = _settings.UiFontFamily;
         _terminalFontFamily = _settings.TerminalFontFamily;
         _terminalFontSize = _settings.TerminalFontSize;
         _ringBufferCapacity = _settings.RingBufferCapacity;
+        _displayEncoding = _settings.EncodingName switch
+        {
+            "gbk" => "GBK / GB18030",
+            "latin1" => "Latin-1",
+            _ => "UTF-8",
+        };
+        _enableAnsiColors = _settings.EnableAnsiColors;
+        _showTimestamp = _settings.ShowTimestamp;
+        _timestampFormat = _settings.TimestampFormat switch
+        {
+            "hms" => "10:04:05",
+            "full" => "2026-02-14 10:04:05.123",
+            "custom" => "自定义模板…",
+            "none" => "不显示",
+            _ => "10:04:05.123",
+        };
+        _timestampCustomTemplate = _settings.TimestampCustomTemplate;
+        _showGapMarker = _settings.ShowGapMarker;
+        _showFramingReason = _settings.ShowFramingReason;
+        _showTxInRx = _settings.ShowTxInRx;
+        _txMark = _settings.TxMark;
+        _rxMark = _settings.RxMark;
+        _refreshCap = _settings.RefreshFpsCap switch
+        {
+            0 => "无上限",
+            120 => "120 / 秒",
+            60 => "60 / 秒",
+            30 => "30 / 秒",
+            _ => "跟随刷新率",
+        };
         _applicationTitle = GetApplicationTitle(_settings.Language);
         _versionBadge = $"v{ApplicationVersion}";
         _isFocusMode = _settings.IsFocusMode;
@@ -163,6 +204,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         };
 
         BuildCommandPalette();
+        ReloadBackgroundImage();
     }
 
     public AppSettings CurrentSettings => _settings;
@@ -218,11 +260,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private string _txColorHex;
     [ObservableProperty] private string _sysColorHex;
     [ObservableProperty] private AppBackdropMode _selectedBackdropMode;
+    [ObservableProperty] private string _backgroundImagePath = string.Empty;
+    [ObservableProperty] private double _backgroundImageOpacity = 0.22;
+    [ObservableProperty] private double _backgroundImageBlurRadius;
+    [ObservableProperty] private string _backgroundImageStretch = "UniformToFill";
+    [ObservableProperty] private double _panelGlassOpacity = 0.84;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private Bitmap? _backgroundImageBitmap;
     [ObservableProperty] private string _uiFontFamily;
+
+    public bool HasBackgroundImage => BackgroundImageBitmap is not null;
+    public Stretch BackgroundImageStretchMode => BackgroundImageStretch switch
+    {
+        "Uniform" => Stretch.Uniform,
+        "Fill" => Stretch.Fill,
+        "None" => Stretch.None,
+        _ => Stretch.UniformToFill,
+    };
     [ObservableProperty] private string _terminalFontFamily;
     [ObservableProperty] private double _terminalFontSize;
     [ObservableProperty] private int _ringBufferCapacity;
     [ObservableProperty] private string _settingsStatusMessage = string.Empty;
+
+    // Display View Settings (FeiyuSerial Display Panel)
+    [ObservableProperty] private string _displayEncoding = "UTF-8";
+    [ObservableProperty] private bool _enableAnsiColors = true;
+    [ObservableProperty] private bool _showTimestamp = true;
+    [ObservableProperty] private string _timestampFormat = "10:04:05.123";
+    [ObservableProperty] private string _timestampCustomTemplate = "%h:%m:%s.%f";
+    [ObservableProperty] private bool _showGapMarker = true;
+    [ObservableProperty] private bool _showFramingReason = true;
+    [ObservableProperty] private bool _showTxInRx = true;
+    [ObservableProperty] private string _txMark = "»";
+    [ObservableProperty] private string _rxMark = "«";
+    [ObservableProperty] private string _refreshCap = "30 / 秒";
+
+    public bool IsCustomTimestampSelected => TimestampFormat == "自定义模板…";
 
     // Quick Command Draft Inputs
     [ObservableProperty] private string _newCmdGroup = "Custom";
@@ -270,6 +342,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         : "Windows 10 Detected (Mica auto-maps to Acrylic)";
 
     public string SettingsFilePath => _configStore.SettingsFilePath;
+    public string DataDirectoryPath => Path.GetDirectoryName(_configStore.SettingsFilePath) ?? string.Empty;
 
     // Product identity is HaGemiSerial (README / assembly). Reference-app branding is intentionally not used.
     private static string GetApplicationTitle(string language) => "HaGemiSerial";
@@ -349,9 +422,62 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnTxColorHexChanged(string value) => ApplyAndNotifyTheme();
     partial void OnSysColorHexChanged(string value) => ApplyAndNotifyTheme();
     partial void OnSelectedBackdropModeChanged(AppBackdropMode value) => ApplyAndNotifyTheme();
+    partial void OnBackgroundImagePathChanged(string value)
+    {
+        ReloadBackgroundImage();
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
+    partial void OnBackgroundImageOpacityChanged(double value) => SaveSettingsQuietly();
+    partial void OnBackgroundImageBlurRadiusChanged(double value) => SaveSettingsQuietly();
+    partial void OnBackgroundImageStretchChanged(string value)
+    {
+        OnPropertyChanged(nameof(BackgroundImageStretchMode));
+        SaveSettingsQuietly();
+    }
+    partial void OnPanelGlassOpacityChanged(double value)
+    {
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
     partial void OnUiFontFamilyChanged(string value) => ApplyAndNotifyTheme();
     partial void OnTerminalFontFamilyChanged(string value) => ApplyAndNotifyTheme();
     partial void OnTerminalFontSizeChanged(double value) => ApplyAndNotifyTheme();
+    partial void OnDisplayEncodingChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnEnableAnsiColorsChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnShowTimestampChanged(bool value)
+    {
+        foreach (var s in Sessions)
+        {
+            s.ShowTimestamp = value;
+        }
+        SaveSettingsQuietly();
+        ThemeService.ApplyTheme(_settings, _hostWindow);
+    }
+    partial void OnTimestampFormatChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsCustomTimestampSelected));
+        SaveSettingsQuietly();
+        ThemeService.ApplyTheme(_settings, _hostWindow);
+    }
+    partial void OnTimestampCustomTemplateChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnShowGapMarkerChanged(bool value) => SaveSettingsQuietly();
+    partial void OnShowFramingReasonChanged(bool value) => SaveSettingsQuietly();
+    partial void OnShowTxInRxChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnTxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnRxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnRefreshCapChanged(string value)
+    {
+        _uiRefreshTimer.Interval = TimeSpan.FromMilliseconds(value switch
+        {
+            "无上限" => 12,
+            "120 / 秒" => 8,
+            "60 / 秒" => 16,
+            "30 / 秒" => 33,
+            _ => 16,
+        });
+        SaveSettingsQuietly();
+    }
     partial void OnSidebarWidthChanged(double value)
     {
         if (_applyingAdaptiveSidebarWidth)
@@ -446,6 +572,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             s.UpdateTitleAndSummaries();
         }
 
+        NotifyStatusBarProperties();
         SaveSettingsQuietly();
     }
 
@@ -698,7 +825,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
             new("插件：打开插件管理 (Plugins)", "", OpenPlugins),
             new("扩展：打开扩展视图 (Extensions)", "", OpenExtension),
-            new("帮助：关于 FeiyuSerial (About)", "", OpenAbout),
+            new("帮助：关于 HaGemiSerial (About)", "", OpenAbout),
             new("编辑：搜索接收区 (Find in Terminal)", "Ctrl+F", () => ActiveSession?.OpenFindBarCommand.Execute(null)),
             new("接收：暂停 / 继续画面刷新 (Pause / Resume)", "", () => ActiveSession?.TogglePauseCommand.Execute(null)),
             new("接收：清空终端缓冲 (Clear Terminal)", "", () => ActiveSession?.ClearTerminalCommand.Execute(null)),
@@ -708,6 +835,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
             new("发送：折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),
             new("外观：切换深色 / 浅色主题 (Toggle Theme)", "", ToggleTheme),
+            new("外观：全局设置与自定义背景图片 (Settings & Wallpaper)", "", () => SelectActivity("5")),
             new("语言：切换中文 / English (Switch Language)", "", ToggleLanguage),
             new("配置：打开配置目录 (Open Config Folder)", "", OpenConfigDirectory),
             new("配置：立即保存全部配置 (Save Settings)", "", SaveAllSettings),
@@ -830,9 +958,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [RelayCommand]
     public void SplitNewSessionRight()
     {
-        var mockPort = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.First();
+        var port = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.FirstOrDefault();
         IsSplitActive = true;
-        AddToGroup(CreateDraft(mockPort, MockThroughputPreset.Extreme10MBps), SecondaryGroup);
+        AddToGroup(CreateDraft(port, MockThroughputPreset.Extreme10MBps), SecondaryGroup);
     }
 
     [RelayCommand]
@@ -1083,8 +1211,44 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
+    [RelayCommand]
+    public void ClearBackgroundImage()
+    {
+        BackgroundImagePath = string.Empty;
+        ShowToast("已清除自定义背景图片");
+    }
+
+    private void ReloadBackgroundImage()
+    {
+        var old = BackgroundImageBitmap;
+        Bitmap? next = null;
+        if (!string.IsNullOrWhiteSpace(BackgroundImagePath) && File.Exists(BackgroundImagePath))
+        {
+            try
+            {
+                using var stream = File.OpenRead(BackgroundImagePath);
+                next = new Bitmap(stream);
+            }
+            catch
+            {
+                next = null;
+            }
+        }
+
+        BackgroundImageBitmap = next;
+        old?.Dispose();
+    }
+
     public async ValueTask DisposeAsync()
     {
+        BackgroundImageBitmap?.Dispose();
+        BackgroundImageBitmap = null;
+        if (_hostWindow is not null && _hostWindowSizeChanged is not null)
+        {
+            _hostWindow.SizeChanged -= _hostWindowSizeChanged;
+            _hostWindowSizeChanged = null;
+        }
+
         _uiRefreshTimer.Stop();
         _sidebarSettingsSaveTimer.Stop();
         _hotPlugMonitor?.Dispose();
@@ -1138,8 +1302,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _idleDraft = null;
             AddToGroup(session, _focusedGroup);
         }
-        OpenedSessions.Add(session);
-        OnPropertyChanged(nameof(HasOpenedSessions));
+        if (!OpenedSessions.Contains(session))
+        {
+            OpenedSessions.Add(session);
+            OnPropertyChanged(nameof(HasOpenedSessions));
+        }
     }
 
     private void AddToGroup(SessionDocumentViewModel sessionVm, EditorGroupViewModel targetGroup)
@@ -1259,7 +1426,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnHistoryRecorded(string payload)
     {
-        Dispatcher.UIThread.Post(() => HaGemiSerial.Core.SendHistoryPolicy.Apply(SendHistory, payload, _settings.SendHistoryLimit));
+        void Record() => HaGemiSerial.Core.SendHistoryPolicy.Apply(SendHistory, payload, _settings.SendHistoryLimit);
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            Record();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(Record);
+        }
     }
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
@@ -1283,6 +1458,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             TxColorHex = TxColorHex,
             SysColorHex = SysColorHex,
             BackdropMode = SelectedBackdropMode,
+            BackgroundImagePath = BackgroundImagePath,
+            BackgroundImageOpacity = BackgroundImageOpacity,
+            BackgroundImageBlurRadius = BackgroundImageBlurRadius,
+            BackgroundImageStretch = BackgroundImageStretch,
+            PanelGlassOpacity = PanelGlassOpacity,
             UiFontFamily = UiFontFamily,
             TerminalFontFamily = TerminalFontFamily,
             TerminalFontSize = TerminalFontSize,
@@ -1326,10 +1506,45 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 TxColorHex = TxColorHex,
                 SysColorHex = SysColorHex,
                 BackdropMode = SelectedBackdropMode,
+                BackgroundImagePath = BackgroundImagePath,
+                BackgroundImageOpacity = BackgroundImageOpacity,
+                BackgroundImageBlurRadius = BackgroundImageBlurRadius,
+                BackgroundImageStretch = BackgroundImageStretch,
+                PanelGlassOpacity = PanelGlassOpacity,
                 UiFontFamily = UiFontFamily,
                 TerminalFontFamily = TerminalFontFamily,
                 TerminalFontSize = TerminalFontSize,
                 RingBufferCapacity = RingBufferCapacity,
+                EncodingName = DisplayEncoding switch
+                {
+                    "GBK / GB18030" => "gbk",
+                    "Latin-1" => "latin1",
+                    _ => "utf8",
+                },
+                EnableAnsiColors = EnableAnsiColors,
+                ShowTimestamp = ShowTimestamp,
+                TimestampFormat = TimestampFormat switch
+                {
+                    "10:04:05" => "hms",
+                    "2026-02-14 10:04:05.123" => "full",
+                    "自定义模板…" => "custom",
+                    "不显示" => "none",
+                    _ => "hmsms",
+                },
+                TimestampCustomTemplate = TimestampCustomTemplate,
+                ShowGapMarker = ShowGapMarker,
+                ShowFramingReason = ShowFramingReason,
+                ShowTxInRx = ShowTxInRx,
+                TxMark = TxMark,
+                RxMark = RxMark,
+                RefreshFpsCap = RefreshCap switch
+                {
+                    "无上限" => 0,
+                    "120 / 秒" => 120,
+                    "60 / 秒" => 60,
+                    "30 / 秒" => 30,
+                    _ => 60,
+                },
                 LeftDrawerWidth = SidebarWidth,
                 SidebarWidthUser = _settings.SidebarWidthUser ?? false,
                 IsFocusMode = IsFocusMode,

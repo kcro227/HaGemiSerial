@@ -7,6 +7,7 @@
              x:DataType="vm:EditorGroupViewModel"
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
              Classes.find-open="{Binding ActiveTab.IsFindBarOpen}"
+             Classes.terminal-mode="{Binding ActiveTab.IsTerminalMode, FallbackValue=False}"
              PointerPressed="OnPanePointerPressed">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
@@ -38,14 +39,35 @@
     <Style Selector="UserControl.focus Grid.tx-pane">
       <Setter Property="IsVisible" Value="False" />
     </Style>
+    <Style Selector="UserControl.terminal-mode Grid.tx-pane">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.terminal-mode StackPanel.rx-log-tools">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="StackPanel.terminal-status-strip">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.terminal-mode StackPanel.terminal-status-strip">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Button.terminal-toggle.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
     <Style Selector="TextBlock.g-port">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="UserControl.focus TextBlock.g-port">
       <Setter Property="IsVisible" Value="True" />
     </Style>
+    <!-- Primary pane TX sash extends 4px left to meet the centered 2px SidebarSashLine seamlessly (0px T-junction gap) -->
+    <Style Selector="Border#TxSashLine.primary-junction">
+      <Setter Property="Margin" Value="-4,0,0,0" />
+    </Style>
   </UserControl.Styles>
-  <Panel Background="{DynamicResource Brush.BgDeep}">
+  <Panel Background="{DynamicResource Brush.BgDeep}" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto" Margin="0,8,0,8">
       <!-- ==================== 1. FEIYU UNIFIED 35px TAB-AND-TOOLS CARD BAR ==================== -->
       <Border Classes="editor-group-toolbar" Padding="6,0"
@@ -120,44 +142,66 @@
             </Button>
           </Grid>
 
-          <!-- Right: Merged Tab Tools (Port, Line Count, Find, Pause, Clear, ASCII|HEX) -->
+          <!-- Right: Merged Tab Tools (Port, Line Count, Find, Pause, Clear, ASCII|HEX, Terminal) -->
           <StackPanel Grid.Column="2" DataContext="{Binding ToolbarSession}"
                       Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="8,0,0,0">
-            <TextBlock Classes="g-port" Text="{Binding SelectedPort.PortName}"
-                       FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.TextPrimary}"
-                       MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
-              <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}">
-                <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
-                <Run Text=" 行" />
-              </TextBlock>
-            </Border>
+            <StackPanel Classes="rx-log-tools" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+              <TextBlock Classes="g-port" Text="{Binding SelectedPort.PortName}"
+                         FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextPrimary}"
+                         MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
+              <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+                <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}">
+                  <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
+                  <Run Text=" 行" />
+                </TextBlock>
+              </Border>
 
-            <Button Classes="icon-btn" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
-              <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" />
-            </Button>
+              <Button Classes="icon-btn" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
+                <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" />
+              </Button>
 
-            <Button Classes="compact" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" />
-                <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
-              </StackPanel>
-            </Button>
+              <Button Classes="compact" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
+                </StackPanel>
+              </Button>
 
-            <Button Classes="compact" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+              <Button Classes="compact" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
 
-            <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                    BorderThickness="1" CornerRadius="5" Padding="2" Height="26">
-              <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
-                <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
-              </StackPanel>
-            </Border>
+              <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                      BorderThickness="1" CornerRadius="5" Padding="2" Height="26">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
+                  <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
 
-            <Button Classes="compact"
-                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTerminalModeUnavailableCommand}"
-                    ToolTip.Tip="VT/ANSI 串口终端尚未实现"
+            <!-- FeiyuSerial Terminal Mode Default Status Strip -->
+            <StackPanel Classes="terminal-status-strip" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+              <TextBlock Text="串口终端" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
+                <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+              </Border>
+              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="6,1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="✓" FontSize="11" FontWeight="Bold" Foreground="#89D185" />
+                  <TextBlock Text="本地回显" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="6,1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="✓" FontSize="11" FontWeight="Bold" Foreground="#89D185" />
+                  <TextBlock Text="关键词高亮" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="12,0" FontSize="13"
+                    Command="{Binding ToggleTerminalModeCommand}"
+                    ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
                     Content="终端" />
 
           </StackPanel>
@@ -230,15 +274,19 @@
 
       <!-- ==================== 3–4. COLLAPSIBLE TX PANE ==================== -->
       <Grid Classes="tx-pane" Grid.Row="2" RowDefinitions="Auto,Auto">
-      <!-- ==================== 3. FEIYU SNAP-COLLAPSIBLE TX ROW SPLITTER ==================== -->
-      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="7" Margin="6,2" CornerRadius="3"
-              Background="Transparent" Cursor="SizeNorthSouth"
+      <!-- ==================== 3. VS CODE HORIZONTAL SASH SPLITTER (2px crisp line; T-junction dual-axis) ==================== -->
+      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="8" Margin="0"
+              Background="Transparent" Cursor="SizeNorthSouth" ClipToBounds="False"
               PointerPressed="OnTxSplitterPointerPressed"
               PointerMoved="OnTxSplitterPointerMoved"
               PointerReleased="OnTxSplitterPointerReleased"
               PointerEntered="OnTxSplitterPointerEntered"
               PointerExited="OnTxSplitterPointerExited"
-              ToolTip.Tip="拖动调整发送区高度（拖到最底部自动折叠成快捷条）" />
+              ToolTip.Tip="拖动调整发送区高度（左侧交汇处可同时调整侧栏宽度，拖到底自动折叠）">
+        <Border Name="TxSashLine" Classes.primary-junction="{Binding !IsSecondaryPane}" Height="2" CornerRadius="1"
+                HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                Background="Transparent" />
+      </Border>
 
       <!-- ==================== 4. FLOATING 10px ROUNDED COLLAPSIBLE TX SEND CARD ==================== -->
       <Border Name="TxCard" Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
@@ -253,7 +301,7 @@
             <Grid ColumnDefinitions="Auto,*,Auto">
               <!-- Left Options -->
               <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
                         BorderThickness="1" CornerRadius="5" Padding="2" Height="26" Margin="0,0,10,0">
                   <StackPanel Orientation="Horizontal" Spacing="2">
                     <Button Classes="seg" Classes.active="{Binding !SendIsHex}" Content="ASCII" Command="{Binding SetSendAsciiCommand}" />

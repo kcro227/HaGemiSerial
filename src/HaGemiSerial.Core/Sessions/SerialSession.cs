@@ -236,6 +236,50 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
+    public bool IsLoggingPaused
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.IsPaused ?? false;
+            }
+        }
+    }
+
+    public long LoggedSkippedBytes
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.SkippedBytes ?? 0;
+            }
+        }
+    }
+
+    public long LoggedDroppedChunks
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.DroppedChunks ?? 0;
+            }
+        }
+    }
+
+    public void SetLoggingPaused(bool paused)
+    {
+        using (_logLock.EnterScope())
+        {
+            if (_logWriter is not null)
+            {
+                _logWriter.IsPaused = paused;
+            }
+        }
+    }
+
     public void ResetStats()
     {
         Interlocked.Exchange(ref _totalRxBytes, 0);

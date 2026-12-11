@@ -118,7 +118,7 @@ internal sealed class VisualVerificationOptions
             Language = "zh-CN",
             IsDarkTheme = Scene != VisualVerificationScene.LightDraft,
             BackdropMode = AppBackdropMode.Solid,
-            LeftDrawerWidth = 285,
+            SidebarWidthUser = false,
         };
         new AppConfigStore(_dataDirectory).Save(settings);
     }

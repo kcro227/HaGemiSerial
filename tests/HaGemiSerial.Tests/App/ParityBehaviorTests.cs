@@ -53,11 +53,13 @@ public sealed class ParityBehaviorTests
             Assert.Equal("en-US", loaded.Language);
             Assert.True(loaded.IsDarkTheme);
             Assert.Equal(200_000, loaded.RingBufferCapacity);
+            Assert.False(loaded.SidebarWidthUser);
 
-            store.Save(loaded with { IsDarkTheme = false, LeftDrawerWidth = 275.5, SendHistory = new List<string> { "A", "B" } });
+            store.Save(loaded with { IsDarkTheme = false, LeftDrawerWidth = 275.5, SidebarWidthUser = true, SendHistory = new List<string> { "A", "B" } });
             var reloaded = new AppConfigStore(dir.FullName).Load();
             Assert.False(reloaded.IsDarkTheme);
             Assert.Equal(275.5, reloaded.LeftDrawerWidth, 3);
+            Assert.True(reloaded.SidebarWidthUser);
             Assert.Collection(reloaded.SendHistory, x => Assert.Equal("A", x), x => Assert.Equal("B", x));
             Assert.Equal("en-US", reloaded.Language);
         }

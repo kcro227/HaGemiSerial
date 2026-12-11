@@ -1,80 +1,131 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
-             xmlns:models="using:HaGemiSerial.Core.Models"
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
-              <ScrollViewer IsVisible="True">
-                <StackPanel Spacing="8" Margin="12">
-                  <TextBlock Text="{DynamicResource Loc.Highlight.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="9" Margin="14">
+      <TextBlock Text="显示" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-                  <WrapPanel Orientation="Horizontal">
-                    <Button Classes="accent" Padding="9,4" Margin="0,0,5,5" FontSize="11.5"
-                            Content="{DynamicResource Loc.Highlight.Add}" Command="{Binding AddHighlightRuleCommand}" />
-                    <Button Classes="compact" Padding="9,4" Margin="0,0,5,5"
-                            Content="应用" Command="{Binding ApplyHighlightRulesCommand}" />
-                    <Button Classes="compact" Padding="8,4" Margin="0,0,5,5"
-                            Content="{DynamicResource Loc.Highlight.Export}" Command="{Binding ExportHighlightRulesJsonCommand}" />
-                    <Button Classes="compact" Padding="8,4" Margin="0,0,0,5"
-                            Content="{DynamicResource Loc.Highlight.Import}" Command="{Binding ImportHighlightRulesJsonCommand}" />
-                  </WrapPanel>
+      <!-- FeiyuSerial Display: Encoding & ANSI -->
+      <Grid ColumnDefinitions="64,8,*">
+        <TextBlock Grid.Column="0" Text="编码" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                  ItemsSource="{x:Static vm:MainWindowViewModel.DisplayEncodingOptions}"
+                  SelectedItem="{Binding DisplayEncoding}" />
+      </Grid>
+      <CheckBox IsChecked="{Binding EnableAnsiColors}" Content="ANSI 颜色" FontSize="12.5" />
 
-                  <TextBlock Text="{Binding HighlightStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
-                             IsVisible="{Binding HighlightStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+      <TextBlock Text="接收区" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
 
-                  <ItemsControl ItemsSource="{Binding HighlightRules}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:HighlightRuleItemViewModel">
-                        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                                BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,7">
-                          <StackPanel Spacing="5">
-                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-                              <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" Margin="0,0,4,0" />
-                              <TextBox Grid.Column="1" Classes="compact" Text="{Binding Name}" />
-                              <Button Grid.Column="2" Classes="ghost" Padding="4,1" ToolTip.Tip="提高优先级"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleUpCommand}" CommandParameter="{Binding}">
-                                <TextBlock Text="▲" FontSize="9" />
-                              </Button>
-                              <Button Grid.Column="3" Classes="ghost" Padding="4,1" ToolTip.Tip="降低优先级"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleDownCommand}" CommandParameter="{Binding}">
-                                <TextBlock Text="▼" FontSize="9" />
-                              </Button>
-                              <Button Grid.Column="4" Classes="ghost" Padding="4,1"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightRuleCommand}" CommandParameter="{Binding}">
-                                <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                              </Button>
-                            </Grid>
+      <CheckBox IsChecked="{Binding ShowTimestamp}" Content="时间戳" FontSize="12.5" />
+      <Grid ColumnDefinitions="64,8,*">
+        <TextBlock Grid.Column="0" Text="时间戳格式" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                  ItemsSource="{x:Static vm:MainWindowViewModel.TimestampFormatOptions}"
+                  SelectedItem="{Binding TimestampFormat}" />
+      </Grid>
+      <Grid ColumnDefinitions="64,8,*" IsVisible="{Binding IsCustomTimestampSelected}">
+        <TextBlock Grid.Column="0" Text="模板" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                 Text="{Binding TimestampCustomTemplate}" />
+      </Grid>
 
-                            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding Pattern}" PlaceholderText="关键词或正则表达式" />
+      <CheckBox IsChecked="{Binding ShowGapMarker}" Content="间隔标记" FontSize="12.5" />
+      <CheckBox IsChecked="{Binding ShowFramingReason}" Content="断帧标记" FontSize="12.5" />
+      <CheckBox IsChecked="{Binding ShowTxInRx}" Content="收发都显示" FontSize="12.5" />
 
-                            <Grid ColumnDefinitions="*,4,*">
-                              <ComboBox Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch"
-                                        ItemsSource="{x:Static vm:HighlightRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
-                              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                                        ItemsSource="{x:Static vm:HighlightRuleItemViewModel.Scopes}" SelectedItem="{Binding Scope}" />
-                            </Grid>
+      <Grid ColumnDefinitions="64,8,*">
+        <TextBlock Grid.Column="0" Text="发送标记" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding TxMark}" />
+      </Grid>
+      <Grid ColumnDefinitions="64,8,*">
+        <TextBlock Grid.Column="0" Text="接收标记" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding RxMark}" />
+      </Grid>
+      <Grid ColumnDefinitions="64,8,*">
+        <TextBlock Grid.Column="0" Text="刷新上限" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                  ItemsSource="{x:Static vm:MainWindowViewModel.RefreshCapOptions}"
+                  SelectedItem="{Binding RefreshCap}" />
+      </Grid>
 
-                            <Grid ColumnDefinitions="Auto,*,4,Auto,*">
-                              <Border Grid.Column="0" Width="14" Height="14" CornerRadius="3" Background="{Binding ForegroundSwatch}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                              <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ForegroundHex}" ToolTip.Tip="前景色 Hex" />
-                              <Border Grid.Column="3" Width="14" Height="14" CornerRadius="3" Background="{Binding BackgroundSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                              <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding BackgroundHex}" ToolTip.Tip="背景色 Hex" />
-                            </Grid>
+      <TextBlock Text="编码改动只对新数据生效；按新编码重看需先清空接收区。"
+                 FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
 
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                              <CheckBox IsChecked="{Binding CaseSensitive}" Content="Aa" FontSize="11.5" ToolTip.Tip="区分大小写" />
-                              <CheckBox IsChecked="{Binding IsBold}" Content="加粗" FontSize="11.5" />
-                              <TextBox Classes="compact" Text="{Binding GroupName}" Width="90" PlaceholderText="分组" />
-                            </StackPanel>
-                          </StackPanel>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
 
-                  <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                           AcceptsReturn="True" MinHeight="64" MaxHeight="140" TextWrapping="Wrap"
-                           Text="{Binding HighlightJsonBuffer}" PlaceholderText="JSON 导入 / 导出区域..." />
+      <!-- Keyword Highlight Rules (existing engine & CRUD) -->
+      <TextBlock Text="{DynamicResource Loc.Highlight.Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
+
+      <WrapPanel Orientation="Horizontal">
+        <Button Classes="accent" Padding="9,4" Margin="0,0,5,5" FontSize="11.5"
+                Content="{DynamicResource Loc.Highlight.Add}" Command="{Binding AddHighlightRuleCommand}" />
+        <Button Classes="compact" Padding="9,4" Margin="0,0,5,5"
+                Content="应用" Command="{Binding ApplyHighlightRulesCommand}" />
+        <Button Classes="compact" Padding="8,4" Margin="0,0,5,5"
+                Content="{DynamicResource Loc.Highlight.Export}" Command="{Binding ExportHighlightRulesJsonCommand}" />
+        <Button Classes="compact" Padding="8,4" Margin="0,0,0,5"
+                Content="{DynamicResource Loc.Highlight.Import}" Command="{Binding ImportHighlightRulesJsonCommand}" />
+      </WrapPanel>
+
+      <TextBlock Text="{Binding HighlightStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
+                 IsVisible="{Binding HighlightStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <ItemsControl ItemsSource="{Binding HighlightRules}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:HighlightRuleItemViewModel">
+            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,7">
+              <StackPanel Spacing="5">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" Margin="0,0,4,0" />
+                  <TextBox Grid.Column="1" Classes="compact" Text="{Binding Name}" />
+                  <Button Grid.Column="2" Classes="ghost" Padding="4,1" ToolTip.Tip="提高优先级"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleUpCommand}" CommandParameter="{Binding}">
+                    <TextBlock Text="▲" FontSize="9" />
+                  </Button>
+                  <Button Grid.Column="3" Classes="ghost" Padding="4,1" ToolTip.Tip="降低优先级"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleDownCommand}" CommandParameter="{Binding}">
+                    <TextBlock Text="▼" FontSize="9" />
+                  </Button>
+                  <Button Grid.Column="4" Classes="ghost" Padding="4,1"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightRuleCommand}" CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                  </Button>
+                </Grid>
+
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding Pattern}" PlaceholderText="关键词或正则表达式" />
+
+                <Grid ColumnDefinitions="*,4,*">
+                  <ComboBox Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:HighlightRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
+                  <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:HighlightRuleItemViewModel.Scopes}" SelectedItem="{Binding Scope}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,4,Auto,*">
+                  <Border Grid.Column="0" Width="14" Height="14" CornerRadius="3" Background="{Binding ForegroundSwatch}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                  <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ForegroundHex}" ToolTip.Tip="前景色 Hex" />
+                  <Border Grid.Column="3" Width="14" Height="14" CornerRadius="3" Background="{Binding BackgroundSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,4,0" />
+                  <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding BackgroundHex}" ToolTip.Tip="背景色 Hex" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <CheckBox IsChecked="{Binding CaseSensitive}" Content="Aa" FontSize="11.5" ToolTip.Tip="区分大小写" />
+                  <CheckBox IsChecked="{Binding IsBold}" Content="加粗" FontSize="11.5" />
+                  <TextBox Classes="compact" Text="{Binding GroupName}" Width="90" PlaceholderText="分组" />
                 </StackPanel>
-              </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+               AcceptsReturn="True" MinHeight="64" MaxHeight="140" TextWrapping="Wrap"
+               Text="{Binding HighlightJsonBuffer}" PlaceholderText="JSON 导入 / 导出区域..." />
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

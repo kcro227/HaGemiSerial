@@ -74,6 +74,11 @@ public sealed record AppSettings
     public string TxColorHex { get; init; } = "#569CD6";
     public string SysColorHex { get; init; } = "#8F8F8F";
     public AppBackdropMode BackdropMode { get; init; } = AppBackdropMode.Solid;
+    public string BackgroundImagePath { get; init; } = string.Empty;
+    public double BackgroundImageOpacity { get; init; } = 0.22;
+    public double BackgroundImageBlurRadius { get; init; }
+    public string BackgroundImageStretch { get; init; } = "UniformToFill";
+    public double PanelGlassOpacity { get; init; } = 0.84;
     public string UiFontFamily { get; init; } = "Segoe UI, Microsoft YaHei UI, Inter";
     public string TerminalFontFamily { get; init; } = "Cascadia Mono, Consolas, Courier New";
     public double TerminalFontSize { get; init; } = 13.0;
@@ -200,16 +205,21 @@ public sealed class AppConfigStore
 
             // Ensure default lists if upgrading from minimal config
             var hasSidebarWidthUser = false;
+            var hasLeftDrawerWidth = false;
             using (var document = JsonDocument.Parse(json))
             {
                 hasSidebarWidthUser = document.RootElement.TryGetProperty("sidebarWidthUser", out _);
+                hasLeftDrawerWidth = document.RootElement.TryGetProperty("leftDrawerWidth", out _);
             }
 
             // Earlier C# builds persisted a width without recording whether it came from a drag.
-            // Their untouched default was 285 px, so retain non-default saved widths as user choices.
+            // Their untouched defaults were 285 px or 300 px; missing leftDrawerWidth means adaptive.
             if (!hasSidebarWidthUser)
             {
-                loaded = loaded with { SidebarWidthUser = Math.Abs(loaded.LeftDrawerWidth - 285.0) > 0.01 };
+                var isCustomWidth = hasLeftDrawerWidth
+                    && Math.Abs(loaded.LeftDrawerWidth - 285.0) > 0.01
+                    && Math.Abs(loaded.LeftDrawerWidth - 300.0) > 0.01;
+                loaded = loaded with { SidebarWidthUser = isCustomWidth };
             }
 
             if (loaded.HighlightRules.Count == 0 && loaded.QuickCommands.Count == 0)

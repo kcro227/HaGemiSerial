@@ -4,7 +4,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Dock.Model.Mvvm.Controls;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.Core.Abstractions;
 using HaGemiSerial.Core.Buffers;
@@ -23,7 +22,7 @@ using HaGemiSerial.Transports.Win32;
 
 namespace HaGemiSerial.App.ViewModels;
 
-public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposable
+public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisposable
 {
     private readonly Lazy<SerialSession> _session;
     private readonly HighlightEngine _highlightEngine;
@@ -86,8 +85,6 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
         MockThroughputPreset initialMockPreset = MockThroughputPreset.High2MBps)
     {
         Id = $"Session_{Guid.NewGuid():N}";
-        CanClose = true;
-        CanFloat = true;
 
         _highlightEngine = highlightEngine;
         _protocolParser = protocolParser;
@@ -134,10 +131,13 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
         UpdateTitleAndSummaries();
     }
 
+    public string Id { get; }
     public SlabRingBuffer RingBuffer => Session.RingBuffer;
     public HighlightEngine HighlightEngine => _highlightEngine;
     public SerialSession Session => _session.Value;
     public event EventHandler? FirstOpened;
+
+    [ObservableProperty] private string _title = string.Empty;
 
     public event EventHandler? RequestJumpToBottom;
     public event EventHandler? RequestTerminalRefresh;
@@ -245,6 +245,7 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
     [ObservableProperty] private bool _isHexDisplay;
     [ObservableProperty] private bool _showTimestamp = true;
     [ObservableProperty] private bool _isLineMode = true;
+    [ObservableProperty] private bool _isTerminalMode;
     [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private bool _isAtBottom = true;
     [ObservableProperty] private bool _isFindBarOpen;
@@ -293,10 +294,13 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
 
     // Disk Logging
     [ObservableProperty] private bool _isLoggingToDisk;
+    [ObservableProperty] private bool _isLoggingPaused;
     [ObservableProperty] private string _logDirectory;
     [ObservableProperty] private LogFileFormat _logFormat = LogFileFormat.RawBinary;
     [ObservableProperty] private int _logMaxFileSizeMb = 50;
     [ObservableProperty] private string _loggedBytesText = "0 B";
+    [ObservableProperty] private string _loggedSkippedBytesText = "0 B";
+    [ObservableProperty] private long _loggedDroppedChunks;
 
     // File Transfer
     [ObservableProperty] private FileTransferProtocol _transferProtocol = FileTransferProtocol.XModem1K;
@@ -605,6 +609,34 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
     public void SetHexDisplay() => IsHexDisplay = true;
 
     [RelayCommand]
+    public void ToggleTerminalMode()
+    {
+        if (IsDraft)
+        {
+            return;
+        }
+
+        IsTerminalMode = !IsTerminalMode;
+    }
+
+    public async Task SendRawTerminalBytesAsync(byte[] bytes)
+    {
+        if (!IsConnected || bytes.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Session.SendAsync(bytes);
+        }
+        catch (Exception ex)
+        {
+            SendErrorText = ex.Message;
+        }
+    }
+
+    [RelayCommand]
     public void SetSendAscii() => SendIsHex = false;
 
     [RelayCommand]
@@ -686,6 +718,9 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
         {
             await Session.StopDiskLoggingAsync();
             IsLoggingToDisk = false;
+            IsLoggingPaused = false;
+            LoggedSkippedBytesText = "0 B";
+            LoggedDroppedChunks = 0;
             return;
         }
 
@@ -703,6 +738,20 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
             MaxFileSizeBytes = Math.Max(1, LogMaxFileSizeMb) * 1024L * 1024L,
         });
         IsLoggingToDisk = true;
+        IsLoggingPaused = false;
+    }
+
+    [RelayCommand]
+    public void TogglePauseLogging()
+    {
+        if (!IsLoggingToDisk || !_session.IsValueCreated)
+        {
+            return;
+        }
+
+        var next = !IsLoggingPaused;
+        Session.SetLoggingPaused(next);
+        IsLoggingPaused = next;
     }
 
     [RelayCommand]
@@ -789,6 +838,12 @@ public sealed partial class SessionDocumentViewModel : Document, IAsyncDisposabl
         OnPropertyChanged(nameof(HasDroppedFrames));
         IsLoggingToDisk = st.IsLoggingToDisk;
         LoggedBytesText = FormatBytes(st.LoggedBytes);
+        if (st.IsLoggingToDisk)
+        {
+            IsLoggingPaused = Session.IsLoggingPaused;
+            LoggedSkippedBytesText = FormatBytes(Session.LoggedSkippedBytes);
+            LoggedDroppedChunks = Session.LoggedDroppedChunks;
+        }
 
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }

@@ -3,12 +3,75 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.PluginsView"
              x:DataType="vm:MainWindowViewModel">
-  <Grid Background="{DynamicResource Brush.BgSidebar}">
-    <StackPanel Margin="18" Spacing="8">
-      <TextBlock Text="插件" FontSize="14" FontWeight="SemiBold"
-                 Foreground="{DynamicResource Brush.TextPrimary}" />
-      <TextBlock Text="暂无已安装插件。" FontSize="12" TextWrapping="Wrap"
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="14" Spacing="10">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="插件" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
+                   Foreground="{DynamicResource Brush.TextPrimary}" />
+        <Button Grid.Column="1" Classes="compact" Padding="10,2" Content="设置"
+                Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="打开外观与高级设置" />
+      </Grid>
+
+      <TextBlock Text="已内置 4 个核心模块（外部插件宿主将在插件任务卡接入）。" FontSize="11.5" TextWrapping="Wrap"
                  Foreground="{DynamicResource Brush.TextMuted}" />
+
+      <!-- Built-in modules matching FeiyuSerial plugin cards -->
+      <StackPanel Spacing="6">
+        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                BorderThickness="1" CornerRadius="7" Padding="9,7">
+          <StackPanel Spacing="3">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="快捷指令" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" />
+              <Border Grid.Column="1" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="4,0">
+                <TextBlock Text="内置 · 已启用" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#89D185" />
+              </Border>
+            </Grid>
+            <TextBlock Text="常用 ASCII/HEX 指令分组、一键发送与历史记录。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+          </StackPanel>
+        </Border>
+
+        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                BorderThickness="1" CornerRadius="7" Padding="9,7">
+          <StackPanel Spacing="3">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="关键词规则" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" />
+              <Border Grid.Column="1" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="4,0">
+                <TextBlock Text="内置 · 已启用" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#89D185" />
+              </Border>
+            </Grid>
+            <TextBlock Text="支持纯文本与正则匹配、整行/片段高亮与 JSON 导入导出。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+          </StackPanel>
+        </Border>
+
+        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                BorderThickness="1" CornerRadius="7" Padding="9,7">
+          <StackPanel Spacing="3">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="协议解析与自动应答" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" />
+              <Button Grid.Column="1" Classes="ghost" Padding="5,1" Content="打开" FontSize="11"
+                      Command="{Binding SelectActivityCommand}" CommandParameter="2" />
+            </Grid>
+            <TextBlock Text="帧头/长度/校验解码、字段监视与 Jint 脚本自动应答。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+
+      <TextBlock Text="宿主" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+              BorderThickness="1" CornerRadius="10" Padding="10,8">
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="宿主版本" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Column="1" Text="{Binding VersionBadge}" FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="运行时" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Column="1" Text=".NET 11 (Windows)" FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+          </Grid>
+        </StackPanel>
+      </Border>
     </StackPanel>
-  </Grid>
+  </ScrollViewer>
 </UserControl>

@@ -19,10 +19,17 @@ public partial class EditorGroupView : UserControl
     private SessionDocumentViewModel? _activeSession;
     private bool _updatingScrollBar;
 
-    // FeiyuSerial TX drag-to-resize & snap-collapse (< 70px) state
+    // VS Code TX Sash & T-junction dual-axis resize state
+    private const double TxJunctionHitWidth = 14.0;
+    private static readonly Cursor CursorVertical = new(StandardCursorType.SizeNorthSouth);
+    private static readonly Cursor CursorJunction = new(StandardCursorType.SizeAll);
+
     private bool _draggingTx;
+    private bool _draggingTxJunction;
+    private double _dragStartX;
     private double _dragStartY;
     private double _dragStartHeight;
+    private double _dragStartSidebarWidth;
 
     public EditorGroupView()
     {
@@ -31,7 +38,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.ViewportChanged += OnTerminalViewportChanged;
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
         TerminalControl.TextCopied += OnTerminalTextCopied;
-        ThemeService.ThemeUpdated += OnThemeUpdated;
+        TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
     }
 
     public void ResetTerminalFontSize() => TerminalControl.ResetFontSize(13.0);
@@ -126,8 +133,15 @@ public partial class EditorGroupView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        ThemeService.ThemeUpdated += OnThemeUpdated;
         BindHistoryList();
         ApplyTerminalTheme();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ThemeService.ThemeUpdated -= OnThemeUpdated;
+        base.OnDetachedFromVisualTree(e);
     }
 
     private void BindHistoryList()
@@ -153,6 +167,15 @@ public partial class EditorGroupView : UserControl
                 s.TxColorHex,
                 s.SysColorHex,
                 s.IsDarkTheme);
+            TerminalControl.ApplyDisplayOptions(
+                s.EncodingName,
+                s.EnableAnsiColors,
+                s.ShowTimestamp,
+                s.TimestampFormat,
+                s.TimestampCustomTemplate,
+                s.ShowTxInRx,
+                s.TxMark,
+                s.RxMark);
         }
     }
 
@@ -166,6 +189,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
         TerminalControl.ShowTimestamp = _activeSession.ShowTimestamp;
         TerminalControl.IsLineMode = _activeSession.IsLineMode;
+        TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
         TerminalControl.IsPaused = _activeSession.IsPaused;
     }
 
@@ -189,6 +213,13 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsLineMode):
                 TerminalControl.IsLineMode = _activeSession.IsLineMode;
+                break;
+            case nameof(SessionDocumentViewModel.IsTerminalMode):
+                TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
+                if (_activeSession.IsTerminalMode)
+                {
+                    TerminalControl.Focus();
+                }
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
@@ -228,6 +259,14 @@ public partial class EditorGroupView : UserControl
         if (_activeSession is not null)
         {
             _activeSession.SearchMatchBadge = count > 0 ? $"{current}/{count}" : "—";
+        }
+    }
+
+    private async void OnTerminalInputBytes(object? sender, byte[] bytes)
+    {
+        if (_activeSession is not null)
+        {
+            await _activeSession.SendRawTerminalBytesAsync(bytes);
         }
     }
 
@@ -278,46 +317,47 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    // FeiyuSerial TX Splitter Drag-to-Resize & Snap-Collapse (< 70px)
-    private void OnTxSplitterPointerEntered(object? sender, PointerEventArgs e)
+    public bool TryGetTxSashYInWindow(Visual window, out double centerY)
     {
-        if (Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
+        centerY = 0;
+        if (!TxDragSplitter.IsVisible || TxDragSplitter.Bounds.Height <= 0)
         {
-            TxDragSplitter.Background = b;
+            return false;
+        }
+
+        var origin = TxDragSplitter.TranslatePoint(new Point(0, TxDragSplitter.Bounds.Height / 2.0), window);
+        if (origin is null)
+        {
+            return false;
+        }
+
+        centerY = origin.Value.Y;
+        return true;
+    }
+
+    public void SetTxSashHighlighted(bool highlighted)
+    {
+        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
+        {
+            TxSashLine.Background = b;
+        }
+        else if (!_draggingTx)
+        {
+            TxSashLine.Background = Brushes.Transparent;
         }
     }
 
-    private void OnTxSplitterPointerExited(object? sender, PointerEventArgs e)
-    {
-        if (!_draggingTx)
-        {
-            TxDragSplitter.Background = Brushes.Transparent;
-        }
-    }
+    public double BeginExternalTxResize() =>
+        _activeSession is { IsTxCollapsed: false } ? TxBodyGrid.Height : 0;
 
-    private void OnTxSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    public void ApplyExternalTxResize(double startHeight, double deltaY)
     {
-        if (_activeSession is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (_activeSession is null)
         {
             return;
         }
 
-        _draggingTx = true;
-        _dragStartY = e.GetPosition(this).Y;
-        _dragStartHeight = _activeSession.IsTxCollapsed ? 0 : TxBodyGrid.Height;
-        e.Pointer.Capture(TxDragSplitter);
-        e.Handled = true;
-    }
-
-    private void OnTxSplitterPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (!_draggingTx || _activeSession is null)
-        {
-            return;
-        }
-
-        var dy = e.GetPosition(this).Y - _dragStartY;
-        var want = _dragStartHeight - dy;
+        var want = startHeight - deltaY;
         if (want < 52)
         {
             _activeSession.IsTxCollapsed = true;
@@ -330,13 +370,99 @@ public partial class EditorGroupView : UserControl
         }
     }
 
+    private bool IsNearLeftSidebarJunction(Point splitterLocalPoint) =>
+        _groupVm is { IsSecondaryPane: false }
+        && splitterLocalPoint.X <= TxJunctionHitWidth
+        && TopLevel.GetTopLevel(this) is MainWindow;
+
+    // VS Code TX Horizontal Sash & Left T-Junction Dual-Axis Resizer
+    private void OnTxSplitterPointerEntered(object? sender, PointerEventArgs e)
+    {
+        SetTxSashHighlighted(true);
+        UpdateTxJunctionHover(e.GetPosition(TxDragSplitter));
+    }
+
+    private void OnTxSplitterPointerExited(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingTx)
+        {
+            SetTxSashHighlighted(false);
+            if (TopLevel.GetTopLevel(this) is MainWindow mw)
+            {
+                mw.SetSidebarSashHighlighted(false);
+            }
+
+            TxDragSplitter.Cursor = CursorVertical;
+        }
+    }
+
+    private void OnTxSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_activeSession is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _draggingTx = true;
+        var win = TopLevel.GetTopLevel(this) as MainWindow;
+        var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(this);
+        _dragStartX = winPos.X;
+        _dragStartY = winPos.Y;
+        _dragStartHeight = BeginExternalTxResize();
+        _draggingTxJunction = win is not null && IsNearLeftSidebarJunction(e.GetPosition(TxDragSplitter));
+        if (_draggingTxJunction && win is not null)
+        {
+            _dragStartSidebarWidth = win.BeginExternalSidebarResize();
+            win.SetSidebarSashHighlighted(true);
+            TxDragSplitter.Cursor = CursorJunction;
+        }
+
+        SetTxSashHighlighted(true);
+        e.Pointer.Capture(TxDragSplitter);
+        e.Handled = true;
+    }
+
+    private void OnTxSplitterPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingTx)
+        {
+            UpdateTxJunctionHover(e.GetPosition(TxDragSplitter));
+            return;
+        }
+
+        var win = TopLevel.GetTopLevel(this) as MainWindow;
+        var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(this);
+        ApplyExternalTxResize(_dragStartHeight, winPos.Y - _dragStartY);
+        if (_draggingTxJunction && win is not null)
+        {
+            win.ApplyExternalSidebarResize(_dragStartSidebarWidth, winPos.X - _dragStartX);
+        }
+    }
+
     private void OnTxSplitterPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_draggingTx)
         {
             _draggingTx = false;
+            _draggingTxJunction = false;
             e.Pointer.Capture(null);
-            TxDragSplitter.Background = Brushes.Transparent;
+            SetTxSashHighlighted(false);
+            if (TopLevel.GetTopLevel(this) is MainWindow mw)
+            {
+                mw.SetSidebarSashHighlighted(false);
+            }
+
+            TxDragSplitter.Cursor = CursorVertical;
+        }
+    }
+
+    private void UpdateTxJunctionHover(Point localPoint)
+    {
+        var nearJunction = IsNearLeftSidebarJunction(localPoint);
+        TxDragSplitter.Cursor = nearJunction ? CursorJunction : CursorVertical;
+        if (TopLevel.GetTopLevel(this) is MainWindow mw)
+        {
+            mw.SetSidebarSashHighlighted(nearJunction);
         }
     }
 
@@ -382,10 +508,17 @@ public partial class EditorGroupView : UserControl
             return;
         }
 
-        // FeiyuSerial ↑ / ↓ send history recall when single-line text
-        if ((e.Key == Key.Up || e.Key == Key.Down) && !(_activeSession.SendText?.Contains('\n') ?? false))
+        // FeiyuSerial ↑ / ↓ send history recall:
+        // Only intercept when there is no selection and caret is on the first line (Up) or last line (Down).
+        if ((e.Key == Key.Up || e.Key == Key.Down)
+            && SendInputBox.SelectionStart == SendInputBox.SelectionEnd)
         {
-            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm && mainVm.SendHistory.Count > 0)
+            var text = _activeSession.SendText ?? string.Empty;
+            var caret = Math.Clamp(SendInputBox.CaretIndex, 0, text.Length);
+            var onFirstLine = text.LastIndexOf('\n', Math.Max(0, caret - 1)) < 0 || caret == 0;
+            var onLastLine = text.IndexOf('\n', caret) < 0;
+            var canRecall = e.Key == Key.Up ? onFirstLine : onLastLine;
+            if (canRecall && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm && mainVm.SendHistory.Count > 0)
             {
                 _activeSession.RecallHistory(e.Key == Key.Up ? +1 : -1, mainVm.SendHistory);
                 SendInputBox.CaretIndex = _activeSession.SendText?.Length ?? 0;

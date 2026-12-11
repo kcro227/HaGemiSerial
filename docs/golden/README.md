@@ -52,9 +52,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/capture-candidate.
 
 | 场景 | 不同像素 | 占比 | 最大通道差值 | 差异边界 |
 | --- | ---: | ---: | ---: | --- |
-| `dark-empty` | 50,174 / 1,024,000 | 4.899805% | 255 | `(0, 1, 1280, 799)` |
-| `dark-draft` | 65,453 / 1,024,000 | 6.391895% | 255 | `(0, 1, 1280, 799)` |
-| `light-draft` | 75,096 / 1,024,000 | 7.333594% | 255 | `(0, 1, 1280, 799)` |
+| `dark-empty` | 39,828 / 1,024,000 | 3.889453% | 255 | `(0, 1, 1280, 799)` |
+| `dark-draft` | 53,593 / 1,024,000 | 5.233691% | 255 | `(0, 1, 1280, 799)` |
+| `light-draft` | 61,257 / 1,024,000 | 5.982129% | 255 | `(0, 1, 1280, 799)` |
 
 本轮通过描边图标、硬件详情空白规范化、端口数排除内置 Mock 端口和复现参考端的窗口边缘颜色，dark-draft 比前一轮减少 6,490 个不同像素。当前区域统计中，侧栏矩形 `(56, 38, 350, 774)` 有 31,837 个差异像素，编辑区矩形 `(358, 38, 1272, 774)` 有 30,185 个差异像素；这两个区域是下一轮 A1 的优先定位入口。三种场景均仍有差异，A1 未完成。完整差异图仍计入字体栅格化与所有控件状态，验收继续以全图 RGBA 差异为准。
 
@@ -64,7 +64,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/capture-candidate.
 
 品牌：标题栏使用产品品牌 **HaGemiSerial** + `AppIcon.png`（版本取程序集版本，当前 0.1.0），关于页为“关于 HaGemiSerial”。参考端截图为“肥鱼串口 / FeiyuSerial”品牌，故标题区与参考图有意不同，差异计入上表。
 
-2026-12-11 的 Debug 构建成功，0 个警告、0 个错误。`build/dev.ps1 -Action Test` 能编译测试程序集，但 TestHost 在执行测试前退出，`ProcessManager.OpenProcess` 返回 `System.ComponentModel.Win32Exception (5)`。测试结果尚未验证，后续应先解决该启动错误，再重新运行测试命令。
+2026-12-12 清理、界面补齐与视觉对齐轮次：`ThemeService` 对齐 `SystemAccentColor`、浅色 `TechBlue` 强调色、`Brush.Hover`/`Brush.HoverStrong`/`Brush.OverlayChip2` 与 `Shadow.Sidebar`；补齐标题栏底边线、状态栏顶边线（`Brush.BorderStrong`）与记录中胶囊、活动栏 6 图标精确 `24×24` 视口（含快捷指令入口与记录红点）及标签栏分段/终端按钮尺寸；三场景像素差异由 `50,174 / 65,453 / 75,096` 降至 `39,828 / 53,593 / 61,257`。同时修复了 `HaGemiSerial.Tests.csproj` 的 `testhost.exe` 启动问题，`.\build\dev.ps1 -Action Build`（0 警告 0 错误）与 `.\build\dev.ps1 -Action Test`（34/34 通过）均可正常执行。
 
 比较器按 RGBA 四通道比较完整图像。退出码 **0** 表示每个像素完全一致，**1** 表示有差异，**2** 表示输入或输出错误（含单色图、全透明图和尺寸不符）。输出给出变化像素数与百分比、单通道最大差值，以及包括左上角、不包括右下角的差异边界。可选对照图左列为原版，中列为候选，右列以红色标记全部变化像素。
 

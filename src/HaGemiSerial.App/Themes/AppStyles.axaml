@@ -13,13 +13,13 @@
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Width" Value="44" />
     <Setter Property="Height" Value="38" />
-    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="Padding" Value="2,0" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.tb-btn:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#1AFFFFFF" />
+    <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
@@ -35,7 +35,7 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.win-caption:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#1AFFFFFF" />
+    <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
@@ -91,7 +91,8 @@
   <!-- Square Icon Button (26x26) -->
   <Style Selector="Button.icon-btn">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="5" />
     <Setter Property="Width" Value="26" />
     <Setter Property="Height" Value="26" />
@@ -101,7 +102,8 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.icon-btn:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
@@ -118,19 +120,22 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- VS Code Activity Bar (48px wide, 2px left blue indicator bar!) -->
+  <!-- VS Code Activity Bar (40x40 item centered inside 48px bar, 7px radius) -->
   <Style Selector="Button.activity">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Width" Value="48" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Width" Value="40" />
     <Setter Property="Height" Value="40" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Foreground" Value="#858585" />
   </Style>
   <Style Selector="Button.activity:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#10FFFFFF" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="Button.activity.active">
@@ -145,13 +150,13 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="3" />
-    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="Padding" Value="12,2" />
     <Setter Property="MinHeight" Value="20" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
   </Style>
   <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#10FFFFFF" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="Button.seg.active">
@@ -216,6 +221,9 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
+  <Style Selector="TextBox.compact:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
   <Style Selector="TextBox.compact:focus /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
@@ -228,12 +236,27 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
+  <Style Selector="ComboBox.compact:pointerover /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="ComboBox.compact:focus /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
 
-  <!-- Resizer Hover Accent (VS Code / FeiyuSerial splitter feel) -->
+  <!-- VS Code Sash Splitter (8px invisible hit zone, crisp 2px centered focus line on hover) -->
   <Style Selector="GridSplitter.vs-splitter">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <Border Name="PART_SashLine" Width="2" CornerRadius="1"
+                  HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                  Background="Transparent" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
   </Style>
-  <Style Selector="GridSplitter.vs-splitter:pointerover">
+  <Style Selector="GridSplitter.vs-splitter:pointerover /template/ Border#PART_SashLine">
     <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
   </Style>
 

@@ -1,77 +1,111 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
-             xmlns:models="using:HaGemiSerial.Core.Models"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
-              <ScrollViewer IsVisible="True">
-                <StackPanel Spacing="10" Margin="12">
-                  <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <ScrollViewer IsVisible="True">
+    <StackPanel Spacing="10" Margin="12">
+      <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-                    <StackPanel Spacing="7">
-                      <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                      <CheckBox IsChecked="{Binding IsDarkTheme}" Content="深色模式 (VS Code Dark+)" />
-                      <Grid ColumnDefinitions="72,*">
-                        <TextBlock Text="窗口材质" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
-                                  ItemsSource="{x:Static vm:MainWindowViewModel.BackdropModes}" SelectedItem="{Binding SelectedBackdropMode}" />
-                      </Grid>
-                      <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
-                    </StackPanel>
-                  </Border>
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
+        <StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <CheckBox IsChecked="{Binding IsDarkTheme}" Content="深色模式 (VS Code Dark+)" />
+          <Grid ColumnDefinitions="72,*">
+            <TextBlock Text="窗口材质" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                      ItemsSource="{x:Static vm:MainWindowViewModel.BackdropModes}" SelectedItem="{Binding SelectedBackdropMode}" />
+          </Grid>
+          <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
 
-                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-                    <StackPanel Spacing="6">
-                      <TextBlock Text="{DynamicResource Loc.Settings.Colors}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,*">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="主题预设" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,3"
-                                  ItemsSource="{x:Static vm:MainWindowViewModel.AccentPresetNames}" SelectedItem="{Binding SelectedAccentPreset}" />
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
+        <StackPanel Spacing="7">
+          <TextBlock Text="自定义背景图片" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <Grid ColumnDefinitions="*,6,Auto,4,Auto">
+            <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                     Text="{Binding BackgroundImagePath}" PlaceholderText="选择 PNG / JPG / WebP 图片..." />
+            <Button Grid.Column="2" Classes="compact" Padding="9,0" Content="选择…" Click="OnBrowseBackgroundImageClick" />
+            <Button Grid.Column="4" Classes="icon-btn" Command="{Binding ClearBackgroundImageCommand}" ToolTip.Tip="清除背景图片">
+              <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+            </Button>
+          </Grid>
+          <Grid ColumnDefinitions="72,*,36">
+            <TextBlock Grid.Column="0" Text="图片透明度" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Slider Grid.Column="1" Minimum="0.02" Maximum="0.75" Value="{Binding BackgroundImageOpacity}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding BackgroundImageOpacity, StringFormat='{}{0:P0}'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          </Grid>
+          <Grid ColumnDefinitions="72,*,36">
+            <TextBlock Grid.Column="0" Text="面板遮罩" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Slider Grid.Column="1" Minimum="0.45" Maximum="1.0" Value="{Binding PanelGlassOpacity}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding PanelGlassOpacity, StringFormat='{}{0:P0}'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          </Grid>
+          <Grid ColumnDefinitions="72,*,36">
+            <TextBlock Grid.Column="0" Text="背景模糊" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Slider Grid.Column="1" Minimum="0" Maximum="24" Value="{Binding BackgroundImageBlurRadius}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding BackgroundImageBlurRadius, StringFormat='{}{0:F0}px'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          </Grid>
+          <Grid ColumnDefinitions="72,*">
+            <TextBlock Grid.Column="0" Text="填充方式" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                      ItemsSource="{x:Static vm:MainWindowViewModel.BackgroundStretchOptions}"
+                      SelectedItem="{Binding BackgroundImageStretch}" />
+          </Grid>
+        </StackPanel>
+      </Border>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="自定义主色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomAccentHex}" />
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{DynamicResource Loc.Settings.Colors}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,*">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="主题预设" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,3"
+                      ItemsSource="{x:Static vm:MainWindowViewModel.AccentPresetNames}" SelectedItem="{Binding SelectedAccentPreset}" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="RX 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding RxColorHex}" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="自定义主色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomAccentHex}" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="TX 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding TxColorHex}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="RX 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding RxColorHex}" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="SYS 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding SysColorHex}" />
-                      </Grid>
-                    </StackPanel>
-                  </Border>
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="TX 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding TxColorHex}" />
 
-                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-                    <StackPanel Spacing="6">
-                      <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-                      <TextBlock Text="UI 字体" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-                      <TextBox Classes="compact" Text="{Binding UiFontFamily}" />
-                      <TextBlock Text="终端等宽字体" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-                      <TextBox Classes="compact" Text="{Binding TerminalFontFamily}" />
-                      <Grid ColumnDefinitions="*,8,*">
-                        <StackPanel Grid.Column="0" Spacing="2">
-                          <TextBlock Text="终端字号" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-                          <TextBox Classes="compact" Text="{Binding TerminalFontSize}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="2">
-                          <TextBlock Text="环形帧容量" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-                          <TextBox Classes="compact" Text="{Binding RingBufferCapacity}" />
-                        </StackPanel>
-                      </Grid>
-                    </StackPanel>
-                  </Border>
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="SYS 颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" Margin="0,3" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding SysColorHex}" />
+          </Grid>
+        </StackPanel>
+      </Border>
 
-                  <Grid ColumnDefinitions="*,6,*">
-                    <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                            Content="{DynamicResource Loc.Settings.Save}" Command="{Binding SaveAllSettingsCommand}" />
-                    <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                            Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" />
-                  </Grid>
-                  <TextBlock Text="{Binding SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
-                             IsVisible="{Binding SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </StackPanel>
-              </ScrollViewer>
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="UI 字体" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Classes="compact" Text="{Binding UiFontFamily}" />
+          <TextBlock Text="终端等宽字体" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Classes="compact" Text="{Binding TerminalFontFamily}" />
+          <Grid ColumnDefinitions="*,8,*">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="终端字号" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Classes="compact" Text="{Binding TerminalFontSize}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="2">
+              <TextBlock Text="环形帧容量" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Classes="compact" Text="{Binding RingBufferCapacity}" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,6,*">
+        <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="{DynamicResource Loc.Settings.Save}" Command="{Binding SaveAllSettingsCommand}" />
+        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" />
+      </Grid>
+      <TextBlock Text="{Binding SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
+                 IsVisible="{Binding SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

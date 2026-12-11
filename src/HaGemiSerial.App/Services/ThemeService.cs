@@ -22,6 +22,12 @@ public static class ThemeService
 
     public static (Color Accent, Color Hover, Color Focus) ResolveAccentTriplet(AppSettings settings)
     {
+        if (string.Equals(settings.AccentPreset, "TechBlue", StringComparison.Ordinal) && !settings.IsDarkTheme)
+        {
+            // FeiyuSerial light theme tokens (styles.css lines 1838-1840)
+            return (Color.Parse("#007ACC"), Color.Parse("#0062A3"), Color.Parse("#0090F1"));
+        }
+
         if (AccentPresets.TryGetValue(settings.AccentPreset, out var p))
         {
             return (Color.Parse(p.Accent), Color.Parse(p.Hover), Color.Parse(p.Focus));
@@ -50,28 +56,41 @@ public static class ThemeService
         var (accent, accentHover, focus) = ResolveAccentTriplet(settings);
         var accentSoft = Color.FromArgb(44, focus.R, focus.G, focus.B);
 
+        var hasBgImage = !string.IsNullOrWhiteSpace(settings.BackgroundImagePath)
+                         && File.Exists(settings.BackgroundImagePath);
         var isTranslucent = settings.BackdropMode != AppBackdropMode.Solid;
-        var deepAlpha = isTranslucent ? (byte)228 : (byte)255;
-        var chromeAlpha = isTranslucent ? (byte)236 : (byte)255;
+        var glassAlpha = hasBgImage
+            ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0) * 255)
+            : (byte)255;
+        var deepAlpha = hasBgImage
+            ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.78, 0.20, 1.0) * 255)
+            : (isTranslucent ? (byte)228 : (byte)255);
+        var chromeAlpha = hasBgImage
+            ? glassAlpha
+            : (isTranslucent ? (byte)236 : (byte)255);
 
         if (settings.IsDarkTheme)
         {
             // Exact VS Code Dark+ / FeiyuSerial layered card-on-deep-canvas tokens
+            SetBrush(res, "Brush.BgCanvasBase", Color.Parse("#181818"));
             SetBrush(res, "Brush.BgDeep", Color.FromArgb(deepAlpha, 0x18, 0x18, 0x18));       // --bg-deep
             SetBrush(res, "Brush.BgApp", Color.FromArgb(deepAlpha, 0x18, 0x18, 0x18));        // canvas
             SetBrush(res, "Brush.BgTitlebar", Color.FromArgb(chromeAlpha, 0x3C, 0x3C, 0x3C)); // --bg-titlebar
             SetBrush(res, "Brush.BgActivity", Color.FromArgb(chromeAlpha, 0x33, 0x33, 0x33)); // --bg-activity
-            SetBrush(res, "Brush.BgSidebar", Color.Parse("#252526"));                         // --bg-sidebar
-            SetBrush(res, "Brush.BgPanel", Color.Parse("#252526"));
-            SetBrush(res, "Brush.BgPanelElevated", Color.Parse("#2D2D30"));                   // --bg-card
-            SetBrush(res, "Brush.BgEditor", Color.Parse("#1E1E1E"));                          // --bg-editor
-            SetBrush(res, "Brush.BgTerminal", Color.Parse("#1E1E1E"));
-            SetBrush(res, "Brush.BgStatus", Color.Parse("#181818"));                          // --bg-status
-            SetBrush(res, "Brush.BgCardDark", Color.Parse("#181818"));
+            SetBrush(res, "Brush.BgSidebar", Color.FromArgb(glassAlpha, 0x25, 0x25, 0x26));   // --bg-sidebar
+            SetBrush(res, "Brush.BgPanel", Color.FromArgb(glassAlpha, 0x25, 0x25, 0x26));
+            SetBrush(res, "Brush.BgPanelElevated", Color.FromArgb(glassAlpha, 0x2D, 0x2D, 0x30)); // --bg-card
+            SetBrush(res, "Brush.BgEditor", Color.FromArgb(glassAlpha, 0x1E, 0x1E, 0x1E));    // --bg-editor
+            SetBrush(res, "Brush.BgTerminal", Color.FromArgb(glassAlpha, 0x1E, 0x1E, 0x1E));
+            SetBrush(res, "Brush.BgStatus", Color.FromArgb(chromeAlpha, 0x18, 0x18, 0x18));   // --bg-status
+            SetBrush(res, "Brush.BgCardDark", Color.FromArgb(glassAlpha, 0x18, 0x18, 0x18));
             SetBrush(res, "Brush.BgInput", Color.Parse("#3C3C3C"));                           // --bg-input
             SetBrush(res, "Brush.BgHover", Color.Parse("#2A2D2E"));                           // --bg-hover
             SetBrush(res, "Brush.BgActiveRow", Color.Parse("#37373D"));                       // --bg-active
-            SetBrush(res, "Brush.OverlayChip", Color.FromArgb(56, 0, 0, 0));                  // --ov-1
+            SetBrush(res, "Brush.OverlayChip", Color.FromArgb(56, 0, 0, 0));                  // --ov-1 (0.22)
+            SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(64, 0, 0, 0));                 // --ov-2 (0.25)
+            SetBrush(res, "Brush.Hover", Color.FromArgb(15, 255, 255, 255));                   // --hover
+            SetBrush(res, "Brush.HoverStrong", Color.FromArgb(26, 255, 255, 255));             // --hover-strong
             SetBrush(res, "Brush.BorderSubtle", Color.Parse("#2D2D2D"));                      // --border
             SetBrush(res, "Brush.BorderStrong", Color.Parse("#454545"));                      // --border-strong
             SetBrush(res, "Brush.FrameTop", Color.Parse("#4A4A4A"));
@@ -82,25 +101,30 @@ public static class ThemeService
             SetBrush(res, "Brush.TextNormal", Color.Parse("#CCCCCC"));                        // --fg
             SetBrush(res, "Brush.TextSecondary", Color.Parse("#BBBBBB"));                     // --fg-head
             SetBrush(res, "Brush.TextMuted", Color.Parse("#8F8F8F"));                         // --fg-dim
+            res["Shadow.Sidebar"] = BoxShadows.Parse("0 8 24 0 #38000000");
         }
         else
         {
             // Exact FeiyuSerial Light Theme tokens (styles.css lines 1821-1856)
+            SetBrush(res, "Brush.BgCanvasBase", Color.Parse("#F8F8F8"));
             SetBrush(res, "Brush.BgDeep", Color.FromArgb(deepAlpha, 0xF8, 0xF8, 0xF8));
             SetBrush(res, "Brush.BgApp", Color.FromArgb(deepAlpha, 0xF8, 0xF8, 0xF8));
             SetBrush(res, "Brush.BgTitlebar", Color.FromArgb(chromeAlpha, 0xDC, 0xDC, 0xDC));
             SetBrush(res, "Brush.BgActivity", Color.FromArgb(chromeAlpha, 0xE8, 0xE8, 0xE8));
-            SetBrush(res, "Brush.BgSidebar", Color.Parse("#F3F3F3"));
-            SetBrush(res, "Brush.BgPanel", Color.Parse("#F3F3F3"));
-            SetBrush(res, "Brush.BgPanelElevated", Color.Parse("#FFFFFF"));
-            SetBrush(res, "Brush.BgEditor", Color.Parse("#FFFFFF"));
-            SetBrush(res, "Brush.BgTerminal", Color.Parse("#FFFFFF"));
-            SetBrush(res, "Brush.BgStatus", Color.Parse("#E8E8E8"));
-            SetBrush(res, "Brush.BgCardDark", Color.Parse("#F8F8F8"));
+            SetBrush(res, "Brush.BgSidebar", Color.FromArgb(glassAlpha, 0xF3, 0xF3, 0xF3));
+            SetBrush(res, "Brush.BgPanel", Color.FromArgb(glassAlpha, 0xF3, 0xF3, 0xF3));
+            SetBrush(res, "Brush.BgPanelElevated", Color.FromArgb(glassAlpha, 0xFF, 0xFF, 0xFF));
+            SetBrush(res, "Brush.BgEditor", Color.FromArgb(glassAlpha, 0xFF, 0xFF, 0xFF));
+            SetBrush(res, "Brush.BgTerminal", Color.FromArgb(glassAlpha, 0xFF, 0xFF, 0xFF));
+            SetBrush(res, "Brush.BgStatus", Color.FromArgb(chromeAlpha, 0xE8, 0xE8, 0xE8));
+            SetBrush(res, "Brush.BgCardDark", Color.FromArgb(glassAlpha, 0xF8, 0xF8, 0xF8));
             SetBrush(res, "Brush.BgInput", Color.Parse("#FFFFFF"));
             SetBrush(res, "Brush.BgHover", Color.Parse("#E8E8E8"));
             SetBrush(res, "Brush.BgActiveRow", Color.Parse("#D6EBFF"));
-            SetBrush(res, "Brush.OverlayChip", Color.FromArgb(14, 0, 0, 0));
+            SetBrush(res, "Brush.OverlayChip", Color.FromArgb(13, 0, 0, 0));                  // --ov-1 (rgba 0,0,0,.05)
+            SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(18, 0, 0, 0));                 // --ov-2 (rgba 0,0,0,.07)
+            SetBrush(res, "Brush.Hover", Color.FromArgb(13, 0, 0, 0));                         // --hover (light)
+            SetBrush(res, "Brush.HoverStrong", Color.FromArgb(23, 0, 0, 0));                   // --hover-strong (light)
             SetBrush(res, "Brush.BorderSubtle", Color.Parse("#E0E0E0"));
             SetBrush(res, "Brush.BorderStrong", Color.Parse("#C4C4C4"));
             SetBrush(res, "Brush.FrameTop", Color.Parse("#C6C6C6"));
@@ -111,13 +135,14 @@ public static class ThemeService
             SetBrush(res, "Brush.TextNormal", Color.Parse("#3B3B3B"));
             SetBrush(res, "Brush.TextSecondary", Color.Parse("#4A4A4A"));
             SetBrush(res, "Brush.TextMuted", Color.Parse("#5C5C5C"));
+            res["Shadow.Sidebar"] = BoxShadows.Parse("0 8 24 0 #0D000000");
         }
 
         SetBrush(res, "Brush.Accent", accent);
         SetBrush(res, "Brush.AccentSoft", accentSoft);
         SetBrush(res, "Brush.AccentHover", accentHover);
         SetBrush(res, "Brush.Focus", focus);
-        res["SystemAccentColor"] = focus;
+        res["SystemAccentColor"] = accent;
 
         if (!string.IsNullOrWhiteSpace(settings.UiFontFamily))
         {
@@ -142,7 +167,7 @@ public static class ThemeService
         if (settings.BackdropMode == AppBackdropMode.Solid)
         {
             window.TransparencyLevelHint = [WindowTransparencyLevel.None];
-            window.Background = new SolidColorBrush(settings.IsDarkTheme ? Color.Parse("#181818") : Color.Parse("#ECEFF3"));
+            window.Background = new SolidColorBrush(settings.IsDarkTheme ? Color.Parse("#181818") : Color.Parse("#F8F8F8"));
             return;
         }
 

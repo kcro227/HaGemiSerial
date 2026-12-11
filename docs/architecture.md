@@ -7,7 +7,7 @@
 1. `src/HaGemiSerial.App/App.axaml.cs` 在桌面生命周期中创建 `MainWindowViewModel` 和 `MainWindow`，设置 `DataContext`，窗口关闭时释放资源。
 2. `Views/MainWindow.axaml` 组合标题栏、活动栏、侧栏、编辑组、状态栏和弹层。定位主窗口控件时，从这里跟随实际实例化的子视图。下文的 `Views/`、`ViewModels/`、`Services/`、`Assets/`、`Themes/`、`Controls/` 和 `Localization/` 均位于 `src/HaGemiSerial.App/`。
 3. `Views/Shell/ActivityBarView.axaml`、`Views/Shell/StatusBarView.axaml` 分别承载活动栏、状态栏。`Views/Sidebar/` 按侧页拆分。当前已有 `ConnectionsView`、`QuickCommandsView`、`ProtocolsView`、`FilesView`、`HighlightsView`、`SettingsView`、`PluginsView`、`ExtensionView` 和 `AboutView`。记录和显示功能已有部分控件分布在 `FilesView`、`HighlightsView`、设置页及接收工具栏，尚未按参考端组织成相应侧页。对照参考端拆分任务时，应先复用并核对这些现有控件和状态，再补齐缺少的界面与行为。
-4. `Views/EditorGroupView.axaml` 由主窗口为主、副两个组分别装配。组级控件绑定 `EditorGroupViewModel`。主组新建草稿从连接页标题的「＋」进入，由 `MainWindowViewModel.AddNewSessionCommand` 路由到焦点组；副组标签栏保留组内「＋」。草稿表单绑定本组活动标签的 `SessionDocumentViewModel`。接收工具栏、专注模式浮动工具条和发送区显隐都从编辑组定位。`Views/SessionDocumentView.axaml` 有相似控件，当前主窗口走 `EditorGroupView`。
+4. `Views/EditorGroupView.axaml` 由主窗口为主、副两个组分别装配。组级控件绑定 `EditorGroupViewModel`。主组新建草稿从连接页标题的「＋」进入，由 `MainWindowViewModel.AddNewSessionCommand` 路由到焦点组；副组标签栏保留组内「＋」。草稿表单位于 `Views/DraftConnectionView.axaml`，绑定本组活动标签的 `SessionDocumentViewModel`。接收工具栏、专注模式浮动工具条和发送区显隐都从编辑组定位。
 5. `App.axaml` 声明全局资源，`Themes/AppStyles.axaml` 定义控件样式，`Assets/Icons.axaml` 定义图标几何。运行时 `Services/ThemeService.cs` 会按设置覆写画刷和字体。颜色初次启动正确、切换主题后出错时，同时检查资源的初值和运行时赋值。
 6. `Localization/zh-CN.axaml`、`Localization/en-US.axaml` 存放界面文案，`Services/LocalizationService.cs` 装载语言字典。新文本用相同资源键提供双语值，以 `DynamicResource` 绑定，切换语言后检查按钮、禁用提示、浮层和工具提示。
 
@@ -44,7 +44,7 @@ ISerialTransport.ReadAsync
 
 窗口通过 `DispatcherTimer` 批量调用各会话的 `RefreshUiTick`。当前实现间隔 33 ms。参考端还提供可选刷新节拍，见 `ui/lib/render-scheduler.js`。处理布局差异时，直接检查控件使用的缓存快照；逐帧向 UI 集合追加对象会改变高吞吐路径。
 
-`Controls/VirtualTerminalControl.cs` 按行绘制串口收发记录。`IsLineMode` 控制行号栏和文本左边距，但不提供终端仿真。`SessionDocumentView.axaml` 中虽有 `IsLineMode` 切换控件，但 `MainWindow` 实际装配的是 `EditorGroupView`；活动视图没有该切换按钮，只把会话属性同步到行记录控件。编辑组工具栏的“终端”按钮当前调用 `MainWindowViewModel.ShowTerminalModeUnavailableCommand`，显示未实现提示。C# 还没有供接收控件使用的 VT 屏幕状态或终端键盘输入管线；`Core/Formatting/AnsiParser.cs` 目前也没有调用点。实现卡见[复刻任务中的串口终端专项](parity-tasks.md#其余模块如何继续拆卡)。
+`Controls/VirtualTerminalControl.cs` 按行绘制串口收发记录。`IsLineMode` 控制行号栏和文本左边距，但不提供终端仿真。编辑组工具栏的“终端”按钮当前调用 `MainWindowViewModel.ShowTerminalModeUnavailableCommand`，显示未实现提示。C# 还没有供接收控件使用的 VT 屏幕状态或终端键盘输入管线；`Core/Formatting/AnsiParser.cs` 目前也没有调用点。实现卡见[复刻任务中的串口终端专项](parity-tasks.md#其余模块如何继续拆卡)。
 
 发送从当前会话命令进入，对照协议层已有的 `PayloadCodec` 等生成字节，然后调用 `SerialSession` 写入对应传输。记录与收发计数按会话读取。验证分栏时给两个会话发送不同标志串，查收发目标、记录文件和状态栏的归属。真实串口测试需要实际设备；本地回环可复用 `Core/Mock/MockSerialTransport.cs`，在验收记录中注明输入来源。
 
@@ -54,3 +54,16 @@ ISerialTransport.ReadAsync
 - **交互变更**先把参考端行为拆成输入和可观察结果。会话状态写在对应 VM，模板展示状态，窗口代码负责确需控件实例的焦点、剪贴板和拖动。视觉任务涉及新状态时，查找已有属性和命令，再决定是否扩充。
 - **数据变更**以 `tests/HaGemiSerial.Tests/` 的 `App/`、`Framing/`、`Buffers/`、`Logging/`、`Protocols/`、`Win32/` 为测试入口。真实 UI 应用、回环和物理设备提供不同的证据，分别写清已执行的验证。构建、运行和测试命令见[仓库说明](../README.md)。
 - **重构**移动一个可独立验证的模块后，沿主窗口入口复测现有行为。例如拆侧栏前后用同一组端口和参数，分别确认“新建标签”“打开”“关闭”和焦点回到发送框。若只在第二栏失效，优先检查绑定到了窗口 `ActiveSession` 还是本组 `ActiveTab`。
+
+## 常见缺陷与 AI 修改护栏
+
+以下条目来自本仓库前期低级 AI 开发中已查实并修复的问题，后续修改必须遵守：
+
+1. **主题色与悬停态必须双主题联动**：禁止在 `AppStyles.axaml` 中硬编码仅适用深色的半透明白色（如 `#1AFFFFFF`、`#10FFFFFF`）或硬编码亮色背景；所有悬停、叠加和强调色统一走 `Brush.Hover`、`Brush.HoverStrong`、`Brush.OverlayChip`、`Brush.Accent` 等资源，并同时核对 `App.axaml` 初值与 `ThemeService.cs` 深/浅两套分支。
+2. **禁止局部 1px 凑数补丁**：发现整体偏移时，先对照参考端 `ui/styles.css` 检查边框是否占位、标题栏/状态栏高度与活动栏宽度（48 px）是否一致，不要靠修改无关控件宽度或塞入魔数 `Padding` 掩盖问题。
+3. **事件订阅必须成对释放**：`UserControl` 中订阅静态事件（如 `ThemeService.ThemeUpdated`）必须在 `OnAttachedToVisualTree` / `OnDetachedFromVisualTree` 成对增删；窗口级 `SizeChanged` 在 `DisposeAsync` 中取消订阅。
+4. **配置兼容必须区分“字段缺失”与“旧默认值”**：在 `AppConfigStore.Load` 中迁移旧字段时，必须先用 `JsonDocument` 确认属性是否存在，不能仅靠与旧默认数值比较，否则最小配置（如 `{"language":"en-US"}`）会被误判为用户自定义值。
+5. **切换语言与状态栏同步**：修改语言或活动会话时，确认 `MainWindowViewModel.NotifyStatusBarProperties()` 被调用，避免无活动会话时的状态栏文案残留旧语言。
+6. **不保留平行死视图与未引用依赖**：编辑区只维护 `EditorGroupView` + `DraftConnectionView`，不要复制平行视图或引入未使用的第三方布局包。
+7. **无白边标题栏与背景图片框架**：`MainWindow.axaml` 使用 `WindowDecorations="BorderOnly"` + `ExtendClientAreaToDecorationsHint="True"` + `ExtendClientAreaTitleBarHeightHint="0"` 去除 Windows 顶部白边（Avalonia 12 无 `ExtendClientAreaChromeHints` 属性）；自定义背景图片位于根 `<Panel>` 最底层，启用图片时 `ThemeService` 自动按 `PanelGlassOpacity` 给各面板画刷叠加透明度（未设置图片时保持 100% 不透明以保证默认像素基准不受影响）。
+8. **VS Code 风格分隔条与 T 型连接处**：侧栏分隔条 `SidebarDragSplitter`（8px 热区 + 居中 2px `SidebarSashLine`）与主编辑组水平分隔条 `TxDragSplitter`（`TxSashLine` 向左延伸 4px 形成零断缝 T 型衔接）共同实现交汇处双向拖拽，修改外边距或 `ClipToBounds` 时需同步验证连接处对齐。

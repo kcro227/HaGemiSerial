@@ -3,12 +3,68 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.AboutView"
              x:DataType="vm:MainWindowViewModel">
-  <Grid Background="{DynamicResource Brush.BgSidebar}">
-    <StackPanel Margin="18" Spacing="8">
-      <TextBlock Text="关于 HaGemiSerial" FontSize="14" FontWeight="SemiBold"
-                 Foreground="{DynamicResource Brush.TextPrimary}" />
-      <TextBlock Text="串口调试工具" FontSize="12" TextWrapping="Wrap"
-                 Foreground="{DynamicResource Brush.TextMuted}" />
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="14" Spacing="10">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <TextBlock Text="HaGemiSerial" FontSize="14" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" />
+        <TextBlock Text="{Binding VersionBadge}" FontSize="12" VerticalAlignment="Bottom"
+                   Foreground="{DynamicResource Brush.TextMuted}" />
+      </StackPanel>
+
+      <TextBlock Text="高性能 Windows 串口调试助手（FeiyuSerial C# 复刻版）" FontSize="12.5" TextWrapping="Wrap"
+                 Foreground="#89D185" />
+
+      <Grid ColumnDefinitions="52,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7" ColumnSpacing="10">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="定位" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="0" Grid.Column="1" Text="Windows 10/11 串口调试助手" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="运行时" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Text=".NET 11 + Win32 Overlapped I/O" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="界面" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="2" Grid.Column="1" Text="Avalonia 12 + VS Code 风格布局" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="性能" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="3" Grid.Column="1" Text="高吞吐零分配环缓 + 30 Hz 解耦渲染" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="落盘" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="4" Grid.Column="1" Text="独立异步写盘管线，不阻塞串口接收" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+        <TextBlock Grid.Row="5" Grid.Column="0" Text="参考" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="5" Grid.Column="1" Text="FeiyuSerial v1.15.14" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+      </Grid>
+
+      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+
+      <TextBlock Text="运行信息" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+              BorderThickness="1" CornerRadius="10" Padding="10,8">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="Auto,8,*">
+            <Border Grid.Column="0" Background="{DynamicResource Brush.Hover}" CornerRadius="3" Padding="5,1" VerticalAlignment="Top">
+              <TextBlock Text="配置" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+            </Border>
+            <SelectableTextBlock Grid.Column="2" Text="{Binding SettingsFilePath}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,8,*">
+            <Border Grid.Column="0" Background="{DynamicResource Brush.Hover}" CornerRadius="3" Padding="5,1" VerticalAlignment="Top">
+              <TextBlock Text="数据" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+            </Border>
+            <SelectableTextBlock Grid.Column="2" Text="{Binding DataDirectoryPath}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,6,*">
+        <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" />
+        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="保存配置" Command="{Binding SaveAllSettingsCommand}" />
+      </Grid>
     </StackPanel>
-  </Grid>
+  </ScrollViewer>
 </UserControl>

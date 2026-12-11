@@ -15,6 +15,7 @@
 .\build\dev.ps1 -Action Build
 .\build\dev.ps1 -Action Test
 .\build\dev.ps1 -Action Run
+.\build\publish-win-x64.ps1   # 发布 win-x64 自包含单文件与 zip 包至 publish/
 ```
 
 发布模式运行可使用 `run-hagemi.cmd`。程序默认配置保存在 `%LOCALAPPDATA%\HaGemiSerial\settings.json`。设置 `HAGEMISERIAL_DATA_DIR` 可将配置隔离到指定目录，适合截图、自动化和回归验证。
@@ -50,6 +51,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/capture-candidate.
 
 ## 当前状态
 
-应用已有 Avalonia 壳层、独立会话草稿与已打开连接列表、主副编辑组、串口和 Mock 传输、设置持久化、协议处理与像素比较基准。记录和显示侧页、FeiyuSerial 插件宿主、兼容所有内置插件的行为、VT/ANSI 终端渲染和全部控件状态还需按任务卡继续实现。三张基准图验证的是原版程序的可重复性，C# 界面达到的实际像素差异必须以候选截图报告为准。
+应用已有 Avalonia 壳层、独立会话草稿与已打开连接列表、主副编辑组、串口和 Mock 传输、设置持久化、协议处理与像素比较基准。历史遗留的未使用视图（`SessionDocumentView`）与 `Dock.Avalonia` 依赖已清理。记录和显示侧页、FeiyuSerial 插件宿主、兼容所有内置插件的行为、VT/ANSI 终端渲染和全部控件状态还需按任务卡继续实现。三张基准图验证的是原版程序的可重复性，C# 界面达到的实际像素差异必须以候选截图报告为准。
 
-2026-12-11 最近一次 Debug 构建成功，0 个警告、0 个错误。`Test` 操作可以编译测试程序集，但 TestHost 随后在启动阶段因 Windows `OpenProcess` 返回 `Win32Exception (5)` 而退出，未得到测试用例结果。当前测试使用 `Microsoft.NET.Test.Sdk 17.13.0`、xUnit 2.9.3 和 xUnit VS runner 2.8.2，版本集中在 `Directory.Packages.props`。
+当前测试使用 `Microsoft.NET.Test.Sdk 17.13.0`、xUnit 2.9.3 和 xUnit VS runner 2.8.2，版本集中在 `Directory.Packages.props`；测试工程已通过 `RemoveNativeTestHostExe` 目标改由 `dotnet.exe` 启动 `testhost.dll`，`.\build\dev.ps1 -Action Build` 与 `.\build\dev.ps1 -Action Test` 均可直接运行并通过。

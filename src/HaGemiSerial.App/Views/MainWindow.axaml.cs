@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using HaGemiSerial.App.ViewModels;
 
@@ -11,10 +10,17 @@ namespace HaGemiSerial.App.Views;
 
 public partial class MainWindow : Window
 {
-    // FeiyuSerial sidebar drag-to-snap-collapse (< 120px) & pull-right-to-reopen state
+    // VS Code Sash state (sidebar vertical resize + orthogonal T-junction dual-axis resize with TX sash)
+    private const double JunctionHitRadius = 12.0;
+    private static readonly Cursor CursorHorizontal = new(StandardCursorType.SizeWestEast);
+    private static readonly Cursor CursorJunction = new(StandardCursorType.SizeAll);
+
     private bool _draggingSidebar;
+    private bool _draggingJunction;
     private double _sidebarDragStartX;
+    private double _sidebarDragStartY;
     private double _sidebarStartWidth;
+    private double _junctionStartTxHeight;
 
     public MainWindow()
     {
@@ -61,45 +67,29 @@ public partial class MainWindow : Window
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 
-    // FeiyuSerial Sidebar Snap-Collapse Resizer (shell.js SIDEBAR_SNAP = 120)
-    private void OnSidebarSplitterPointerEntered(object? sender, PointerEventArgs e)
+    public void SetSidebarSashHighlighted(bool highlighted)
     {
-        if (Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
+        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
         {
-            SidebarDragSplitter.Background = b;
+            SidebarSashLine.Background = b;
+        }
+        else if (!_draggingSidebar)
+        {
+            SidebarSashLine.Background = Brushes.Transparent;
         }
     }
 
-    private void OnSidebarSplitterPointerExited(object? sender, PointerEventArgs e)
-    {
-        if (!_draggingSidebar)
-        {
-            SidebarDragSplitter.Background = Brushes.Transparent;
-        }
-    }
+    public double BeginExternalSidebarResize() =>
+        DataContext is MainWindowViewModel vm && vm.ShowSidebar ? vm.SidebarWidth : 0;
 
-    private void OnSidebarSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    public void ApplyExternalSidebarResize(double startWidth, double deltaX)
     {
-        if (DataContext is not MainWindowViewModel vm || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (DataContext is not MainWindowViewModel vm)
         {
             return;
         }
 
-        _draggingSidebar = true;
-        _sidebarDragStartX = e.GetPosition(this).X;
-        _sidebarStartWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
-        e.Pointer.Capture(SidebarDragSplitter);
-        e.Handled = true;
-    }
-
-    private void OnSidebarSplitterPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (!_draggingSidebar || DataContext is not MainWindowViewModel vm)
-        {
-            return;
-        }
-
-        var want = _sidebarStartWidth + (e.GetPosition(this).X - _sidebarDragStartX);
+        var want = startWidth + deltaX;
         if (want < 120)
         {
             vm.IsLeftDrawerOpen = false;
@@ -111,14 +101,86 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool IsNearTxJunction(Point windowPoint) =>
+        PrimaryGroupView.TryGetTxSashYInWindow(this, out var txSashY)
+        && Math.Abs(windowPoint.Y - txSashY) <= JunctionHitRadius;
+
+    // VS Code Sidebar Sash & Orthogonal T-Junction Resizer (SIDEBAR_SNAP = 120)
+    private void OnSidebarSplitterPointerEntered(object? sender, PointerEventArgs e)
+    {
+        SetSidebarSashHighlighted(true);
+        UpdateSidebarJunctionHover(e.GetPosition(this));
+    }
+
+    private void OnSidebarSplitterPointerExited(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingSidebar)
+        {
+            SetSidebarSashHighlighted(false);
+            PrimaryGroupView.SetTxSashHighlighted(false);
+            SidebarDragSplitter.Cursor = CursorHorizontal;
+        }
+    }
+
+    private void OnSidebarSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(this);
+        _draggingSidebar = true;
+        _sidebarDragStartX = pos.X;
+        _sidebarDragStartY = pos.Y;
+        _sidebarStartWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
+        _draggingJunction = IsNearTxJunction(pos);
+        if (_draggingJunction)
+        {
+            _junctionStartTxHeight = PrimaryGroupView.BeginExternalTxResize();
+            PrimaryGroupView.SetTxSashHighlighted(true);
+            SidebarDragSplitter.Cursor = CursorJunction;
+        }
+
+        SetSidebarSashHighlighted(true);
+        e.Pointer.Capture(SidebarDragSplitter);
+        e.Handled = true;
+    }
+
+    private void OnSidebarSplitterPointerMoved(object? sender, PointerEventArgs e)
+    {
+        var pos = e.GetPosition(this);
+        if (!_draggingSidebar)
+        {
+            UpdateSidebarJunctionHover(pos);
+            return;
+        }
+
+        ApplyExternalSidebarResize(_sidebarStartWidth, pos.X - _sidebarDragStartX);
+        if (_draggingJunction)
+        {
+            PrimaryGroupView.ApplyExternalTxResize(_junctionStartTxHeight, pos.Y - _sidebarDragStartY);
+        }
+    }
+
     private void OnSidebarSplitterPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_draggingSidebar)
         {
             _draggingSidebar = false;
+            _draggingJunction = false;
             e.Pointer.Capture(null);
-            SidebarDragSplitter.Background = Brushes.Transparent;
+            SetSidebarSashHighlighted(false);
+            PrimaryGroupView.SetTxSashHighlighted(false);
+            SidebarDragSplitter.Cursor = CursorHorizontal;
         }
+    }
+
+    private void UpdateSidebarJunctionHover(Point windowPoint)
+    {
+        var nearJunction = IsNearTxJunction(windowPoint);
+        SidebarDragSplitter.Cursor = nearJunction ? CursorJunction : CursorHorizontal;
+        PrimaryGroupView.SetTxSashHighlighted(nearJunction);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -192,7 +254,14 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // Ctrl+PageUp / Ctrl+PageDown: Cycle tabs
+            // Ctrl+Tab / Ctrl+Shift+Tab & Ctrl+PageUp / Ctrl+PageDown: Cycle tabs
+            if (e.Key == Key.Tab)
+            {
+                vm.CycleActiveTab(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : +1);
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key == Key.PageUp)
             {
                 vm.CycleActiveTab(-1);
@@ -219,6 +288,10 @@ public partial class MainWindow : Window
                     return;
                 case Key.N:
                     vm.AddNewSessionCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                case Key.W:
+                    vm.ActiveSession?.CloseSessionCommand.Execute(null);
                     e.Handled = true;
                     return;
             }
@@ -265,26 +338,6 @@ public partial class MainWindow : Window
         {
             vm.ExecuteFirstPaletteCommandCommand.Execute(null);
             e.Handled = true;
-        }
-    }
-
-    private async void OnBrowseTransferFileClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MainWindowViewModel vm || vm.ActiveSession is null)
-        {
-            return;
-        }
-
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "选择串口传输文件",
-            AllowMultiple = false,
-        });
-
-        var localPath = files.Count > 0 ? files[0].TryGetLocalPath() : null;
-        if (!string.IsNullOrEmpty(localPath))
-        {
-            vm.ActiveSession.TransferFilePath = localPath;
         }
     }
 }

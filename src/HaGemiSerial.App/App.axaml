@@ -10,6 +10,7 @@
       </ResourceDictionary.MergedDictionaries>
 
       <!-- VS Code Dark+ / FeiyuSerial Default Tokens (updated live by ThemeService) -->
+      <SolidColorBrush x:Key="Brush.BgCanvasBase" Color="#181818" />
       <SolidColorBrush x:Key="Brush.BgDeep" Color="#181818" />
       <SolidColorBrush x:Key="Brush.BgApp" Color="#181818" />
       <SolidColorBrush x:Key="Brush.BgTitlebar" Color="#3C3C3C" />
@@ -25,6 +26,9 @@
       <SolidColorBrush x:Key="Brush.BgHover" Color="#2A2D2E" />
       <SolidColorBrush x:Key="Brush.BgActiveRow" Color="#37373D" />
       <SolidColorBrush x:Key="Brush.OverlayChip" Color="#38000000" />
+      <SolidColorBrush x:Key="Brush.OverlayChip2" Color="#40000000" />
+      <SolidColorBrush x:Key="Brush.Hover" Color="#10FFFFFF" />
+      <SolidColorBrush x:Key="Brush.HoverStrong" Color="#1AFFFFFF" />
       <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#2D2D2D" />
       <SolidColorBrush x:Key="Brush.BorderStrong" Color="#454545" />
       <SolidColorBrush x:Key="Brush.FrameTop" Color="#4A4A4A" />
@@ -39,6 +43,7 @@
       <SolidColorBrush x:Key="Brush.AccentSoft" Color="#2C007ACC" />
       <SolidColorBrush x:Key="Brush.AccentHover" Color="#1177BB" />
       <SolidColorBrush x:Key="Brush.Focus" Color="#007ACC" />
+      <BoxShadows x:Key="Shadow.Sidebar">0 8 24 0 #38000000</BoxShadows>
       <FontFamily x:Key="Font.Ui">Segoe UI, Microsoft YaHei UI, Inter</FontFamily>
       <FontFamily x:Key="Font.Terminal">Cascadia Mono, Consolas, Courier New</FontFamily>
     </ResourceDictionary>
@@ -46,7 +51,6 @@
 
   <Application.Styles>
     <FluentTheme />
-    <StyleInclude Source="avares://Dock.Avalonia.Themes.Fluent/DockFluentTheme.axaml" />
     <StyleInclude Source="avares://HaGemiSerial.App/Themes/AppStyles.axaml" />
   </Application.Styles>
 </Application>
