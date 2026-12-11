@@ -36,7 +36,7 @@ public static class AnsiParser
 
     private static readonly int[] CubeSteps = [0, 95, 135, 175, 215, 255];
 
-    public static bool ContainsEscape(string text) => text.IndexOf('\x1B') >= 0;
+    public static bool ContainsEscape(string text) => text.Contains('\x1B');
 
     public static void ParseLine(string input, List<AnsiSegment> segments, StringBuilder plainOut)
     {

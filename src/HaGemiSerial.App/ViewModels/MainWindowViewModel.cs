@@ -469,7 +469,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     // The window frame line is painted by the overlay border grid in MainWindow.axaml (FrameTop/
     // FrameLeft/...). It must NOT reserve layout space, otherwise the whole body shifts down 1px
     // versus the reference (golden titlebar occupies rows 0..37 and the body begins at y=38).
-    public Avalonia.Thickness WindowFrameBorderThickness => new Avalonia.Thickness(0);
+    public Avalonia.Thickness WindowFrameBorderThickness => IsWindowMaximized ? default : new Avalonia.Thickness(0);
 
     partial void OnIsLeftDrawerOpenChanged(bool value) => OnPropertyChanged(nameof(ShowSidebar));
     partial void OnIsWindowMaximizedChanged(bool value) => OnPropertyChanged(nameof(WindowFrameBorderThickness));
