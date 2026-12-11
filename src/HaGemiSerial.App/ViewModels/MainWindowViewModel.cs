@@ -135,6 +135,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         {
             QuickCommands.Add(new QuickCommandItemViewModel(cmd));
         }
+        RefreshFilteredQuickCommands();
 
         foreach (var ar in _settings.AutoReplyRules)
         {
@@ -222,6 +223,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public SessionDocumentViewModel SidebarSession => ActiveSession ?? IdleDraft;
     public ObservableCollection<HighlightRuleItemViewModel> HighlightRules { get; } = [];
     public ObservableCollection<QuickCommandItemViewModel> QuickCommands { get; } = [];
+    public ObservableCollection<QuickCommandItemViewModel> FilteredQuickCommands { get; } = [];
     public ObservableCollection<AutoReplyRuleItemViewModel> AutoReplyRules { get; } = [];
     public ObservableCollection<ParsedFieldRowDisplay> ParsedFields { get; } = [];
     public ObservableCollection<string> SendHistory { get; } = [];
@@ -299,6 +301,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsCustomTimestampSelected => TimestampFormat == "自定义模板…";
 
     // Quick Command Draft Inputs
+    [ObservableProperty] private string _quickCommandSearchQuery = string.Empty;
     [ObservableProperty] private string _newCmdGroup = "Custom";
     [ObservableProperty] private string _newCmdName = "New Command";
     [ObservableProperty] private string _newCmdPayload = "AT";
@@ -605,6 +608,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnIsLeftDrawerOpenChanged(bool value) => OnPropertyChanged(nameof(ShowSidebar));
     partial void OnIsWindowMaximizedChanged(bool value) => OnPropertyChanged(nameof(WindowFrameBorderThickness));
     partial void OnCommandPaletteQueryChanged(string value) => RefreshFilteredPaletteCommands();
+    partial void OnQuickCommandSearchQueryChanged(string value) => RefreshFilteredQuickCommands();
 
     public void ShowToast(string message)
     {
@@ -1006,7 +1010,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             LineEnding = NewCmdIsHex ? "None" : "CRLF",
         }));
 
+        RefreshFilteredQuickCommands();
         SaveSettingsQuietly();
+    }
+
+    [RelayCommand]
+    public async Task SendAllFilteredQuickCommandsAsync()
+    {
+        if (ActiveSession is null || !ActiveSession.IsConnected)
+        {
+            ShowToast("请先打开串口再批量发送");
+            return;
+        }
+
+        foreach (var item in FilteredQuickCommands.ToArray())
+        {
+            await SendQuickCommandAsync(item);
+            await Task.Delay(60);
+        }
+    }
+
+    private void RefreshFilteredQuickCommands()
+    {
+        FilteredQuickCommands.Clear();
+        var q = QuickCommandSearchQuery?.Trim() ?? string.Empty;
+        foreach (var item in QuickCommands)
+        {
+            if (string.IsNullOrEmpty(q)
+                || item.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.GroupName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.Payload.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredQuickCommands.Add(item);
+            }
+        }
     }
 
     [RelayCommand]
@@ -1031,6 +1068,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         if (item is not null && QuickCommands.Remove(item))
         {
+            RefreshFilteredQuickCommands();
             SaveSettingsQuietly();
         }
     }

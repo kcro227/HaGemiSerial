@@ -8,6 +8,49 @@
       <TextBlock Text="记录到文件" FontSize="14" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" />
 
+      <!-- Multi-session parallel recording overview cards -->
+      <StackPanel Spacing="6" IsVisible="{Binding HasOpenedSessions}">
+        <TextBlock Text="已打开串口的记录状态" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+        <ItemsControl ItemsSource="{Binding OpenedSessions}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SessionDocumentViewModel">
+              <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,5">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SelectedPort.PortName}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,0">
+                      <Panel>
+                        <TextBlock Text="未记录" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" IsVisible="{Binding !IsLoggingToDisk}" />
+                        <TextBlock Text="记录中" FontSize="10" Foreground="#89D185" IsVisible="{Binding IsLoggingToDisk}" />
+                      </Panel>
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
+                             FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+                    <Button Classes="compact" Padding="8,0" Height="22" FontSize="11" Command="{Binding ToggleDiskLoggingCommand}">
+                      <Panel>
+                        <TextBlock Text="开始" IsVisible="{Binding !IsLoggingToDisk}" />
+                        <TextBlock Text="停止" IsVisible="{Binding IsLoggingToDisk}" Foreground="#F14C4C" />
+                      </Panel>
+                    </Button>
+                    <Button Classes="compact" Padding="8,0" Height="22" FontSize="11"
+                            IsEnabled="{Binding IsLoggingToDisk}" Command="{Binding TogglePauseLoggingCommand}">
+                      <Panel>
+                        <TextBlock Text="暂停" IsVisible="{Binding !IsLoggingPaused}" />
+                        <TextBlock Text="继续" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" />
+                      </Panel>
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+      </StackPanel>
+
       <!-- Active session hint when no tab is selected -->
       <Border IsVisible="{Binding ActiveSession, Converter={x:Static ObjectConverters.IsNull}}"
               Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"

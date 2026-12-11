@@ -1,61 +1,67 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
-             xmlns:models="using:HaGemiSerial.Core.Models"
              x:Class="HaGemiSerial.App.Views.Sidebar.QuickCommandsView"
              x:DataType="vm:MainWindowViewModel">
-              <ScrollViewer IsVisible="True">
-                <StackPanel Spacing="10" Margin="12">
-                  <TextBlock Text="{DynamicResource Loc.Nav.QuickCommands}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="10" Margin="14">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}" FontSize="14" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
+        <Button Grid.Column="1" Classes="compact" Padding="9,0" Content="依次发送"
+                Command="{Binding SendAllFilteredQuickCommandsCommand}" ToolTip.Tip="按列表顺序依次发送当前筛选指令" />
+      </Grid>
 
-                  <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                          BorderThickness="1" CornerRadius="10" Padding="9">
-                    <StackPanel Spacing="6">
-                      <Grid ColumnDefinitions="*,6,*">
-                        <TextBox Grid.Column="0" Classes="compact" Text="{Binding NewCmdGroup}" PlaceholderText="分组" />
-                        <TextBox Grid.Column="2" Classes="compact" Text="{Binding NewCmdName}" PlaceholderText="名称" />
-                      </Grid>
-                      <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdPayload}" PlaceholderText="指令内容 (AT / AA 55)" />
-                      <Grid ColumnDefinitions="Auto,*,Auto">
-                        <CheckBox Grid.Column="0" IsChecked="{Binding NewCmdIsHex}" Content="HEX" FontSize="12" />
-                        <Button Grid.Column="2" Classes="accent" Padding="10,4" Content="{DynamicResource Loc.Quick.Add}" Command="{Binding AddQuickCommandCommand}" />
-                      </Grid>
-                    </StackPanel>
+      <TextBox Classes="compact" Text="{Binding QuickCommandSearchQuery}" PlaceholderText="搜索指令名称、分组或内容..." />
+
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+              BorderThickness="1" CornerRadius="10" Padding="9">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,6,*">
+            <TextBox Grid.Column="0" Classes="compact" Text="{Binding NewCmdGroup}" PlaceholderText="分组" />
+            <TextBox Grid.Column="2" Classes="compact" Text="{Binding NewCmdName}" PlaceholderText="名称" />
+          </Grid>
+          <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdPayload}" PlaceholderText="指令内容 (AT / AA 55)" />
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <CheckBox Grid.Column="0" IsChecked="{Binding NewCmdIsHex}" Content="HEX" FontSize="12" />
+            <Button Grid.Column="2" Classes="accent" Padding="10,4" Content="{DynamicResource Loc.Quick.Add}" Command="{Binding AddQuickCommandCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <ItemsControl ItemsSource="{Binding FilteredQuickCommands}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:QuickCommandItemViewModel">
+            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="1" CornerRadius="7" Padding="8,7" Margin="0,0,0,6">
+              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="5">
+                  <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="3" Padding="4,1">
+                    <TextBlock Text="{Binding GroupName}" FontSize="10" Foreground="{DynamicResource Brush.Focus}" />
                   </Border>
-
-                  <ItemsControl ItemsSource="{Binding QuickCommands}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:QuickCommandItemViewModel">
-                        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                                BorderThickness="1" CornerRadius="7" Padding="8,7" Margin="0,0,0,6">
-                          <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="5">
-                              <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="3" Padding="4,1">
-                                <TextBlock Text="{Binding GroupName}" FontSize="10" Foreground="{DynamicResource Brush.Focus}" />
-                              </Border>
-                              <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                              <Button Classes="accent" Padding="8,2" FontSize="11.5" Content="{DynamicResource Loc.Quick.Send}"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendQuickCommandCommand}"
-                                      CommandParameter="{Binding}" />
-                              <Button Classes="ghost" Padding="4,2"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteQuickCommandCommand}"
-                                      CommandParameter="{Binding}">
-                                <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                              </Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
-                                       FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                                       Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
-                              <Run Text="[" /><Run Text="{Binding FormatBadge}" /><Run Text="] " />
-                              <Run Text="{Binding Payload}" />
-                            </TextBlock>
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                  <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
                 </StackPanel>
-              </ScrollViewer>
+                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                  <Button Classes="accent" Padding="8,2" FontSize="11.5" Content="{DynamicResource Loc.Quick.Send}"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendQuickCommandCommand}"
+                          CommandParameter="{Binding}" />
+                  <Button Classes="ghost" Padding="4,2"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteQuickCommandCommand}"
+                          CommandParameter="{Binding}">
+                    <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                  </Button>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
+                           FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
+                  <Run Text="[" /><Run Text="{Binding FormatBadge}" /><Run Text="] " />
+                  <Run Text="{Binding Payload}" />
+                </TextBlock>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

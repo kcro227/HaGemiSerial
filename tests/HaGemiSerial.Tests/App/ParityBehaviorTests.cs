@@ -137,4 +137,91 @@ public sealed class ParityBehaviorTests
             profile.Delete(recursive: true);
         }
     }
+
+    // ---------- ANSI SGR & Terminal Mode ----------
+    [Fact]
+    public void AnsiParser_ParsesColorsBoldAndReset_Accurately()
+    {
+        var segments = new List<HaGemiSerial.Core.Formatting.AnsiSegment>();
+        var plain = new System.Text.StringBuilder();
+        HaGemiSerial.Core.Formatting.AnsiParser.ParseLine("\x1b[1;32mOK\x1b[0m plain", segments, plain);
+
+        Assert.Equal("OK plain", plain.ToString());
+        Assert.True(segments.Count >= 2);
+        Assert.Equal("OK", segments[0].Text);
+        Assert.True(segments[0].IsBold);
+        Assert.False(string.IsNullOrEmpty(segments[0].ForegroundHex));
+        Assert.Equal(" plain", segments[1].Text);
+        Assert.False(segments[1].IsBold);
+    }
+
+    // ---------- Recording Pause / Resume ----------
+    [Fact]
+    public async Task AsyncLogWriter_PauseSkipsBytesAndCountsSkipped()
+    {
+        var dir = Directory.CreateTempSubdirectory("hagemi-rec-pause-");
+        try
+        {
+            await using var writer = new HaGemiSerial.Core.Logging.AsyncLogWriter(new HaGemiSerial.Core.Logging.LogWriterOptions
+            {
+                DirectoryPath = dir.FullName,
+                FilePrefix = "pause_test",
+                Format = HaGemiSerial.Core.Logging.LogFileFormat.RawBinary,
+                FlushIntervalMs = 50,
+            });
+
+            Assert.True(writer.TryEnqueue("HELLO"u8, HaGemiSerial.Core.Models.FrameDirection.Rx));
+            writer.IsPaused = true;
+            Assert.False(writer.TryEnqueue("SKIPPED!"u8, HaGemiSerial.Core.Models.FrameDirection.Rx));
+            Assert.Equal(8, writer.SkippedBytes);
+            writer.IsPaused = false;
+            Assert.True(writer.TryEnqueue("WORLD"u8, HaGemiSerial.Core.Models.FrameDirection.Rx));
+
+            await Task.Delay(150);
+            Assert.Equal(10, writer.TotalBytesWritten);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    // ---------- Terminal Mode & QuickCommand Search ----------
+    [Fact]
+    public async Task TerminalModeToggle_And_QuickCommandSearchFilter_Work()
+    {
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-term-qc-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var ws = new MainWindowViewModel();
+            ws.QuickCommandSearchQuery = "Modbus";
+            Assert.All(ws.FilteredQuickCommands, c =>
+                Assert.True(
+                    c.Name.Contains("Modbus", StringComparison.OrdinalIgnoreCase)
+                    || c.GroupName.Contains("Modbus", StringComparison.OrdinalIgnoreCase)
+                    || c.Payload.Contains("Modbus", StringComparison.OrdinalIgnoreCase)));
+
+            ws.AddNewSession();
+            var doc = ws.ActiveSession!;
+            doc.ToggleTerminalMode();
+            Assert.False(doc.IsTerminalMode); // Draft cannot enter terminal mode
+
+            doc.SelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
+            await doc.ToggleConnectionAsync();
+            doc.ToggleTerminalMode();
+            Assert.True(doc.IsTerminalMode);
+            await doc.SendRawTerminalBytesAsync("hi\r\n"u8.ToArray());
+            await Task.Delay(250);
+            doc.RefreshUiTick();
+            Assert.Equal("4 B", doc.StatusTxBytesText);
+            Assert.Equal("4 B", doc.StatusRxBytesText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
 }
