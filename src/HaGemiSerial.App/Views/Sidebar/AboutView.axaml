@@ -12,7 +12,7 @@
                    Foreground="{DynamicResource Brush.TextMuted}" />
       </StackPanel>
 
-      <TextBlock Text="高性能 Windows 串口调试助手（FeiyuSerial C# 复刻版）" FontSize="12.5" TextWrapping="Wrap"
+      <TextBlock Text="高性能 Windows 串口调试助手" FontSize="12.5" TextWrapping="Wrap"
                  Foreground="#89D185" />
 
       <Grid ColumnDefinitions="52,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7" ColumnSpacing="10">
@@ -31,8 +31,8 @@
         <TextBlock Grid.Row="4" Grid.Column="0" Text="落盘" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
         <TextBlock Grid.Row="4" Grid.Column="1" Text="独立异步写盘管线，不阻塞串口接收" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
-        <TextBlock Grid.Row="5" Grid.Column="0" Text="参考" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="5" Grid.Column="1" Text="FeiyuSerial v1.15.14" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="5" Grid.Column="0" Text="定位" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="5" Grid.Column="1" Text="多串口并行调试、协议解析与高速落盘" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
       </Grid>
 
       <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
