@@ -130,12 +130,12 @@
           <!-- 1. Left VS Code Activity Bar (48px, #333333, hidden in Focus Mode) -->
           <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
 
-          <!-- 2. Sidebar Card -->
+          <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
                   Margin="8,8,0,8" CornerRadius="10"
                   IsVisible="{Binding ShowSidebar}"
                   Background="{DynamicResource Brush.BgSidebar}"
-                  BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                  BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
                   BoxShadow="{DynamicResource Shadow.Sidebar}" Padding="0,1,0,0">
             <Panel>
               <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
@@ -234,10 +234,11 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:ToastNotificationItem">
-          <Border Background="{DynamicResource Brush.BgPanelElevated}"
-                  BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
-                  CornerRadius="8" Padding="10,7"
-                  BoxShadow="0 4 16 0 #66000000">
+          <Border Classes="ios-toast"
+                  Background="{DynamicResource Brush.BgPanelElevated}"
+                  BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+                  CornerRadius="10" Padding="10,8"
+                  BoxShadow="0 8 24 0 #55000000">
             <Grid ColumnDefinitions="Auto,9,*,6,Auto">
               <Border Grid.Column="0" Width="3" MinHeight="16" CornerRadius="2"
                       Background="{Binding AccentBrush}" VerticalAlignment="Stretch" />

@@ -1,16 +1,50 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:services="using:HaGemiSerial.App.Services"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer IsVisible="True">
     <StackPanel Spacing="7" Margin="12,10">
       <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <!-- Appearance, Theme Presets & Glass Backdrop -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
-        <StackPanel Spacing="6">
+      <!-- Appearance, Theme Presets Gallery & iOS Liquid Glass Backdrop -->
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+
+          <!-- Visual Theme Gallery (8 handcrafted themes including iOS Liquid Glass) -->
+          <ItemsControl ItemsSource="{x:Static vm:MainWindowViewModel.ThemePresets}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="services:ThemeService+ThemePresetDefinition">
+                <Button Classes="theme-card" Margin="2"
+                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectThemePresetCommand}"
+                        CommandParameter="{Binding Name}">
+                  <StackPanel Spacing="4">
+                    <Border Height="22" CornerRadius="5" Background="{Binding PreviewBgHex}"
+                            BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" ClipToBounds="True">
+                      <Grid ColumnDefinitions="26,*">
+                        <Border Grid.Column="0" Background="{Binding PreviewSidebarHex}" />
+                        <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Width="14" Height="8" CornerRadius="3" Margin="0,0,5,0"
+                                Background="{Binding PreviewAccentHex}" />
+                      </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Tagline}" FontSize="9.5"
+                               Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
           <Grid ColumnDefinitions="74,*">
             <TextBlock Text="{DynamicResource Loc.Settings.ThemePreset}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"

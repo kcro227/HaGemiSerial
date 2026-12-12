@@ -31,6 +31,7 @@
       <SolidColorBrush x:Key="Brush.HoverStrong" Color="#1AFFFFFF" />
       <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#2D2D2D" />
       <SolidColorBrush x:Key="Brush.BorderStrong" Color="#454545" />
+      <SolidColorBrush x:Key="Brush.GlassRim" Color="#22FFFFFF" />
       <SolidColorBrush x:Key="Brush.FrameTop" Color="#4A4A4A" />
       <SolidColorBrush x:Key="Brush.FrameLeft" Color="#414141" />
       <SolidColorBrush x:Key="Brush.FrameRight" Color="#282828" />

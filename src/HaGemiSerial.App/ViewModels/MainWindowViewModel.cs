@@ -83,7 +83,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private const double InitialWindowWidth = 1280.0;
 
     public static string[] ThemePresetNames => ThemeService.ThemePresetNames;
-    public static string[] AccentPresetNames { get; } = ["TechBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "Custom"];
+    public static IReadOnlyList<ThemeService.ThemePresetDefinition> ThemePresets => ThemeService.ThemePresets;
+    public static string[] AccentPresetNames { get; } = ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
     public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
     public static string[] DisplayEncodingOptions { get; } = ["UTF-8", "GBK / GB18030", "Latin-1"];
@@ -1045,6 +1046,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     [RelayCommand]
     public void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+
+    [RelayCommand]
+    public void SelectThemePreset(string? presetName)
+    {
+        if (!string.IsNullOrWhiteSpace(presetName))
+        {
+            SelectedThemePreset = presetName;
+            ShowToast(
+                LocalizationService.IsChinese ? $"已切换主题：{presetName}" : $"Theme: {presetName}",
+                ToastKind.Success);
+        }
+    }
 
     [RelayCommand]
     public void SelectAccentPreset(string preset) => SelectedAccentPreset = preset;
