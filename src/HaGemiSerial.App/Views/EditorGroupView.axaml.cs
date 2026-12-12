@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels;
@@ -403,10 +404,13 @@ public partial class EditorGroupView : UserControl
             return;
         }
 
-        // Ignore clicks on the close button inside the tab
-        if (e.Source is Avalonia.Controls.PathIcon)
+        // Ignore clicks on the close button inside the tab (walk full visual tree so padding/border clicks never start a drag)
+        for (var v = e.Source as Visual; v is not null && v != sender; v = v.GetVisualParent())
         {
-            return;
+            if (v is Button { Name: "TabCloseBtn" })
+            {
+                return;
+            }
         }
 
         _dragTab = tab;

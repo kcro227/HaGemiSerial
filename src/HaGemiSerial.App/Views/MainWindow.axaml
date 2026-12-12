@@ -65,7 +65,7 @@
               </StackPanel>
             </Border>
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="0">
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
               <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
                 <TextBlock Text="中/EN" FontSize="12" FontWeight="Normal" />
               </Button>
@@ -223,15 +223,39 @@
       </Border>
     </Border>
 
-    <!-- ==================== OVERLAY 2: BOTTOM-RIGHT TOAST HOST ==================== -->
-    <Border IsVisible="{Binding IsToastVisible}" IsHitTestVisible="False"
-            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,40"
-            Background="{DynamicResource Brush.BgPanelElevated}"
-            BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="3,1,1,1"
-            CornerRadius="7" Padding="12,8"
-            BoxShadow="0 4 18 0 #80000000">
-      <TextBlock Text="{Binding ToastMessage}" FontSize="12.5" Foreground="{DynamicResource Brush.TextPrimary}" />
-    </Border>
+    <!-- ==================== OVERLAY 2: FEIYU-STYLE BOTTOM-RIGHT STACKED TOAST HOST ==================== -->
+    <ItemsControl ItemsSource="{Binding Toasts}"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="0,0,16,38" MaxWidth="360">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="6" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ToastNotificationItem">
+          <Border Background="{DynamicResource Brush.BgPanelElevated}"
+                  BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                  CornerRadius="8" Padding="10,7"
+                  BoxShadow="0 4 16 0 #66000000">
+            <Grid ColumnDefinitions="Auto,9,*,6,Auto">
+              <Border Grid.Column="0" Width="3" MinHeight="16" CornerRadius="2"
+                      Background="{Binding AccentBrush}" VerticalAlignment="Stretch" />
+              <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12"
+                         Foreground="{DynamicResource Brush.TextPrimary}"
+                         TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Grid.Column="4" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      VerticalAlignment="Center"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DismissToastCommand}"
+                      CommandParameter="{Binding}">
+                <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" IsHitTestVisible="False" />
+              </Button>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
 
     <Grid IsVisible="{Binding !IsWindowMaximized}" IsHitTestVisible="False">
       <Border HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="1"

@@ -21,6 +21,28 @@ using HaGemiSerial.Transports.Win32;
 
 namespace HaGemiSerial.App.ViewModels;
 
+public enum ToastKind
+{
+    Info = 0,
+    Success = 1,
+    Warn = 2,
+    Error = 3,
+}
+
+public sealed class ToastNotificationItem(string message, ToastKind kind)
+{
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+    public string Message { get; } = message;
+    public ToastKind Kind { get; } = kind;
+    public IBrush AccentBrush { get; } = kind switch
+    {
+        ToastKind.Success => new SolidColorBrush(Color.Parse("#89D185")),
+        ToastKind.Warn => new SolidColorBrush(Color.Parse("#CCA700")),
+        ToastKind.Error => new SolidColorBrush(Color.Parse("#F14C4C")),
+        _ => new SolidColorBrush(Color.Parse("#007ACC")),
+    };
+}
+
 public sealed partial class CommandPaletteEntry(string title, string shortcut, Action execute) : ObservableObject
 {
     public string Title { get; } = title;
@@ -49,7 +71,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private AppSettings _settings;
     private int _mockCounter = 1;
     private readonly List<CommandPaletteEntry> _allPaletteCommands = [];
-    private CancellationTokenSource? _toastCts;
     private int _paletteSelectedIndex;
     private EditorGroupViewModel _focusedGroup;
     private SessionDocumentViewModel? _idleDraft;
@@ -273,6 +294,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public ObservableCollection<ParsedFieldRowDisplay> ParsedFields { get; } = [];
     public ObservableCollection<string> SendHistory { get; } = [];
     public ObservableCollection<CommandPaletteEntry> FilteredPaletteCommands { get; } = [];
+    public ObservableCollection<ToastNotificationItem> Toasts { get; } = [];
 
     [ObservableProperty] private string _applicationTitle = "HaGemiSerial";
     [ObservableProperty] private string _versionBadge = "v1.0.0";
@@ -419,6 +441,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         if (existing is not null)
         {
+            var wasConnected = existing.IsConnected;
             if (existing == ActiveSession)
             {
                 await existing.ToggleConnectionCommand.ExecuteAsync(null);
@@ -443,6 +466,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 }
             }
 
+            EmitConnectionToast(existing, wasConnected);
             OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
             return;
         }
@@ -454,14 +478,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             var newDoc = CreateDraft(picked, settingsSource: SidebarSession);
             AddToGroup(newDoc, _focusedGroup);
             await newDoc.ToggleConnectionCommand.ExecuteAsync(null);
+            EmitConnectionToast(newDoc, wasConnected: false);
             OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
             return;
         }
 
         // 3. Otherwise open in place on the current draft/closed session
-        SidebarSession.SelectedPort = picked;
-        await SidebarSession.ToggleConnectionCommand.ExecuteAsync(null);
+        var targetSession = SidebarSession;
+        var prevConnected = targetSession.IsConnected;
+        targetSession.SelectedPort = picked;
+        await targetSession.ToggleConnectionCommand.ExecuteAsync(null);
+        EmitConnectionToast(targetSession, prevConnected);
         OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+    }
+
+    private void EmitConnectionToast(SessionDocumentViewModel session, bool wasConnected)
+    {
+        if (!string.IsNullOrWhiteSpace(session.ConnectionErrorText))
+        {
+            ShowToast(session.ConnectionErrorText, ToastKind.Error);
+        }
+        else if (!wasConnected && session.IsConnected)
+        {
+            var port = session.SelectedPort?.PortName ?? string.Empty;
+            ShowToast(
+                LocalizationService.IsChinese ? $"已打开 {port} @ {session.BaudRate}" : $"Opened {port} @ {session.BaudRate}",
+                ToastKind.Success);
+        }
+        else if (wasConnected && !session.IsConnected)
+        {
+            var port = session.SelectedPort?.PortName ?? string.Empty;
+            ShowToast(
+                LocalizationService.IsChinese ? $"已关闭 {port}" : $"Closed {port}",
+                ToastKind.Info);
+        }
     }
 
     public void MoveOrSplitTabToPane(SessionDocumentViewModel tab, bool toSecondaryPane)
@@ -1035,32 +1085,52 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnCommandPaletteQueryChanged(string value) => RefreshFilteredPaletteCommands();
     partial void OnQuickCommandSearchQueryChanged(string value) => RefreshFilteredQuickCommands();
 
-    public void ShowToast(string message)
+    public void ShowToast(string message, ToastKind kind = ToastKind.Info)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
             return;
         }
 
-        _toastCts?.Cancel();
-        _toastCts?.Dispose();
-        _toastCts = new CancellationTokenSource();
-        var ct = _toastCts.Token;
-
-        ToastMessage = message;
-        IsToastVisible = true;
-
-        _ = Task.Run(async () =>
+        void Enqueue()
         {
-            try
+            var item = new ToastNotificationItem(message, kind);
+            while (Toasts.Count >= 5)
             {
-                await Task.Delay(2200, ct).ConfigureAwait(false);
-                Dispatcher.UIThread.Post(() => IsToastVisible = false);
+                Toasts.RemoveAt(0);
             }
-            catch (OperationCanceledException)
+
+            Toasts.Add(item);
+            ToastMessage = message;
+            IsToastVisible = true;
+
+            var delayMs = kind == ToastKind.Error ? 6000 : 3200;
+            _ = Task.Run(async () =>
             {
-            }
-        });
+                await Task.Delay(delayMs).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() => DismissToast(item));
+            });
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            Enqueue();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(Enqueue);
+        }
+    }
+
+    [RelayCommand]
+    public void DismissToast(ToastNotificationItem? item)
+    {
+        if (item is not null)
+        {
+            Toasts.Remove(item);
+        }
+
+        IsToastVisible = Toasts.Count > 0;
     }
 
     [RelayCommand]

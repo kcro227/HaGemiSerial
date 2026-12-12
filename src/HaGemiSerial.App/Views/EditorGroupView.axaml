@@ -121,10 +121,12 @@
                           <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
                                      Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
                         </Button>
-                        <Button Classes="ghost" Padding="3,0" VerticalAlignment="Center"
+                        <Button Name="TabCloseBtn" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                VerticalAlignment="Center"
                                 Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
                                 CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
-                          <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+                          <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" IsHitTestVisible="False" />
                         </Button>
                       </StackPanel>
                     </Border>
