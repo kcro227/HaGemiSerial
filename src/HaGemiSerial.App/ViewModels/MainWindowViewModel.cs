@@ -192,7 +192,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _ringBufferCapacity = _settings.RingBufferCapacity;
         _ringBufferSizeMb = Math.Clamp(_settings.RingBufferSizeMb, 1, 256);
         _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;
-        _txPaneHeight = Math.Clamp(_settings.TxPaneHeight, 64.0, 480.0);
+        _txPaneHeight = Math.Clamp(_settings.TxPaneHeight, 52.0, 480.0);
         _isTxPaneCollapsed = _settings.IsTxPaneCollapsed;
         _savedWindowWidth = Math.Clamp(_settings.WindowWidth, 720.0, 3840.0);
         _savedWindowHeight = Math.Clamp(_settings.WindowHeight, 480.0, 2160.0);
@@ -352,6 +352,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool HasOpenedSessions => OpenedSessions.Count > 0;
     private SessionDocumentViewModel IdleDraft => _idleDraft ??= CreateDraft(AvailablePorts.FirstOrDefault(p => !p.IsMock));
     public SessionDocumentViewModel SidebarSession => ActiveSession ?? IdleDraft;
+    public SessionDocumentViewModel ToolbarSession => ActiveSession ?? IdleDraft;
     public ObservableCollection<HighlightRuleGroupViewModel> HighlightRuleGroups { get; } = [];
     public ObservableCollection<HighlightRuleItemViewModel> HighlightRules { get; } = [];
     public ObservableCollection<QuickCommandItemViewModel> QuickCommands { get; } = [];
@@ -364,7 +365,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     [ObservableProperty] private string _applicationTitle = "HaGemiSerial";
     [ObservableProperty] private string _versionBadge = "v1.0.0";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SidebarSession))] private SessionDocumentViewModel? _activeSession;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SidebarSession)), NotifyPropertyChangedFor(nameof(ToolbarSession))] private SessionDocumentViewModel? _activeSession;
 
     // Navigation & Shell State
     [ObservableProperty] private int _activeActivityIndex;
@@ -799,7 +800,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public void UpdateTxLayout(double height, bool isCollapsed)
     {
-        var clamped = Math.Clamp(height, 64.0, 480.0);
+        var clamped = Math.Clamp(height, 52.0, 480.0);
         if (Math.Abs(TxPaneHeight - clamped) > 0.5)
         {
             TxPaneHeight = clamped;
@@ -882,7 +883,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsPluginsTab => ActiveActivityIndex == 6;
     public bool IsExtensionTab => ActiveActivityIndex == 7;
     public bool IsAboutTab => ActiveActivityIndex == 8;
-    public double TitleBarHeight => IsFocusMode ? 30.0 : 38.0;
+    public double TitleBarHeight => IsFocusMode ? 28.0 : 34.0;
 
     public string StatusRxBytesText => ActiveSession?.StatusRxBytesText ?? "0 B";
     public string StatusTxBytesText => ActiveSession?.StatusTxBytesText ?? "0 B";
@@ -1245,6 +1246,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         };
         _sidebarSettingsSaveTimer.Stop();
         _sidebarSettingsSaveTimer.Start();
+    }
+
+    partial void OnIsSplitActiveChanged(bool value)
+    {
+        PrimaryGroup.IsSplitActive = value;
+        SecondaryGroup.IsSplitActive = value;
     }
 
     partial void OnIsFocusModeChanged(bool value)

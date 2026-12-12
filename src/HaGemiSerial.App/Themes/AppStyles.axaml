@@ -11,7 +11,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Width" Value="44" />
+    <Setter Property="Width" Value="36" />
     <Setter Property="VerticalAlignment" Value="Stretch" />
     <Setter Property="Padding" Value="2,0" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -50,7 +50,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Width" Value="46" />
+    <Setter Property="Width" Value="42" />
     <Setter Property="VerticalAlignment" Value="Stretch" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -304,8 +304,8 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Width" Value="40" />
-    <Setter Property="Height" Value="40" />
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -583,14 +583,25 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
+  <Style Selector="Button.terminal-toggle.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.terminal-toggle.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
   <!-- ==================== SESSION TAB PILLS (Hover Lift + Active Glow + Smooth Transitions) ==================== -->
   <Style Selector="Border.feiyu-tab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Height" Value="24" />
-    <Setter Property="Padding" Value="8,0,6,0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="7,0,5,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />

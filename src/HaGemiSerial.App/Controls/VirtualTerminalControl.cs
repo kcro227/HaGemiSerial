@@ -103,9 +103,9 @@ public sealed class VirtualTerminalControl : Control
     private readonly List<int> _searchMatches = [];
     private int _currentSearchMatchIdx = -1;
 
-    private const double LeftPadding = 10.0;
-    private const double TopPadding = 4.0;
-    private const double BottomPadding = 3.0;
+    private const double LeftPadding = 7.0;
+    private const double TopPadding = 2.0;
+    private const double BottomPadding = 2.0;
 
     public VirtualTerminalControl()
     {

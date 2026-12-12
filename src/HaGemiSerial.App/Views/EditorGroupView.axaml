@@ -11,29 +11,11 @@
              PointerPressed="OnPanePointerPressed">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
-      <Setter Property="Height" Value="35" />
-      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
-    <!-- The reference keeps the RX tools over the terminal in focus mode. If Find is open,
-         put them back into the header row so they do not cover the search field. -->
+    <!-- In Focus mode, RX tools live in the title bar so the tab strip stays hidden for 100% unobstructed RX -->
     <Style Selector="UserControl.focus Border.editor-group-toolbar">
-      <Setter Property="Grid.Row" Value="1" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,8,14,0" />
-      <Setter Property="Panel.ZIndex" Value="2" />
-    </Style>
-    <Style Selector="UserControl.focus.find-open Border.editor-group-toolbar">
-      <Setter Property="Grid.Row" Value="0" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="Panel.ZIndex" Value="0" />
-    </Style>
-    <Style Selector="UserControl.focus Grid.tab-strip">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="UserControl.focus Border.rx-display-mode">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="UserControl.focus Grid.tx-pane">
@@ -42,40 +24,16 @@
     <Style Selector="UserControl.terminal-mode Grid.tx-pane">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="UserControl.terminal-mode StackPanel.rx-log-tools">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="StackPanel.terminal-status-strip">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="UserControl.terminal-mode StackPanel.terminal-status-strip">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="Button.terminal-toggle.active /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-    </Style>
-    <Style Selector="Button.terminal-toggle.active:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-    </Style>
-    <Style Selector="TextBlock.g-port">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="UserControl.focus TextBlock.g-port">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <!-- Primary pane TX sash extends 4px left to meet the centered 2px SidebarSashLine seamlessly (0px T-junction gap) -->
+    <!-- Primary pane TX sash extends 3px left to meet the centered 2px SidebarSashLine (Width=6) seamlessly -->
     <Style Selector="Border#TxSashLine.primary-junction">
-      <Setter Property="Margin" Value="-4,0,0,0" />
+      <Setter Property="Margin" Value="-3,0,0,0" />
     </Style>
   </UserControl.Styles>
   <Panel Background="{DynamicResource Brush.BgDeep}" ClipToBounds="False">
-    <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto" Margin="0,8,0,8">
-      <!-- ==================== 1. FEIYU UNIFIED 35px TAB-AND-TOOLS CARD BAR ==================== -->
-      <Border Classes="editor-group-toolbar" Padding="6,0"
+    <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto" Margin="0,4,0,4">
+      <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
+      <Border Classes="editor-group-toolbar" Padding="4,0"
+              IsVisible="{Binding ShowTabBar}"
               Background="{DynamicResource Brush.BgSidebar}"
               BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="7"
               ClipToBounds="True">
@@ -86,145 +44,64 @@
           </ContextMenu>
         </Border.ContextMenu>
 
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="128" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <!-- Left: Scrollable Tab Strip + Pinned [+] New Tab Button -->
-          <Grid Grid.Column="0" Classes="tab-strip" ColumnDefinitions="*,Auto" VerticalAlignment="Center" ClipToBounds="True">
-            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding Tabs}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:SessionDocumentViewModel">
-                    <Border Classes="feiyu-tab" Classes.active="{Binding IsActiveTab}"
-                            PointerPressed="OnTabPointerPressed"
-                            PointerMoved="OnTabPointerMoved"
-                            PointerReleased="OnTabPointerReleased"
-                            PointerCaptureLost="OnTabPointerCaptureLost">
-                      <Border.ContextMenu>
-                        <ContextMenu>
-                          <MenuItem Header="{Binding OpenCloseButtonLabel}" Command="{Binding ToggleConnectionCommand}" />
-                          <MenuItem Header="向右分栏打开"
-                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SplitTabRightCommand}"
-                                    CommandParameter="{Binding}" />
-                          <MenuItem Header="收掉这一栏（并入相邻栏）"
-                                    IsVisible="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).IsSecondaryPane}"
-                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).MergePaneAwayCommand}" />
-                          <Separator />
-                          <MenuItem Header="关闭标签" Foreground="#F14C4C"
-                                    Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
-                                    CommandParameter="{Binding}" />
-                        </ContextMenu>
-                      </Border.ContextMenu>
+        <!-- Scrollable Tab Strip + Pinned [+] New Tab Button -->
+        <Grid Classes="tab-strip" ColumnDefinitions="*,Auto" VerticalAlignment="Center" ClipToBounds="True">
+          <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Tabs}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SessionDocumentViewModel">
+                  <Border Classes="feiyu-tab" Classes.active="{Binding IsActiveTab}"
+                          PointerPressed="OnTabPointerPressed"
+                          PointerMoved="OnTabPointerMoved"
+                          PointerReleased="OnTabPointerReleased"
+                          PointerCaptureLost="OnTabPointerCaptureLost">
+                    <Border.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="{Binding OpenCloseButtonLabel}" Command="{Binding ToggleConnectionCommand}" />
+                        <MenuItem Header="向右分栏打开"
+                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SplitTabRightCommand}"
+                                  CommandParameter="{Binding}" />
+                        <MenuItem Header="收掉这一栏（并入相邻栏）"
+                                  IsVisible="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).IsSecondaryPane}"
+                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).MergePaneAwayCommand}" />
+                        <Separator />
+                        <MenuItem Header="关闭标签" Foreground="#F14C4C"
+                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                                  CommandParameter="{Binding}" />
+                      </ContextMenu>
+                    </Border.ContextMenu>
 
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                        <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
-                        <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
-                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
-                                   IsHitTestVisible="False" />
-                        <Button Name="TabCloseBtn" Classes="ghost" Width="20" Height="20" Padding="0" CornerRadius="4"
-                                Focusable="False" ClickMode="Press"
-                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                VerticalAlignment="Center"
-                                Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
-                                CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
-                          <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" IsHitTestVisible="False" />
-                        </Button>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+                      <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                      <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11.5"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
+                                 IsHitTestVisible="False" />
+                      <Button Name="TabCloseBtn" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
+                              Focusable="False" ClickMode="Press"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                              VerticalAlignment="Center"
+                              Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                              CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
+                        <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" IsHitTestVisible="False" />
+                      </Button>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
 
-            <!-- Pinned [+] New Tab Button (never scrolls out of sight!) -->
-            <Button Grid.Column="1" Classes="ghost" Width="26" Height="26" Padding="0" Margin="2,0,4,0"
-                    IsVisible="{Binding IsSecondaryPane}"
-                    Command="{Binding AddTabCommand}" ToolTip.Tip="新建连接 (Ctrl+N)">
-              <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
-            </Button>
-          </Grid>
-
-          <!-- Right: Merged Tab Tools (Port, Line Count, Find, Pause, Clear, ASCII|HEX, Terminal) -->
-          <StackPanel Grid.Column="1" DataContext="{Binding ToolbarSession}"
-                      Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="8,0,0,0">
-            <StackPanel Classes="rx-log-tools" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-              <TextBlock Classes="g-port" Text="{Binding SelectedPort.PortName}"
-                         FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold"
-                         Foreground="{DynamicResource Brush.TextPrimary}"
-                         MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0" />
-              <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
-                <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}">
-                  <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
-                  <Run Text=" 行" />
-                </TextBlock>
-              </Border>
-
-              <Button Classes="icon-btn" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
-                <Viewbox Width="14" Height="14">
-                  <Canvas Width="16" Height="16">
-                    <Path Data="M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0zM10.2 10.2L14 14"
-                          Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
-                          StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
-                  </Canvas>
-                </Viewbox>
-              </Button>
-
-              <Button Classes="compact" Padding="9,0" Height="24" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" VerticalAlignment="Center" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
-                </StackPanel>
-              </Button>
-
-              <Button Classes="compact" Padding="9,0" Height="24" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
-
-              <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                      BorderThickness="1" CornerRadius="6" Padding="2" Height="24" Margin="-2,0,0,0">
-                <StackPanel Orientation="Horizontal" Spacing="2">
-                  <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
-                  <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
-                </StackPanel>
-              </Border>
-            </StackPanel>
-
-            <!-- FeiyuSerial Terminal Mode Default Status Strip -->
-            <StackPanel Classes="terminal-status-strip" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
-              <TextBlock Text="串口终端" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
-                <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
-              </Border>
-              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="6,1" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <TextBlock Text="✓" FontSize="11" FontWeight="Bold" Foreground="#89D185" />
-                  <TextBlock Text="本地回显" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-                </StackPanel>
-              </Border>
-              <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="3" Padding="6,1" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <TextBlock Text="✓" FontSize="11" FontWeight="Bold" Foreground="#89D185" />
-                  <TextBlock Text="关键词高亮" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-                </StackPanel>
-              </Border>
-            </StackPanel>
-
-            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterOpen}" Padding="8,0" Height="24" FontSize="12"
-                    Command="{Binding TogglePlotterCommand}"
-                    ToolTip.Tip="展开 / 收起 Skia 120fps 实时串口波形图"
-                    Content="波形" />
-
-            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="10,0" Height="24" FontSize="12"
-                    Command="{Binding ToggleTerminalModeCommand}"
-                    ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
-                    Content="终端" />
-
-          </StackPanel>
+          <!-- Pinned [+] New Tab Button (never scrolls out of sight!) -->
+          <Button Grid.Column="1" Classes="ghost" Width="22" Height="22" Padding="0" Margin="2,0,2,0"
+                  IsVisible="{Binding IsSecondaryPane}"
+                  Command="{Binding AddTabCommand}" ToolTip.Tip="新建连接 (Ctrl+N)">
+            <PathIcon Data="{StaticResource IconPlus}" Width="11" Height="11" />
+          </Button>
         </Grid>
       </Border>
 
@@ -319,7 +196,7 @@
       <!-- ==================== 3–4. COLLAPSIBLE TX PANE ==================== -->
       <Grid Classes="tx-pane" Grid.Row="2" RowDefinitions="Auto,Auto">
       <!-- ==================== 3. VS CODE HORIZONTAL SASH SPLITTER (2px crisp line; T-junction dual-axis) ==================== -->
-      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="8" Margin="0"
+      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="6" Margin="0"
               Background="Transparent" Cursor="SizeNorthSouth" ClipToBounds="False"
               PointerPressed="OnTxSplitterPointerPressed"
               PointerMoved="OnTxSplitterPointerMoved"
@@ -343,12 +220,12 @@
       <Border Name="TxCard" Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
               Background="{DynamicResource Brush.BgEditor}"
               BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
-              CornerRadius="10" ClipToBounds="True" MinHeight="38">
+              CornerRadius="10" ClipToBounds="True" MinHeight="34">
         <Grid RowDefinitions="Auto,*,Auto">
           <!-- TX Toolbar Header -->
           <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                  MinHeight="36" Padding="10,4">
+                  MinHeight="32" Padding="8,3">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <!-- Left Options -->
               <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">

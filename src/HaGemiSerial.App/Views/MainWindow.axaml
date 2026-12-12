@@ -36,51 +36,117 @@
             BorderBrush="Transparent"
             BorderThickness="{Binding WindowFrameBorderThickness}">
       <Grid RowDefinitions="Auto,*,Auto">
-        <!-- ==================== ROW 0: VS CODE / FEIYU 38px TITLE BAR (#3C3C3C) ==================== -->
+        <!-- ==================== ROW 0: COMPACT 34px TITLE BAR WITH INTEGRATED RX TOOLBAR ==================== -->
         <Border Name="TitleBarHost" Grid.Row="0" Height="{Binding TitleBarHeight}"
                 Background="{DynamicResource Brush.BgTitlebar}"
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                 PointerPressed="OnTitleBarPointerPressed" DoubleTapped="OnTitleBarDoubleTapped">
           <Grid ColumnDefinitions="Auto,*,Auto">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7" Margin="10,0">
-              <Border Width="18" Height="18" CornerRadius="3" ClipToBounds="True">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
+              <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True">
                 <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
               </Border>
-              <TextBlock Text="{Binding ApplicationTitle}" FontSize="13" FontWeight="SemiBold"
+              <TextBlock Text="{Binding ApplicationTitle}" FontSize="12.5" FontWeight="SemiBold"
                          Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding VersionBadge}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                         VerticalAlignment="Center" Margin="1,1,0,0" />
+              <TextBlock Text="{Binding VersionBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}"
+                         VerticalAlignment="Center" Margin="0,1,0,0" />
+              <Border IsVisible="{Binding IsFocusMode}"
+                      Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="5" Padding="8,1" VerticalAlignment="Center" Margin="4,0,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Ellipse Width="6" Height="6" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
+                  <Ellipse Width="6" Height="6" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Border>
             </StackPanel>
 
-            <Border Grid.Column="1" IsVisible="{Binding IsFocusMode}"
-                    Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="5" Padding="9,2" VerticalAlignment="Center" Margin="6,0"
-                    HorizontalAlignment="Left">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
-                <Ellipse Width="7" Height="7" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
-                <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                           Foreground="{DynamicResource Brush.TextMuted}" />
-              </StackPanel>
-            </Border>
+            <!-- Integrated RX Action Toolbar (reclaims vertical height above the terminal; left portion remains draggable) -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Spacing="5" Margin="4,0,4,0">
+              <!-- Compact Split-Pane Sync Menu (only when split mode is active) -->
+              <Button Classes="compact anim-slide-down" Height="22" Padding="7,0" FontSize="11"
+                      IsVisible="{Binding IsSplitActive}" ToolTip.Tip="多栏同步操作">
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedRight">
+                    <MenuItem Header="同步插入书签" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
+                    <MenuItem Header="同步暂停 / 继续" Command="{Binding SyncTogglePauseAllPanesCommand}" />
+                    <MenuItem Header="同步清空接收区" Command="{Binding SyncClearAllPanesCommand}" />
+                  </MenuFlyout>
+                </Button.Flyout>
+                <TextBlock Text="分栏同步 ▾" FontSize="11" VerticalAlignment="Center" />
+              </Button>
 
-            <!-- Dual-Pane Sync Strip (visible only when split mode is active) -->
-            <Border Grid.Column="1" Classes="anim-slide-down" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Margin="0,0,8,0" IsVisible="{Binding IsSplitActive}">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
-                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步书签"
-                        Command="{Binding SyncInsertBookmarkAllPanesCommand}" ToolTip.Tip="在所有分栏同步插入时间戳书签" />
-                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步暂停"
-                        Command="{Binding SyncTogglePauseAllPanesCommand}" ToolTip.Tip="同步暂停 / 继续所有分栏" />
-                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步清空"
-                        Command="{Binding SyncClearAllPanesCommand}" ToolTip.Tip="同步清空所有分栏接收区" />
+              <!-- Active Session RX Controls -->
+              <StackPanel DataContext="{Binding ToolbarSession}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+                <StackPanel IsVisible="{Binding !IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+                  <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center">
+                    <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center">
+                      <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
+                      <Run Text=" 行" />
+                    </TextBlock>
+                  </Border>
+
+                  <Button Classes="icon-btn" Width="24" Height="22" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
+                    <Viewbox Width="13" Height="13">
+                      <Canvas Width="16" Height="16">
+                        <Path Data="M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0zM10.2 10.2L14 14"
+                              Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                              StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
+
+                  <Button Classes="compact" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" VerticalAlignment="Center" />
+                      <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="compact" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+
+                  <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                          BorderThickness="1" CornerRadius="5" Padding="2" Height="22">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
+                      <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+
+                <!-- Compact VT/ANSI Terminal Mode Status Chips -->
+                <StackPanel IsVisible="{Binding IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                  <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
+                    <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  </Border>
+                  <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                      <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="#89D185" VerticalAlignment="Center" />
+                      <TextBlock Text="回显" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+
+                <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterOpen}" Padding="7,0" Height="22" FontSize="11.5"
+                        Command="{Binding TogglePlotterCommand}"
+                        ToolTip.Tip="展开 / 收起 Skia 120fps 实时串口波形图"
+                        Content="波形" />
+
+                <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="8,0" Height="22" FontSize="11.5"
+                        Command="{Binding ToggleTerminalModeCommand}"
+                        ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
+                        Content="终端" />
               </StackPanel>
-            </Border>
+
+              <Border Width="1" Height="16" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0,0,0" />
+            </StackPanel>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
-              <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
-                <TextBlock Text="中/EN" FontSize="12" FontWeight="Normal" />
+              <Button Classes="tb-btn" Width="44" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
+                <TextBlock Text="中/EN" FontSize="11.5" FontWeight="Normal" />
               </Button>
               <Button Classes="tb-btn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="快速切换深浅模式（更多毛玻璃主题请在左侧「设置 → 外观与主题」切换）">
                 <Viewbox Width="15" Height="15">
@@ -140,12 +206,12 @@
 
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource Brush.BgDeep}">
-          <!-- 1. Left VS Code Activity Bar (48px, #333333, hidden in Focus Mode) -->
-          <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
+          <!-- 1. Left VS Code Activity Bar (42px compact, hidden in Focus Mode) -->
+          <shell:ActivityBarView Grid.Column="0" Width="42" IsVisible="{Binding !IsFocusMode}" />
 
           <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow + fluid reveal) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
-                  Margin="8,8,0,8" CornerRadius="10"
+                  Margin="4,4,0,4" CornerRadius="10"
                   IsVisible="{Binding ShowSidebar}"
                   Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
@@ -176,8 +242,8 @@
             </Panel>
           </Border>
 
-          <!-- 3. VS Code 8px Sash Splitter (2px crisp line on hover; T-junction supports dual-axis resize) -->
-          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="8" Margin="0,8"
+          <!-- 3. VS Code 6px Sash Splitter (2px crisp line on hover; T-junction supports dual-axis resize) -->
+          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="6" Margin="0,4"
                   Background="Transparent" Cursor="SizeWestEast"
                   IsVisible="{Binding !IsFocusMode}"
                   PointerPressed="OnSidebarSplitterPointerPressed"
@@ -198,11 +264,11 @@
             </Border>
           </Border>
 
-          <!-- 4. FeiyuSerial Unified Editor Groups Workspace (1-Pane or Dynamic 2-Pane Horizontal/Vertical Split) -->
-          <Grid Name="WorkspaceSplitGrid" Grid.Column="3" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" Margin="0,0,8,0" ClipToBounds="False">
+          <!-- 4. Unified Editor Groups Workspace (1-Pane or Dynamic 2-Pane Horizontal/Vertical Split) -->
+          <Grid Name="WorkspaceSplitGrid" Grid.Column="3" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" Margin="0,0,4,0" ClipToBounds="False">
             <views:EditorGroupView Name="PrimaryGroupView" Grid.Column="0" Grid.Row="0" MinWidth="160" MinHeight="140" DataContext="{Binding PrimaryGroup}" />
 
-            <Border Name="SplitDragSplitter" Grid.Column="1" Grid.Row="0" Width="8" Margin="0,8"
+            <Border Name="SplitDragSplitter" Grid.Column="1" Grid.Row="0" Width="6" Margin="0,4"
                     Background="Transparent" Cursor="SizeWestEast" IsVisible="False"
                     PointerPressed="OnSplitSplitterPointerPressed"
                     PointerMoved="OnSplitSplitterPointerMoved"

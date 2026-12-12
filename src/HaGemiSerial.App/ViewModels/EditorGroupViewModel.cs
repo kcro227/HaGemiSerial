@@ -35,12 +35,22 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _onCloseTab = onCloseTab;
         _onSplitTabRight = onSplitTabRight;
         _onMergeGroupAway = onMergeGroupAway;
+        Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowTabBar));
     }
 
     public string GroupId { get; }
     public bool IsSecondaryPane { get; }
 
     public ObservableCollection<SessionDocumentViewModel> Tabs { get; } = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    private bool _isSplitActive;
+
+    /// <summary>
+    /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.
+    /// Automatically appears when 2+ tabs exist or split-pane mode is active.
+    /// </summary>
+    public bool ShowTabBar => IsSecondaryPane || IsSplitActive || Tabs.Count > 1;
 
     public SessionDocumentViewModel ToolbarSession => ActiveTab ?? _emptyToolbarSession();
 

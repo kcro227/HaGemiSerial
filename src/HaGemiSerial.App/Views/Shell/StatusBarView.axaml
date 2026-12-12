@@ -3,11 +3,11 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Shell.StatusBarView"
              x:DataType="vm:MainWindowViewModel">
-  <Border Height="26" Background="{DynamicResource Brush.BgStatus}"
-          BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="0,1,0,0" Padding="10,0">
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+  <Border Height="24" Background="{DynamicResource Brush.BgStatus}"
+          BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="0,1,0,0" Padding="8,0">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
       <Border Grid.Column="0" HorizontalAlignment="Left" Background="{DynamicResource Brush.OverlayChip}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="5" Padding="9,2"
+              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="4" Padding="7,1"
               VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <Ellipse Width="7" Height="7" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
@@ -29,7 +29,7 @@
         </StackPanel>
       </Button>
       <Border Classes="stat-rx" Grid.Column="2" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+              BorderThickness="1" CornerRadius="4" Padding="7,1" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="收 " FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusRxBytesText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" FontWeight="SemiBold"
@@ -41,7 +41,7 @@
         </StackPanel>
       </Border>
       <Border Classes="stat-tx" Grid.Column="3" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+              BorderThickness="1" CornerRadius="4" Padding="7,1" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="发 " FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusTxBytesText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" FontWeight="SemiBold"
@@ -50,14 +50,14 @@
       </Border>
       <Border Grid.Column="4" IsVisible="{Binding HasDroppedFrames}"
               Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+              BorderThickness="1" CornerRadius="4" Padding="7,1" VerticalAlignment="Center">
         <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5" Foreground="{DynamicResource Brush.TextNormal}">
           <Run Text="丢弃 " />
           <Run Text="{Binding StatusDroppedFramesText}" Foreground="#F14C4C" />
         </TextBlock>
       </Border>
       <Border Classes="stat-uptime" Grid.Column="5" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="5" Padding="8,2" MinWidth="82" VerticalAlignment="Center">
+              BorderThickness="1" CornerRadius="4" Padding="7,1" MinWidth="78" VerticalAlignment="Center">
         <TextBlock Text="{Binding StatusDurationText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5"
                    Foreground="{DynamicResource Brush.TextMuted}" TextAlignment="Right" />
       </Border>

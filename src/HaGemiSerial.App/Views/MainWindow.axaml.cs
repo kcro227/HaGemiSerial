@@ -348,7 +348,7 @@ public partial class MainWindow : Window
     {
         for (var visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
         {
-            if (visual is Button)
+            if (visual is Button or TextBox or ComboBox or CheckBox)
             {
                 return true;
             }
