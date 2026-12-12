@@ -721,6 +721,117 @@
     <Setter Property="RenderTransform" Value="translateY(0px) scale(0.955)" />
   </Style>
 
+  <!-- ==================== QUICK COMMANDS (Feiyu-inspired Compact Rows, Tags & Hover Actions) ==================== -->
+  <Style Selector="Border.cmd-editor-box">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgCardDark}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,9,10,10" />
+  </Style>
+
+  <Style Selector="Border.cmd-item">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgCardDark}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="Margin" Value="0,0,0,5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.cmd-item:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+
+  <Style Selector="Border.ci-tag">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="4,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.ci-tag TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource Font.Terminal}" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.cmd-item StackPanel.ci-tags">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.cmd-item:pointerover StackPanel.ci-tags">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+
+  <Style Selector="Border.cmd-item StackPanel.ci-actions">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.cmd-item:pointerover StackPanel.ci-actions">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="True" />
+  </Style>
+
+  <Style Selector="Button.ci-action-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+  </Style>
+  <Style Selector="Button.ci-action-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.ci-action-btn.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#33F14C4C" />
+    <Setter Property="Foreground" Value="#F14C4C" />
+  </Style>
+
+  <Style Selector="Button.cmd-sendall">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+  </Style>
+  <Style Selector="Button.cmd-sendall:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
   <!-- ==================== MOTION ENTRANCE CLASSES (Popovers, Panels, Floating Pills, Toasts) ==================== -->
   <Style Selector="Border.ios-toast">
     <Style.Animations>

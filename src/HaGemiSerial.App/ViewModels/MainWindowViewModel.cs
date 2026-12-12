@@ -72,7 +72,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             () => ActiveSession,
             doc => Sessions.Contains(doc),
             _services.ToastService,
-            SaveSettingsQuietly);
+            SaveSettingsQuietly,
+            _services.DialogService);
 
         Display = new DisplaySettingsViewModel(
             onDisplayOptionsChanged: () => { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); },

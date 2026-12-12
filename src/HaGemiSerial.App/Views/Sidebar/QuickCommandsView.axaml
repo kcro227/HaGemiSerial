@@ -5,77 +5,232 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.QuickCommandsView"
              x:DataType="features:QuickCommandsViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="10" Margin="14">
+    <StackPanel Spacing="8" Margin="12,10">
+      <!-- Header: Title + New Command (+) -->
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}" FontSize="14" FontWeight="SemiBold"
+        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}"
+                   FontSize="13.5" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
-        <Button Grid.Column="1" Classes="compact" Padding="9,0"
-                Command="{Binding SendAllFilteredQuickCommandsCommand}" ToolTip.Tip="按列表顺序依次发送当前筛选指令（支持条件等待关键字）">
-          <Panel>
-            <TextBlock Text="依次发送" IsVisible="{Binding !IsSequenceRunning}" />
-            <TextBlock Text="停止" IsVisible="{Binding IsSequenceRunning}" Foreground="#F14C4C" FontWeight="SemiBold" />
-          </Panel>
+        <Button Grid.Column="1" Classes="icon-btn"
+                Command="{Binding OpenNewEditorCommand}"
+                ToolTip.Tip="{DynamicResource Loc.Quick.NewCommand}">
+          <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
         </Button>
       </Grid>
 
-      <TextBlock Text="{Binding SequenceStatusText}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
-                 IsVisible="{Binding SequenceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <!-- Search + Import / Export JSON -->
+      <Grid ColumnDefinitions="*,5,Auto,4,Auto">
+        <TextBox Grid.Column="0" Classes="compact"
+                 Text="{Binding SearchQuery}"
+                 PlaceholderText="{DynamicResource Loc.Quick.SearchPlaceholder}" />
+        <Button Grid.Column="2" Classes="icon-btn"
+                Command="{Binding ImportQuickCommandsCommand}"
+                ToolTip.Tip="{DynamicResource Loc.Quick.ImportJson}">
+          <PathIcon Data="{StaticResource IconImport}" Width="12" Height="12" />
+        </Button>
+        <Button Grid.Column="4" Classes="icon-btn"
+                Command="{Binding ExportQuickCommandsCommand}"
+                ToolTip.Tip="{DynamicResource Loc.Quick.ExportJson}">
+          <PathIcon Data="{StaticResource IconExport}" Width="12" Height="12" />
+        </Button>
+      </Grid>
 
-      <TextBox Classes="compact" Text="{Binding SearchQuery}" PlaceholderText="搜索指令名称、分组或内容..." />
-
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="9">
+      <!-- Collapsible Inline Editor Card -->
+      <Border Classes="cmd-editor-box anim-slide-down"
+              IsVisible="{Binding IsEditorOpen}"
+              KeyDown="OnEditorBoxKeyDown">
         <StackPanel Spacing="6">
-          <Grid ColumnDefinitions="*,6,*">
-            <TextBox Grid.Column="0" Classes="compact" Text="{Binding NewCmdGroup}" PlaceholderText="分组" />
-            <TextBox Grid.Column="2" Classes="compact" Text="{Binding NewCmdName}" PlaceholderText="名称" />
+          <Grid ColumnDefinitions="34,6,*">
+            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Name}"
+                       FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Column="2" Classes="compact"
+                     Text="{Binding NewCmdName}"
+                     PlaceholderText="{DynamicResource Loc.Quick.NamePlaceholder}" />
           </Grid>
-          <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdPayload}" PlaceholderText="指令内容 (AT / AA 55)" />
-          <Grid ColumnDefinitions="*,6,68">
-            <TextBox Grid.Column="0" Classes="compact" Text="{Binding NewCmdWaitKeyword}" PlaceholderText="可选：等待回复关键字 (如 OK)" />
-            <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdWaitTimeoutMs}" ToolTip.Tip="等待超时 (ms)" />
+
+          <Grid ColumnDefinitions="34,6,*">
+            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Body}"
+                       FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Column="2" Classes="compact"
+                     FontFamily="{DynamicResource Font.Terminal}"
+                     Text="{Binding NewCmdPayload}"
+                     PlaceholderText="{DynamicResource Loc.Quick.BodyPlaceholder}"
+                     KeyDown="OnEditorPayloadKeyDown" />
           </Grid>
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <CheckBox Grid.Column="0" IsChecked="{Binding NewCmdIsHex}" Content="HEX" FontSize="12" />
-            <Button Grid.Column="2" Classes="accent" Padding="10,4" Content="{DynamicResource Loc.Quick.Add}" Command="{Binding AddQuickCommandCommand}" />
+
+          <Grid ColumnDefinitions="*,8,*">
+            <Grid Grid.Column="0" ColumnDefinitions="34,6,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Mode}"
+                         FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static features:QuickCommandsViewModel.EditorModeOptions}"
+                        SelectedIndex="{Binding EditorModeIndex}" />
+            </Grid>
+            <Grid Grid.Column="2" ColumnDefinitions="30,6,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Eol}"
+                         FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static features:QuickCommandsViewModel.EditorLineEndingOptions}"
+                        SelectedItem="{Binding NewCmdLineEnding}" />
+            </Grid>
+          </Grid>
+
+          <Grid ColumnDefinitions="34,6,*">
+            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Group}"
+                       FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Column="2" Classes="compact"
+                     Text="{Binding NewCmdGroup}"
+                     PlaceholderText="{DynamicResource Loc.Quick.GroupPlaceholder}" />
+          </Grid>
+
+          <Grid ColumnDefinitions="34,6,*,5,54">
+            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Quick.Wait}"
+                       FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Column="2" Classes="compact"
+                     Text="{Binding NewCmdWaitKeyword}"
+                     PlaceholderText="{DynamicResource Loc.Quick.WaitPlaceholder}" />
+            <TextBox Grid.Column="4" Classes="compact"
+                     FontFamily="{DynamicResource Font.Terminal}"
+                     Text="{Binding NewCmdWaitTimeoutMs}"
+                     ToolTip.Tip="等待超时 (ms)" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,6,*" Margin="0,2,0,0">
+            <Button Grid.Column="0" Classes="accent"
+                    HorizontalAlignment="Stretch" Height="25"
+                    Content="{DynamicResource Loc.Quick.Save}"
+                    Command="{Binding SaveQuickCommandCommand}" />
+            <Button Grid.Column="2" Classes="compact"
+                    HorizontalAlignment="Stretch" Height="25"
+                    Content="{DynamicResource Loc.Quick.Cancel}"
+                    Command="{Binding CancelEditorCommand}" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <ItemsControl ItemsSource="{Binding FilteredCommands}">
+      <!-- Grouped Command List -->
+      <ItemsControl ItemsSource="{Binding GroupedFilteredCommands}"
+                    IsVisible="{Binding HasFilteredCommands}"
+                    Margin="0,2,0,0">
         <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:QuickCommandItemViewModel">
-            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="7" Padding="8,7" Margin="0,0,0,6">
-              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="5">
-                  <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="3" Padding="4,1">
-                    <TextBlock Text="{Binding GroupName}" FontSize="10" Foreground="{DynamicResource Brush.Focus}" />
-                  </Border>
-                  <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                </StackPanel>
-                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                  <Button Classes="accent" Padding="8,2" FontSize="11.5" Content="{DynamicResource Loc.Quick.Send}"
-                          Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).SendQuickCommandCommand}"
-                          CommandParameter="{Binding}" />
-                  <Button Classes="ghost" Padding="4,2"
-                          Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).DeleteQuickCommandCommand}"
-                          CommandParameter="{Binding}">
-                    <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                  </Button>
-                </StackPanel>
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
-                           FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                           Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
-                  <Run Text="[" /><Run Text="{Binding FormatBadge}" /><Run Text="] " />
-                  <Run Text="{Binding Payload}" />
-                  <Run Text="  " /><Run Text="{Binding WaitHint}" Foreground="{DynamicResource Brush.Focus}" />
-                </TextBlock>
-              </Grid>
-            </Border>
+          <DataTemplate x:DataType="vm:QuickCommandGroupViewModel">
+            <StackPanel>
+              <TextBlock Text="{Binding GroupHeaderDisplay}"
+                         IsVisible="{Binding HasGroupName}"
+                         Margin="{Binding HeaderMargin}"
+                         FontSize="10.5" FontWeight="SemiBold" LetterSpacing="0.8"
+                         Foreground="{DynamicResource Brush.TextMuted}" />
+              <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:QuickCommandItemViewModel">
+                    <Border Classes="cmd-item"
+                            ToolTip.Tip="{DynamicResource Loc.Quick.ClickToSend}"
+                            PointerPressed="OnCommandItemPointerPressed">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <!-- Name + Monospace Payload Preview -->
+                        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding DisplayName}"
+                                     FontSize="12.5" FontWeight="Medium"
+                                     Foreground="{DynamicResource Brush.TextPrimary}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding DisplayPayload}"
+                                       FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextMuted}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Text="{Binding WaitHint}"
+                                       IsVisible="{Binding HasWaitKeyword}"
+                                       Margin="6,0,0,0"
+                                       FontSize="10" Foreground="{DynamicResource Brush.Focus}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                          </Grid>
+                        </StackPanel>
+
+                        <!-- Right Slot: Tags at rest -> crossfade to Edit/Delete actions on hover -->
+                        <Panel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
+                          <StackPanel Classes="ci-tags" Orientation="Horizontal" Spacing="4"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Border Classes="ci-tag">
+                              <TextBlock Text="{Binding FormatBadge}" />
+                            </Border>
+                            <Border Classes="ci-tag" IsVisible="{Binding HasEolTag}">
+                              <TextBlock Text="{Binding EolTag}" />
+                            </Border>
+                            <Border Classes="ci-tag" IsVisible="{Binding HasChecksumTag}">
+                              <TextBlock Text="{Binding ChecksumShortTag}" />
+                            </Border>
+                          </StackPanel>
+
+                          <StackPanel Classes="ci-actions" Orientation="Horizontal" Spacing="2"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Classes="ci-action-btn"
+                                    ToolTip.Tip="{DynamicResource Loc.Quick.Edit}"
+                                    Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).BeginEditQuickCommandCommand}"
+                                    CommandParameter="{Binding}">
+                              <PathIcon Data="{StaticResource IconEdit}" Width="11" Height="11" />
+                            </Button>
+                            <Button Classes="ci-action-btn danger"
+                                    ToolTip.Tip="{DynamicResource Loc.Quick.Delete}"
+                                    Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).DeleteQuickCommandCommand}"
+                                    CommandParameter="{Binding}">
+                              <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+                            </Button>
+                          </StackPanel>
+                        </Panel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+
+      <!-- Empty / No-Match Dashed State -->
+      <Panel IsVisible="{Binding !HasFilteredCommands}" Margin="0,2,0,0">
+        <Rectangle Stroke="{DynamicResource Brush.BorderStrong}"
+                   StrokeThickness="1"
+                   StrokeDashArray="4,3"
+                   RadiusX="6" RadiusY="6"
+                   IsHitTestVisible="False" />
+        <TextBlock Text="{DynamicResource Loc.Quick.Empty}"
+                   IsVisible="{Binding !HasCommands}"
+                   Margin="12,18"
+                   FontSize="12"
+                   TextAlignment="Center"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Text="{DynamicResource Loc.Quick.NoMatch}"
+                   IsVisible="{Binding HasCommands}"
+                   Margin="12,18"
+                   FontSize="12"
+                   TextAlignment="Center"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextMuted}" />
+      </Panel>
+
+      <!-- Running Sequence Status -->
+      <TextBlock Text="{Binding SequenceStatusText}"
+                 FontSize="11" Foreground="{DynamicResource Brush.Focus}"
+                 TextTrimming="CharacterEllipsis"
+                 IsVisible="{Binding SequenceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <!-- Footer: Full-Width Send All + Hint -->
+      <Button Classes="cmd-sendall"
+              Command="{Binding SendAllFilteredQuickCommandsCommand}">
+        <Panel>
+          <TextBlock Text="{DynamicResource Loc.Quick.SendAll}" IsVisible="{Binding !IsSequenceRunning}" />
+          <TextBlock Text="{DynamicResource Loc.Quick.StopSequence}" IsVisible="{Binding IsSequenceRunning}"
+                     Foreground="#F14C4C" FontWeight="SemiBold" />
+        </Panel>
+      </Button>
+
+      <TextBlock Text="{DynamicResource Loc.Quick.Hint}"
+                 FontSize="11" TextWrapping="Wrap"
+                 Foreground="{DynamicResource Brush.TextMuted}"
+                 Margin="2,0,2,4" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

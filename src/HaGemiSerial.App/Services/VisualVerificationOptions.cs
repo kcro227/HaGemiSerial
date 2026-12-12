@@ -29,6 +29,8 @@ internal enum VisualVerificationScene
     RoseQuartzGlass,
     PlotterShowcase,
     SplitDropPreview,
+    QuickCommands,
+    QuickCommandsEditor,
 }
 
 internal sealed class VisualVerificationOptions
@@ -157,6 +159,14 @@ internal sealed class VisualVerificationOptions
         if (Scene == VisualVerificationScene.FilesEmpty)
         {
             viewModel.SelectActivityCommand.Execute("3");
+        }
+        else if (Scene is VisualVerificationScene.QuickCommands or VisualVerificationScene.QuickCommandsEditor)
+        {
+            viewModel.SelectActivityCommand.Execute("1");
+            if (Scene == VisualVerificationScene.QuickCommandsEditor)
+            {
+                viewModel.QuickCommandsPanel.OpenNewEditor();
+            }
         }
         else if (Scene == VisualVerificationScene.SettingsTheme)
         {

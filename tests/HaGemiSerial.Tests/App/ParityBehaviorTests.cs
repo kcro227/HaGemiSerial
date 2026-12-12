@@ -767,4 +767,92 @@ public sealed class ParityBehaviorTests
             try { profile.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task QuickCommands_GroupingEditorValidationAndJsonRoundTrip_Work()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-qcmd-v0220-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var vm = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true },
+            ]);
+            var qc = vm.QuickCommandsPanel;
+
+            // Default editor is collapsed; groups are populated and sorted alphabetically.
+            Assert.False(qc.IsEditorOpen);
+            Assert.True(qc.HasFilteredCommands);
+            Assert.Equal(3, qc.GroupedFilteredCommands.Count);
+            Assert.Equal(["AT Commands", "Diagnostics", "Modbus RTU"], qc.GroupedFilteredCommands.Select(g => g.GroupName).ToArray());
+
+            // Create an ungrouped HEX command -> invalid HEX must be rejected without closing editor.
+            qc.OpenNewEditor();
+            Assert.True(qc.IsEditorOpen);
+            qc.NewCmdName = "Bad Hex";
+            qc.NewCmdPayload = "ZZ 1";
+            qc.EditorModeIndex = 1; // HEX
+            var beforeCount = qc.Commands.Count;
+            qc.SaveQuickCommand();
+            Assert.Equal(beforeCount, qc.Commands.Count);
+            Assert.True(qc.IsEditorOpen);
+
+            // Fix HEX payload -> saves cleanly, closes editor, ungrouped bucket sorts last.
+            qc.NewCmdName = "Valid Frame";
+            qc.NewCmdPayload = "AA 55 01";
+            qc.NewCmdGroup = "";
+            qc.SaveQuickCommand();
+            Assert.False(qc.IsEditorOpen);
+            Assert.Equal(beforeCount + 1, qc.Commands.Count);
+            Assert.Equal(string.Empty, qc.GroupedFilteredCommands.Last().GroupName);
+            Assert.False(qc.GroupedFilteredCommands.Last().HasGroupName);
+
+            // Edit in-place updates tags and preserves Id.
+            var created = qc.Commands.Last();
+            var originalId = created.Id;
+            qc.BeginEditQuickCommand(created);
+            Assert.True(qc.IsEditorOpen);
+            Assert.True(qc.IsEditingExisting);
+            qc.NewCmdName = "Edited Frame";
+            qc.NewCmdLineEnding = "LF";
+            qc.NewCmdGroup = "Custom";
+            qc.SaveQuickCommand();
+            Assert.Equal(originalId, created.Id);
+            Assert.Equal("Edited Frame", created.DisplayName);
+            Assert.Equal("LF", created.EolTag);
+            Assert.True(created.HasEolTag);
+
+            // Export JSON + Import both HaGemiSerial and portable { body, mode, eol, group } schemas.
+            var exported = qc.ExportToJson();
+            Assert.Contains("\"version\": 1", exported, StringComparison.Ordinal);
+            var portableJson = """
+            {
+              "version": 1,
+              "items": [
+                { "name": "Portable Ping", "body": "PING", "mode": "ascii", "eol": "crlf", "group": "Portable" },
+                { "name": "Portable Hex", "body": "01 02 03", "mode": "hex", "eol": "none", "group": "" }
+              ]
+            }
+            """;
+            var importedCount = qc.ImportFromJson(portableJson);
+            Assert.Equal(2, importedCount);
+            Assert.Contains(qc.Commands, c => c.Name == "Portable Ping" && c.GroupName == "Portable" && c.EolTag == "CRLF");
+            Assert.Contains(qc.Commands, c => c.Name == "Portable Hex" && c.IsHex && !c.HasEolTag);
+
+            // Deleting the command currently open in editor closes the editor safely.
+            var toDelete = qc.Commands.First(c => c.Name == "Portable Ping");
+            qc.BeginEditQuickCommand(toDelete);
+            Assert.True(qc.IsEditorOpen);
+            qc.DeleteQuickCommand(toDelete);
+            Assert.False(qc.IsEditorOpen);
+            Assert.DoesNotContain(toDelete, qc.Commands);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
+    }
 }

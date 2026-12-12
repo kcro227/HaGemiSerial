@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using HaGemiSerial.App.Services;
@@ -170,32 +171,83 @@ public sealed partial class QuickCommandItemViewModel : ObservableObject
     public string Id { get; }
 
     [ObservableProperty] private string _groupName;
-    [ObservableProperty] private string _name;
-    [ObservableProperty] private string _payload;
-    [ObservableProperty] private bool _isHex;
-    [ObservableProperty] private string _lineEnding;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayName))] private string _name;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DisplayPayload))] private string _payload;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FormatBadge))] private bool _isHex;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(EolTag)), NotifyPropertyChangedFor(nameof(HasEolTag))] private string _lineEnding;
     [ObservableProperty] private bool _enableEscape;
-    [ObservableProperty] private string _checksumMode;
-    [ObservableProperty] private string _waitForKeyword;
-    [ObservableProperty] private int _waitTimeoutMs;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChecksumTag)), NotifyPropertyChangedFor(nameof(ChecksumShortTag))] private string _checksumMode;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasWaitKeyword)), NotifyPropertyChangedFor(nameof(WaitHint))] private string _waitForKeyword;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(WaitHint))] private int _waitTimeoutMs;
 
     public QuickCommandItemViewModel(QuickCommandItem item)
     {
-        Id = item.Id;
-        _groupName = item.GroupName;
-        _name = item.Name;
-        _payload = item.Payload;
+        Id = string.IsNullOrWhiteSpace(item.Id) ? Guid.NewGuid().ToString("N") : item.Id;
+        _groupName = item.GroupName ?? string.Empty;
+        _name = item.Name ?? string.Empty;
+        _payload = item.Payload ?? string.Empty;
         _isHex = item.IsHex;
-        _lineEnding = item.LineEnding;
+        _lineEnding = NormalizeLineEnding(item.LineEnding);
         _enableEscape = item.EnableEscape;
-        _checksumMode = item.ChecksumMode;
-        _waitForKeyword = item.WaitForKeyword;
+        _checksumMode = string.IsNullOrWhiteSpace(item.ChecksumMode) ? "None" : item.ChecksumMode;
+        _waitForKeyword = item.WaitForKeyword ?? string.Empty;
         _waitTimeoutMs = item.WaitTimeoutMs > 0 ? item.WaitTimeoutMs : 1000;
     }
 
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "(未命名)" : Name;
+    public string DisplayPayload => string.IsNullOrWhiteSpace(Payload) ? "(空)" : Payload;
     public string FormatBadge => IsHex ? "HEX" : "ASCII";
+    public string EolTag => LineEnding switch
+    {
+        "LF" => "LF",
+        "CR" => "CR",
+        "CRLF" => "CRLF",
+        _ => string.Empty,
+    };
+    public bool HasEolTag => !string.IsNullOrEmpty(EolTag);
+    public bool HasChecksumTag => !string.IsNullOrWhiteSpace(ChecksumMode)
+        && !string.Equals(ChecksumMode, "None", StringComparison.OrdinalIgnoreCase);
+    public string ChecksumShortTag => !HasChecksumTag
+        ? string.Empty
+        : ChecksumMode.StartsWith("CRC", StringComparison.OrdinalIgnoreCase)
+            ? "CRC"
+            : ChecksumMode;
     public bool HasWaitKeyword => !string.IsNullOrWhiteSpace(WaitForKeyword);
     public string WaitHint => HasWaitKeyword ? $"等待 \"{WaitForKeyword}\" ({WaitTimeoutMs}ms)" : string.Empty;
+
+    public static string NormalizeLineEnding(string? lineEnding)
+    {
+        if (string.IsNullOrWhiteSpace(lineEnding))
+        {
+            return "None";
+        }
+
+        return lineEnding.Trim().ToUpperInvariant() switch
+        {
+            "LF" or "\\N" => "LF",
+            "CR" or "\\R" => "CR",
+            "CRLF" or "\\R\\N" => "CRLF",
+            _ => "None",
+        };
+    }
+
+    public void UpdateFrom(
+        string groupName,
+        string name,
+        string payload,
+        bool isHex,
+        string lineEnding,
+        string waitForKeyword,
+        int waitTimeoutMs)
+    {
+        GroupName = groupName;
+        Name = name;
+        Payload = payload;
+        IsHex = isHex;
+        LineEnding = NormalizeLineEnding(lineEnding);
+        WaitForKeyword = waitForKeyword;
+        WaitTimeoutMs = Math.Clamp(waitTimeoutMs, 100, 30_000);
+    }
 
     public QuickCommandItem ToModel() => new()
     {
@@ -210,6 +262,23 @@ public sealed partial class QuickCommandItemViewModel : ObservableObject
         WaitForKeyword = WaitForKeyword,
         WaitTimeoutMs = WaitTimeoutMs,
     };
+}
+
+public sealed class QuickCommandGroupViewModel
+{
+    public QuickCommandGroupViewModel(string groupName, bool isFirstGroup, IEnumerable<QuickCommandItemViewModel> items)
+    {
+        GroupName = groupName;
+        IsFirstGroup = isFirstGroup;
+        Items = new ObservableCollection<QuickCommandItemViewModel>(items);
+    }
+
+    public string GroupName { get; }
+    public bool HasGroupName => !string.IsNullOrWhiteSpace(GroupName);
+    public bool IsFirstGroup { get; }
+    public string GroupHeaderDisplay => GroupName.ToUpperInvariant();
+    public Thickness HeaderMargin => IsFirstGroup ? new Thickness(2, 0, 0, 4) : new Thickness(2, 8, 0, 4);
+    public ObservableCollection<QuickCommandItemViewModel> Items { get; }
 }
 
 public sealed partial class AutoReplyRuleItemViewModel : ObservableObject
