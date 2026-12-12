@@ -7,6 +7,7 @@ using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Framing;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Terminal;
 
 namespace HaGemiSerial.Core.Sessions;
 
@@ -106,6 +107,13 @@ public sealed class SerialSession : IAsyncDisposable
     }
 
     public SlabRingBuffer RingBuffer => _ringBuffer;
+    public Vt100ScreenBuffer TerminalScreen { get; } = new();
+    public bool TerminalScreenEnabled
+    {
+        get => Volatile.Read(ref _terminalScreenEnabled) != 0;
+        set => Volatile.Write(ref _terminalScreenEnabled, value ? 1 : 0);
+    }
+    private int _terminalScreenEnabled;
     public FramingOptions FramingOptions => _framer.Options;
     public SerialPortSettings CurrentSettings => _settings;
     public SerialPinStates PinStates => _pinStates;
@@ -589,6 +597,11 @@ public sealed class SerialSession : IAsyncDisposable
                 if (bytesRead > 0)
                 {
                     Interlocked.Add(ref _totalRxBytes, bytesRead);
+                    if (Volatile.Read(ref _terminalScreenEnabled) != 0)
+                    {
+                        TerminalScreen.Feed(readBuffer.AsSpan(0, bytesRead));
+                    }
+
                     _framer.Feed(readBuffer.AsSpan(0, bytesRead), nowTicks, CollectFrame);
                 }
                 else

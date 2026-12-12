@@ -4,6 +4,7 @@ using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Terminal;
 using Xunit;
 
 namespace HaGemiSerial.Tests.App;
@@ -493,5 +494,32 @@ public sealed class ParityBehaviorTests
         {
             dir.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void Vt100ScreenBuffer_HandlesCarriageReturnOverwrite_AnsiColor_SplitEscape_AndClearScreen()
+    {
+        var vt = new Vt100ScreenBuffer(cols: 40, rows: 10);
+
+        // Progress bar overwrite with \r
+        vt.FeedText("Progress 10%\rProgress 100%\r\n");
+        // Split CSI color across two chunks + backspace
+        vt.FeedText("\x1b[3");
+        vt.FeedText("1mERRX\b!\x1b[0m");
+
+        var snap = new List<TerminalCell[]>();
+        vt.SnapshotViewport(0, 10, snap, out var total, out var curRow, out var curCol);
+        Assert.Equal(2, total);
+        Assert.Equal("Progress 100%", Vt100ScreenBuffer.RowToTrimmedString(snap[0]));
+        Assert.Equal("ERR!", Vt100ScreenBuffer.RowToTrimmedString(snap[1]));
+        Assert.Equal("#F14C4C", snap[1][0].ForegroundHex);
+        Assert.Equal(1, curRow);
+        Assert.Equal(4, curCol);
+
+        // Clear screen CSI 2J
+        vt.FeedText("\x1b[2JReady");
+        vt.SnapshotViewport(0, 10, snap, out total, out curRow, out curCol);
+        Assert.Equal(1, total);
+        Assert.Equal("Ready", Vt100ScreenBuffer.RowToTrimmedString(snap[0]));
     }
 }

@@ -663,6 +663,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     {
         if (!_session.IsValueCreated) return;
         RingBuffer.Clear();
+        Session.TerminalScreen.Clear();
         Session.ResetStats();
         LineCount = 0;
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
@@ -686,6 +687,26 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         }
 
         IsTerminalMode = !IsTerminalMode;
+        Session.TerminalScreenEnabled = IsTerminalMode;
+        if (IsTerminalMode && Session.TerminalScreen.GetTotalLineCount() <= 1 && RingBuffer.GetStats().Count > 0)
+        {
+            var stats = RingBuffer.GetStats();
+            var start = Math.Max(0, stats.Count - 48);
+            var scratch = new byte[4096];
+            for (var i = start; i < stats.Count; i++)
+            {
+                if (RingBuffer.TryCopyFrame(i, scratch, out _, out var copied) && copied > 0)
+                {
+                    Session.TerminalScreen.Feed(scratch.AsSpan(0, copied));
+                    if (scratch[copied - 1] != (byte)'\n')
+                    {
+                        Session.TerminalScreen.Feed("\r\n"u8);
+                    }
+                }
+            }
+        }
+
+        RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task SendRawTerminalBytesAsync(byte[] bytes)
@@ -698,6 +719,10 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         try
         {
             await Session.SendAsync(bytes);
+            if (IsTerminalMode)
+            {
+                Session.TerminalScreen.Feed(bytes);
+            }
             RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)

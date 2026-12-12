@@ -10,6 +10,7 @@ using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Terminal;
 using HaGemiSerial.Protocols.Escaping;
 
 namespace HaGemiSerial.App.Controls;
@@ -39,6 +40,10 @@ public sealed class VirtualTerminalControl : Control
 
     private SlabRingBuffer? _ringBuffer;
     private HighlightEngine? _highlightEngine;
+    private Vt100ScreenBuffer? _terminalScreen;
+    private readonly List<TerminalCell[]> _vtSnapshot = [];
+    private long _lastVtVersion = -1;
+    private CancellationTokenSource? _searchCts;
 
     private long _lastRenderedVersion = -1;
     private int _frozenLineCount;
@@ -115,7 +120,15 @@ public sealed class VirtualTerminalControl : Control
     public bool IsInteractiveTerminalMode
     {
         get => _isInteractiveTerminalMode;
-        set { if (_isInteractiveTerminalMode != value) { _isInteractiveTerminalMode = value; InvalidateVisual(); } }
+        set
+        {
+            if (_isInteractiveTerminalMode != value)
+            {
+                _isInteractiveTerminalMode = value;
+                SyncVtScreenSize();
+                RefreshFromBuffer(force: true);
+            }
+        }
     }
 
     public void ApplyDisplayOptions(
@@ -214,17 +227,21 @@ public sealed class VirtualTerminalControl : Control
     public int SearchMatchCount => _searchMatches.Count;
     public int CurrentSearchMatchNumber => _currentSearchMatchIdx >= 0 ? _currentSearchMatchIdx + 1 : 0;
 
-    public void Attach(SlabRingBuffer? ringBuffer, HighlightEngine? highlightEngine)
+    public void Attach(SlabRingBuffer? ringBuffer, HighlightEngine? highlightEngine, Vt100ScreenBuffer? terminalScreen = null)
     {
         _ringBuffer = ringBuffer;
         _highlightEngine = highlightEngine;
+        _terminalScreen = terminalScreen;
         _lastRenderedVersion = -1;
+        _lastVtVersion = -1;
         _autoScroll = true;
         _scrollOffsetRow = 0;
+        _searchCts?.Cancel();
         _searchMatches.Clear();
         _searchQuery = string.Empty;
         _currentSearchMatchIdx = -1;
         ClearSelection();
+        SyncVtScreenSize();
         RefreshFromBuffer(force: true);
     }
 
@@ -297,7 +314,7 @@ public sealed class VirtualTerminalControl : Control
     /// </summary>
     public void RefreshFromBuffer(bool force = false)
     {
-        if (_ringBuffer is null)
+        if (_ringBuffer is null && _terminalScreen is null)
         {
             return;
         }
@@ -307,13 +324,27 @@ public sealed class VirtualTerminalControl : Control
             return;
         }
 
-        var ver = _ringBuffer.Version;
-        if (!force && ver == _lastRenderedVersion)
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
         {
-            return;
+            var vtVer = _terminalScreen.Version;
+            if (!force && vtVer == _lastVtVersion)
+            {
+                return;
+            }
+
+            _lastVtVersion = vtVer;
+        }
+        else if (_ringBuffer is not null)
+        {
+            var ver = _ringBuffer.Version;
+            if (!force && ver == _lastRenderedVersion)
+            {
+                return;
+            }
+
+            _lastRenderedVersion = ver;
         }
 
-        _lastRenderedVersion = ver;
         var total = GetEffectiveTotalLines();
         var visible = GetVisibleLineCount();
         var maxOffset = Math.Max(0, total - visible);
@@ -389,6 +420,99 @@ public sealed class VirtualTerminalControl : Control
         _currentSearchMatchIdx = forward ? _searchMatches.Count - 1 : 0;
         ScrollToRowCentered(_searchMatches[_currentSearchMatchIdx]);
         return (_searchMatches.Count, _currentSearchMatchIdx + 1);
+    }
+
+    public async Task<(int MatchCount, int CurrentNumber)> SearchAsync(string query, bool forward = true)
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var ct = cts.Token;
+
+        _searchQuery = query ?? string.Empty;
+        _searchMatches.Clear();
+        _currentSearchMatchIdx = -1;
+
+        if (string.IsNullOrWhiteSpace(_searchQuery) || _ringBuffer is null)
+        {
+            InvalidateVisual();
+            return (0, 0);
+        }
+
+        var rb = _ringBuffer;
+        var needle = _searchQuery;
+        var isHex = _isHexMode;
+        var enc = _encoding;
+        var total = GetEffectiveTotalLines();
+        var scanStart = Math.Max(0, total - 250_000);
+
+        List<int> hits;
+        try
+        {
+            hits = await Task.Run(() =>
+            {
+                var found = new List<int>();
+                var localScratch = new byte[8192];
+                for (var i = scanStart; i < total; i++)
+                {
+                    if ((i & 0x3FF) == 0 && ct.IsCancellationRequested)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                    }
+
+                    if (!rb.TryCopyFrame(i, localScratch, out _, out var copied))
+                    {
+                        continue;
+                    }
+
+                    var text = isHex
+                        ? FormatHexInline(localScratch.AsSpan(0, copied))
+                        : enc.GetString(localScratch, 0, copied);
+                    if (text.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found.Add(i);
+                    }
+                }
+
+                return found;
+            }, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return (_searchMatches.Count, _currentSearchMatchIdx >= 0 ? _currentSearchMatchIdx + 1 : 0);
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            return (_searchMatches.Count, _currentSearchMatchIdx >= 0 ? _currentSearchMatchIdx + 1 : 0);
+        }
+
+        _searchMatches.Clear();
+        _searchMatches.AddRange(hits);
+        if (_searchMatches.Count == 0)
+        {
+            InvalidateVisual();
+            return (0, 0);
+        }
+
+        _currentSearchMatchIdx = forward ? _searchMatches.Count - 1 : 0;
+        ScrollToRowCentered(_searchMatches[_currentSearchMatchIdx]);
+        return (_searchMatches.Count, _currentSearchMatchIdx + 1);
+    }
+
+    private static string FormatHexInline(ReadOnlySpan<byte> data)
+    {
+        if (data.IsEmpty) return string.Empty;
+        var hex = Convert.ToHexString(data);
+        var sb = new StringBuilder(data.Length * 3);
+        for (var i = 0; i < hex.Length; i += 2)
+        {
+            if (i > 0) sb.Append(' ');
+            sb.Append(hex[i]).Append(hex[i + 1]);
+        }
+
+        return sb.ToString();
     }
 
     public (int MatchCount, int CurrentNumber) NavigateSearch(bool next)
@@ -501,6 +625,12 @@ public sealed class VirtualTerminalControl : Control
 
         // Fill terminal recess background
         context.FillRectangle(_bgBrush, new Rect(0, 0, bounds.Width, bounds.Height));
+
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            RenderVt100Screen(context, bounds);
+            return;
+        }
 
         if (_ringBuffer is null)
         {
@@ -775,6 +905,83 @@ public sealed class VirtualTerminalControl : Control
         }
     }
 
+    private void RenderVt100Screen(DrawingContext context, Rect bounds)
+    {
+        if (_terminalScreen is null)
+        {
+            return;
+        }
+
+        var visibleLines = GetVisibleLineCount();
+        var total = _terminalScreen.GetTotalLineCount();
+        var (firstRow, lastRow, startY) = ComputeViewportRows(total, visibleLines, bounds.Height);
+        var rowCount = Math.Max(1, lastRow - firstRow + 1);
+        _terminalScreen.SnapshotViewport(firstRow, rowCount, _vtSnapshot, out _, out var cursorAbsRow, out var cursorCol);
+
+        var y = startY;
+        var runSb = new StringBuilder(128);
+        for (var idx = 0; idx < _vtSnapshot.Count; idx++)
+        {
+            if (y > bounds.Height)
+            {
+                break;
+            }
+
+            var absRow = firstRow + idx;
+            var cells = _vtSnapshot[idx];
+            var lastNonSpace = cells.Length - 1;
+            while (lastNonSpace >= 0 && cells[lastNonSpace].Glyph == ' ' && cells[lastNonSpace].BackgroundHex is null)
+            {
+                lastNonSpace--;
+            }
+
+            var cx = LeftPadding;
+            var col = 0;
+            while (col <= lastNonSpace && cx < bounds.Width + 64)
+            {
+                var fgHex = cells[col].ForegroundHex;
+                var bgHex = cells[col].BackgroundHex;
+                var bold = cells[col].IsBold;
+                runSb.Clear();
+                while (col <= lastNonSpace
+                       && cells[col].ForegroundHex == fgHex
+                       && cells[col].BackgroundHex == bgHex
+                       && cells[col].IsBold == bold)
+                {
+                    runSb.Append(cells[col].Glyph);
+                    col++;
+                }
+
+                var runText = runSb.ToString();
+                var fgBrush = !string.IsNullOrEmpty(fgHex) ? GetCachedBrush(fgHex, "#E7E7E7") : _rxBrush;
+                var bgBrush = !string.IsNullOrEmpty(bgHex) ? GetCachedBrush(bgHex, "#264F78") : null;
+                var tf = bold ? _cachedBoldTypeface : _cachedRegularTypeface;
+                cx = DrawTextRun(context, runText, cx, y, fgBrush, bgBrush, tf);
+            }
+
+            if (absRow == cursorAbsRow)
+            {
+                var cursorX = LeftPadding + cursorCol * _charWidth;
+                DrawTerminalCursor(context, Math.Min(cursorX, bounds.Width - Math.Max(8, _charWidth) - 4), y);
+            }
+
+            y += _lineHeight;
+        }
+    }
+
+    private void SyncVtScreenSize()
+    {
+        if (_terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40)
+        {
+            return;
+        }
+
+        EnsureFontMetrics();
+        var cols = Math.Max(20, (int)Math.Floor((Bounds.Width - LeftPadding * 2) / Math.Max(5.0, _charWidth)));
+        var rows = Math.Max(5, GetVisibleLineCount());
+        _terminalScreen.Resize(cols, rows);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -925,6 +1132,7 @@ public sealed class VirtualTerminalControl : Control
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
+        SyncVtScreenSize();
         if (_autoScroll)
         {
             JumpToBottom();
@@ -1289,6 +1497,11 @@ public sealed class VirtualTerminalControl : Control
 
     private int GetEffectiveTotalLines()
     {
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            return _terminalScreen.GetTotalLineCount();
+        }
+
         if (_ringBuffer is null)
         {
             return 0;

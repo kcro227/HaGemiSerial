@@ -132,7 +132,7 @@ public partial class EditorGroupView : UserControl
 
         if (_activeSession.HasTerminal)
         {
-            TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine);
+            TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
         }
         SyncTerminalFlags();
         ApplyTerminalTheme();
@@ -221,7 +221,7 @@ public partial class EditorGroupView : UserControl
         switch (e.PropertyName)
         {
             case nameof(SessionDocumentViewModel.HasTerminal) when _activeSession.HasTerminal:
-                TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine);
+                TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
                 break;
             case nameof(SessionDocumentViewModel.IsHexDisplay):
                 TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
@@ -268,12 +268,19 @@ public partial class EditorGroupView : UserControl
         SearchBox.SelectAll();
     }
 
-    private void OnVmSearch(object? sender, (string Query, bool Forward) args)
+    private async void OnVmSearch(object? sender, (string Query, bool Forward) args)
     {
-        var (count, current) = TerminalControl.Search(args.Query, args.Forward);
-        if (_activeSession is not null)
+        try
         {
-            _activeSession.SearchMatchBadge = count > 0 ? $"{current}/{count}" : (string.IsNullOrWhiteSpace(args.Query) ? "—" : "0/0");
+            var (count, current) = await TerminalControl.SearchAsync(args.Query, args.Forward);
+            if (_activeSession is not null)
+            {
+                _activeSession.SearchMatchBadge = count > 0 ? $"{current}/{count}" : (string.IsNullOrWhiteSpace(args.Query) ? "—" : "0/0");
+            }
+        }
+        catch
+        {
+            // Ignore superseded/canceled search
         }
     }
 
