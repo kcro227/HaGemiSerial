@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -123,6 +124,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     }
 
     public string Id { get; }
+    public ObservableCollection<SerialPortInfo> AvailablePorts => _deps.AvailablePorts;
     public SlabRingBuffer RingBuffer => Session.RingBuffer;
     public HighlightEngine HighlightEngine => _deps.HighlightEngine;
     public SerialSession Session => _session.Value;

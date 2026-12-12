@@ -21,6 +21,7 @@ internal enum VisualVerificationScene
     SplitResized,
     SplitClosed,
     SplitVertical,
+    MultiSplit3Pane,
     FilesEmpty,
     SettingsTheme,
     OceanGlassSettings,
@@ -189,7 +190,14 @@ internal sealed class VisualVerificationOptions
             }
         }
 
-        if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
+        if (Scene == VisualVerificationScene.MultiSplit3Pane)
+        {
+            // Real 3-pane VS Code L-layout: Left | Top-Right / Bottom-Right
+            viewModel.SplitFocusedPaneRight();
+            var rightGroup = viewModel.SecondaryGroup;
+            viewModel.SplitPaneByDirection(rightGroup, sourceTab: null, SplitDropDirection.Bottom);
+        }
+        else if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
         {
             viewModel.AddNewSession();
             if (viewModel.ActiveSession is not null)

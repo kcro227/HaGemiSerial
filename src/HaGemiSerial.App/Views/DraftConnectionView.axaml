@@ -45,7 +45,7 @@
     </Style>
   </UserControl.Styles>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <Border Name="ViewportInset" Padding="24,72,24,24">
+    <Border Name="ViewportInset" Padding="20,20,20,20">
       <StackPanel MaxWidth="460" Spacing="10">
         <TextBlock Text="{DynamicResource Loc.Draft.Title}" FontSize="18" FontWeight="SemiBold" LineHeight="24"
                    Foreground="{DynamicResource Brush.TextPrimary}" />
@@ -55,7 +55,7 @@
           <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.PortSection}" />
           <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
                     AutomationProperties.Name="{DynamicResource Loc.Connections.PortSection}"
-                    ItemsSource="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AvailablePorts}"
+                    ItemsSource="{Binding AvailablePorts}"
                     SelectedItem="{Binding SelectedPort, Mode=TwoWay}" />
         </Grid>
         <StackPanel>

@@ -17,6 +17,7 @@ public partial class EditorGroupView : UserControl
     private EditorGroupViewModel? _groupVm;
     private SessionDocumentViewModel? _activeSession;
     private bool _updatingScrollBar;
+    internal bool IsReparenting { get; set; }
 
     private readonly TabDragSplitController _tabDragController;
     private readonly TxSashController _txSashController;
@@ -130,6 +131,7 @@ public partial class EditorGroupView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        ThemeService.ThemeUpdated -= OnThemeUpdated;
         ThemeService.ThemeUpdated += OnThemeUpdated;
         if (_groupVm is null && DataContext is EditorGroupViewModel group)
         {
@@ -155,6 +157,12 @@ public partial class EditorGroupView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        if (IsReparenting)
+        {
+            base.OnDetachedFromVisualTree(e);
+            return;
+        }
+
         _tabDragController.StopAnimation();
         ThemeService.ThemeUpdated -= OnThemeUpdated;
         if (_groupVm is not null)

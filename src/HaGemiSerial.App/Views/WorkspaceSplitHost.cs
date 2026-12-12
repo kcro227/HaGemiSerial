@@ -13,11 +13,11 @@ using HaGemiSerial.App.ViewModels;
 namespace HaGemiSerial.App.Views;
 
 /// <summary>
-/// VS Code-style recursive binary split workspace host.
-/// Renders arbitrary multi-pane horizontal/vertical split trees from <see cref="MainWindowViewModel.RootSplitNode"/>,
-/// pools <see cref="EditorGroupView"/> instances by GroupId so Skia terminals never reset on split/merge,
-/// provides distraction-free transparent resize sashes (no blue highlight bar), and drives the workspace-wide
-/// spring-damper 5-zone cross-pane tab drag-to-split overlay.
+/// VS Code-style N-ary recursive split workspace host.
+/// Renders arbitrary horizontal/vertical multi-pane trees from <see cref="MainWindowViewModel.RootSplitNode"/>,
+/// preserves live <see cref="EditorGroupView"/> instances across reparenting without detaching Skia terminals,
+/// resets Grid.Row/Grid.Column cleanly on reuse, provides transparent per-pair splitters (no blue bar),
+/// and drives the workspace-wide spring-damper 5-zone cross-pane tab drag-to-split overlay.
 /// </summary>
 public sealed class WorkspaceSplitHost : Panel
 {
@@ -34,7 +34,7 @@ public sealed class WorkspaceSplitHost : Panel
     private readonly TextBlock _dragTabGhostLabel;
 
     private readonly Dictionary<string, EditorGroupView> _viewPool = new(StringComparer.Ordinal);
-    private readonly Dictionary<WorkspaceBranchNode, Grid> _branchGrids = [];
+    private readonly Dictionary<WorkspaceSplitGroupNode, Grid> _groupGrids = [];
     private MainWindowViewModel? _vm;
 
     // Cross-pane spring-damper drop preview state
@@ -199,20 +199,23 @@ public sealed class WorkspaceSplitHost : Panel
             return;
         }
 
-        // Detach all pooled views from old parent grids before rebuilding so Avalonia never complains
-        foreach (var view in _viewPool.Values)
-        {
-            DetachFromParent(view);
-        }
-
-        _treeHost.Child = null;
-        _branchGrids.Clear();
-
         var liveIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in _vm.EditorGroups)
         {
             liveIds.Add(group.GroupId);
         }
+
+        // Preserve live views across reparenting so Skia terminals & active sessions never tear down
+        foreach (var (id, view) in _viewPool)
+        {
+            view.IsReparenting = liveIds.Contains(id);
+            DetachFromParent(view);
+            Grid.SetRow(view, 0);
+            Grid.SetColumn(view, 0);
+        }
+
+        _treeHost.Child = null;
+        _groupGrids.Clear();
 
         foreach (var staleKey in _viewPool.Keys.Where(k => !liveIds.Contains(k)).ToList())
         {
@@ -221,6 +224,11 @@ public sealed class WorkspaceSplitHost : Panel
 
         var newlyCreated = new List<EditorGroupView>();
         _treeHost.Child = BuildNodeVisual(_vm.RootSplitNode, newlyCreated);
+
+        foreach (var view in _viewPool.Values)
+        {
+            view.IsReparenting = false;
+        }
 
         if (App.VisualVerification is null && _vm.IsSplitActive && newlyCreated.Count > 0)
         {
@@ -275,67 +283,98 @@ public sealed class WorkspaceSplitHost : Panel
                 view.DataContext = leaf.Group;
             }
 
+            // Always reset stale Grid coordinates before inserting into a new parent Grid
+            Grid.SetRow(view, 0);
+            Grid.SetColumn(view, 0);
             return view;
         }
 
-        var branch = (WorkspaceBranchNode)node;
+        var group = (WorkspaceSplitGroupNode)node;
+        group.NormalizeWeights();
         var grid = new Grid { ClipToBounds = false };
-        var ratio = Math.Clamp(branch.Ratio, 0.15, 0.85);
+        var childVisuals = new List<Control>(group.Children.Count);
 
-        var firstVisual = BuildNodeVisual(branch.First, newlyCreated);
-        var secondVisual = BuildNodeVisual(branch.Second, newlyCreated);
-        var splitter = CreateBranchSplitter(branch, grid, firstVisual);
-
-        if (branch.IsVertical)
+        for (var i = 0; i < group.Children.Count; i++)
         {
-            grid.RowDefinitions.Add(new RowDefinition(ratio, GridUnitType.Star));
-            grid.RowDefinitions.Add(new RowDefinition(6, GridUnitType.Pixel));
-            grid.RowDefinitions.Add(new RowDefinition(1.0 - ratio, GridUnitType.Star));
-            Grid.SetRow(firstVisual, 0);
-            Grid.SetRow(splitter, 1);
-            Grid.SetRow(secondVisual, 2);
-        }
-        else
-        {
-            grid.ColumnDefinitions.Add(new ColumnDefinition(ratio, GridUnitType.Star));
-            grid.ColumnDefinitions.Add(new ColumnDefinition(6, GridUnitType.Pixel));
-            grid.ColumnDefinitions.Add(new ColumnDefinition(1.0 - ratio, GridUnitType.Star));
-            Grid.SetColumn(firstVisual, 0);
-            Grid.SetColumn(splitter, 1);
-            Grid.SetColumn(secondVisual, 2);
+            var visual = BuildNodeVisual(group.Children[i], newlyCreated);
+            Grid.SetRow(visual, 0);
+            Grid.SetColumn(visual, 0);
+            childVisuals.Add(visual);
         }
 
-        grid.Children.Add(firstVisual);
-        grid.Children.Add(splitter);
-        grid.Children.Add(secondVisual);
-        _branchGrids[branch] = grid;
+        for (var i = 0; i < group.Children.Count; i++)
+        {
+            var weight = Math.Max(0.08, group.Weights[i]);
+            var cellIdx = i * 2;
+            if (group.IsVertical)
+            {
+                grid.RowDefinitions.Add(new RowDefinition(weight, GridUnitType.Star));
+                Grid.SetRow(childVisuals[i], cellIdx);
+            }
+            else
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition(weight, GridUnitType.Star));
+                Grid.SetColumn(childVisuals[i], cellIdx);
+            }
+
+            grid.Children.Add(childVisuals[i]);
+
+            if (i + 1 < group.Children.Count)
+            {
+                var splitterIdx = cellIdx + 1;
+                var splitter = CreateGroupSplitter(group, grid, i, childVisuals[i], childVisuals[i + 1]);
+                if (group.IsVertical)
+                {
+                    grid.RowDefinitions.Add(new RowDefinition(6, GridUnitType.Pixel));
+                    Grid.SetRow(splitter, splitterIdx);
+                }
+                else
+                {
+                    grid.ColumnDefinitions.Add(new ColumnDefinition(6, GridUnitType.Pixel));
+                    Grid.SetColumn(splitter, splitterIdx);
+                }
+
+                grid.Children.Add(splitter);
+            }
+        }
+
+        _groupGrids[group] = grid;
         return grid;
     }
 
-    private Border CreateBranchSplitter(WorkspaceBranchNode branch, Grid branchGrid, Control firstVisual)
+    private Border CreateGroupSplitter(
+        WorkspaceSplitGroupNode group,
+        Grid groupGrid,
+        int leftChildIndex,
+        Control leftVisual,
+        Control rightVisual)
     {
         // Distraction-free transparent resize sash (NO blue highlight bar on hover/drag!)
         var splitter = new Border
         {
             Background = Brushes.Transparent,
-            Cursor = branch.IsVertical ? CursorVertical : CursorHorizontal,
-            Width = branch.IsVertical ? double.NaN : 6,
-            Height = branch.IsVertical ? 6 : double.NaN,
-            Margin = branch.IsVertical ? new Thickness(4, 0) : new Thickness(0, 4),
+            Cursor = group.IsVertical ? CursorVertical : CursorHorizontal,
+            Width = group.IsVertical ? double.NaN : 6,
+            Height = group.IsVertical ? 6 : double.NaN,
+            Margin = group.IsVertical ? new Thickness(4, 0) : new Thickness(0, 4),
         };
-        ToolTip.SetTip(splitter, "拖动调整分栏比例（双击恢复 50/50）");
+        ToolTip.SetTip(splitter, "拖动调整分栏比例（双击均分全部同向分栏）");
 
         var dragging = false;
         double startPos = 0;
-        double startFirstSize = 0;
+        double startLeftSize = 0;
+        double startRightSize = 0;
+        double pairWeightSum = 0;
 
         splitter.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             dragging = true;
-            var pos = e.GetPosition(branchGrid);
-            startPos = branch.IsVertical ? pos.Y : pos.X;
-            startFirstSize = branch.IsVertical ? firstVisual.Bounds.Height : firstVisual.Bounds.Width;
+            var pos = e.GetPosition(groupGrid);
+            startPos = group.IsVertical ? pos.Y : pos.X;
+            startLeftSize = group.IsVertical ? leftVisual.Bounds.Height : leftVisual.Bounds.Width;
+            startRightSize = group.IsVertical ? rightVisual.Bounds.Height : rightVisual.Bounds.Width;
+            pairWeightSum = group.Weights[leftChildIndex] + group.Weights[leftChildIndex + 1];
             e.Pointer.Capture(splitter);
             e.Handled = true;
         };
@@ -343,13 +382,15 @@ public sealed class WorkspaceSplitHost : Panel
         splitter.PointerMoved += (_, e) =>
         {
             if (!dragging) return;
-            var pos = e.GetPosition(branchGrid);
-            var total = Math.Max(1.0, (branch.IsVertical ? branchGrid.Bounds.Height : branchGrid.Bounds.Width) - 6.0);
-            var minPane = Math.Min(branch.IsVertical ? 120.0 : 150.0, total * 0.35);
-            var delta = (branch.IsVertical ? pos.Y : pos.X) - startPos;
-            var wantFirst = Math.Clamp(startFirstSize + delta, minPane, Math.Max(minPane, total - minPane));
-            var nextRatio = Math.Clamp(wantFirst / total, 0.15, 0.85);
-            ApplyBranchRatio(branch, branchGrid, nextRatio);
+            var pos = e.GetPosition(groupGrid);
+            var pairPx = Math.Max(1.0, startLeftSize + startRightSize);
+            var minPanePx = Math.Min(group.IsVertical ? 110.0 : 140.0, pairPx * 0.35);
+            var delta = (group.IsVertical ? pos.Y : pos.X) - startPos;
+            var wantLeftPx = Math.Clamp(startLeftSize + delta, minPanePx, Math.Max(minPanePx, pairPx - minPanePx));
+            var leftFrac = Math.Clamp(wantLeftPx / pairPx, 0.12, 0.88);
+            group.Weights[leftChildIndex] = pairWeightSum * leftFrac;
+            group.Weights[leftChildIndex + 1] = pairWeightSum * (1.0 - leftFrac);
+            ApplyGroupWeightsToGrid(group, groupGrid);
         };
 
         splitter.PointerReleased += (_, e) =>
@@ -364,34 +405,43 @@ public sealed class WorkspaceSplitHost : Panel
 
         splitter.DoubleTapped += (_, e) =>
         {
-            ApplyBranchRatio(branch, branchGrid, 0.5);
+            group.EqualizeWeights();
+            ApplyGroupWeightsToGrid(group, groupGrid);
             e.Handled = true;
         };
 
         return splitter;
     }
 
-    private static void ApplyBranchRatio(WorkspaceBranchNode branch, Grid grid, double ratio)
+    private static void ApplyGroupWeightsToGrid(WorkspaceSplitGroupNode group, Grid grid)
     {
-        var clamped = Math.Clamp(ratio, 0.15, 0.85);
-        branch.Ratio = clamped;
-        if (branch.IsVertical && grid.RowDefinitions.Count == 3)
+        group.NormalizeWeights();
+        for (var i = 0; i < group.Children.Count; i++)
         {
-            grid.RowDefinitions[0].Height = new GridLength(clamped, GridUnitType.Star);
-            grid.RowDefinitions[2].Height = new GridLength(1.0 - clamped, GridUnitType.Star);
-        }
-        else if (!branch.IsVertical && grid.ColumnDefinitions.Count == 3)
-        {
-            grid.ColumnDefinitions[0].Width = new GridLength(clamped, GridUnitType.Star);
-            grid.ColumnDefinitions[2].Width = new GridLength(1.0 - clamped, GridUnitType.Star);
+            var cellIdx = i * 2;
+            var w = group.Weights[i];
+            if (group.IsVertical && cellIdx < grid.RowDefinitions.Count)
+            {
+                grid.RowDefinitions[cellIdx].Height = new GridLength(w, GridUnitType.Star);
+            }
+            else if (!group.IsVertical && cellIdx < grid.ColumnDefinitions.Count)
+            {
+                grid.ColumnDefinitions[cellIdx].Width = new GridLength(w, GridUnitType.Star);
+            }
         }
     }
 
     public void SetRootSplitRatio(double ratio)
     {
-        if (_vm?.RootSplitNode is WorkspaceBranchNode rootBranch && _branchGrids.TryGetValue(rootBranch, out var grid))
+        if (_vm?.RootSplitNode is WorkspaceSplitGroupNode rootGroup
+            && rootGroup.Children.Count >= 2
+            && _groupGrids.TryGetValue(rootGroup, out var grid))
         {
-            ApplyBranchRatio(rootBranch, grid, ratio);
+            var clamped = Math.Clamp(ratio, 0.15, 0.85);
+            var pairSum = rootGroup.Weights[0] + rootGroup.Weights[1];
+            rootGroup.Weights[0] = pairSum * clamped;
+            rootGroup.Weights[1] = pairSum * (1.0 - clamped);
+            ApplyGroupWeightsToGrid(rootGroup, grid);
         }
     }
 
@@ -556,7 +606,6 @@ public sealed class WorkspaceSplitHost : Panel
 
         if (!samePane)
         {
-            // Hovering another pane: outer 24% edges split that pane, center 52% moves tab into it
             if (rx < 0.24) return SplitDropDirection.Left;
             if (rx > 0.76) return SplitDropDirection.Right;
             if (ry < 0.24) return SplitDropDirection.Top;
@@ -564,7 +613,6 @@ public sealed class WorkspaceSplitHost : Panel
             return SplitDropDirection.Center;
         }
 
-        // Hovering own pane: drag away from tab bar to split in any of the 4 directions
         if (localPos.Y >= 34 || localPos.X < 32 || localPos.X > w - 32)
         {
             if (rx < 0.28) return SplitDropDirection.Left;

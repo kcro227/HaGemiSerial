@@ -333,10 +333,11 @@ public sealed partial class MainWindowViewModel
         for (var i = 0; i < leaves.Count; i++)
         {
             leaves[i].IsSplitActive = split;
+            leaves[i].IsFocusedGroup = ReferenceEquals(leaves[i], _focusedGroup);
         }
 
         IsSplitActive = split;
-        IsVerticalSplit = RootSplitNode is WorkspaceBranchNode { IsVertical: true };
+        IsVerticalSplit = RootSplitNode is WorkspaceSplitGroupNode { IsVertical: true };
         OnPropertyChanged(nameof(PrimaryGroup));
         OnPropertyChanged(nameof(SecondaryGroup));
         OnPropertyChanged(nameof(PaneCount));
@@ -345,6 +346,23 @@ public sealed partial class MainWindowViewModel
         {
             SplitLayoutChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private void SyncFocusedGroupFlags()
+    {
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            EditorGroups[i].IsFocusedGroup = ReferenceEquals(EditorGroups[i], _focusedGroup);
+        }
+    }
+
+    private SerialPortInfo? PickNextAvailablePort()
+    {
+        var usedPorts = new HashSet<string>(
+            Sessions.Where(s => s.SelectedPort is not null).Select(s => s.SelectedPort!.PortName),
+            StringComparer.OrdinalIgnoreCase);
+        return AvailablePorts.FirstOrDefault(p => !usedPorts.Contains(p.PortName))
+            ?? AvailablePorts.FirstOrDefault();
     }
 
     private EditorGroupViewModel? FindGroupContaining(SessionDocumentViewModel tab)
@@ -360,45 +378,94 @@ public sealed partial class MainWindowViewModel
         return null;
     }
 
-    private static WorkspaceSplitNode ReplaceLeaf(
+    private static WorkspaceSplitNode InsertSiblingInTree(
         WorkspaceSplitNode node,
         EditorGroupViewModel target,
-        WorkspaceSplitNode replacement)
+        WorkspaceLeafNode newLeaf,
+        bool isVertical,
+        bool placeBefore)
     {
         if (node is WorkspaceLeafNode leaf)
         {
-            return ReferenceEquals(leaf.Group, target) ? replacement : node;
+            if (!ReferenceEquals(leaf.Group, target)) return node;
+            return new WorkspaceSplitGroupNode(
+                isVertical,
+                placeBefore ? [newLeaf, leaf] : [leaf, newLeaf]);
         }
 
-        if (node is WorkspaceBranchNode branch)
+        if (node is WorkspaceSplitGroupNode group)
         {
-            branch.First = ReplaceLeaf(branch.First, target, replacement);
-            branch.Second = ReplaceLeaf(branch.Second, target, replacement);
+            // Same-orientation split: insert sibling directly and equalize to 1/N (e.g. 33% | 33% | 33%)
+            if (group.IsVertical == isVertical)
+            {
+                for (var i = 0; i < group.Children.Count; i++)
+                {
+                    if (group.Children[i] is WorkspaceLeafNode directLeaf && ReferenceEquals(directLeaf.Group, target))
+                    {
+                        var insertAt = placeBefore ? i : i + 1;
+                        group.Children.Insert(insertAt, newLeaf);
+                        group.EqualizeWeights();
+                        return group;
+                    }
+                }
+            }
+
+            for (var i = 0; i < group.Children.Count; i++)
+            {
+                if (group.Children[i].ContainsGroup(target))
+                {
+                    group.Children[i] = InsertSiblingInTree(group.Children[i], target, newLeaf, isVertical, placeBefore);
+                    break;
+                }
+            }
         }
 
         return node;
     }
 
-    private static WorkspaceSplitNode? RemoveLeaf(WorkspaceSplitNode node, EditorGroupViewModel target)
+    private static WorkspaceSplitNode? RemoveLeafFromTree(WorkspaceSplitNode node, EditorGroupViewModel target)
     {
         if (node is WorkspaceLeafNode leaf)
         {
             return ReferenceEquals(leaf.Group, target) ? null : node;
         }
 
-        if (node is WorkspaceBranchNode branch)
+        if (node is WorkspaceSplitGroupNode group)
         {
-            if (branch.First.ContainsGroup(target))
+            for (var i = 0; i < group.Children.Count; i++)
             {
-                var nextFirst = RemoveLeaf(branch.First, target);
-                return nextFirst is null ? branch.Second : new WorkspaceBranchNode(branch.IsVertical, nextFirst, branch.Second, branch.Ratio);
+                if (!group.Children[i].ContainsGroup(target)) continue;
+
+                var nextChild = RemoveLeafFromTree(group.Children[i], target);
+                if (nextChild is null)
+                {
+                    group.Children.RemoveAt(i);
+                    if (i < group.Weights.Count) group.Weights.RemoveAt(i);
+                    group.NormalizeWeights();
+                }
+                else if (nextChild is WorkspaceSplitGroupNode nested && nested.IsVertical == group.IsVertical)
+                {
+                    // Flatten redundant nested same-orientation groups
+                    var parentWeight = i < group.Weights.Count ? group.Weights[i] : 1.0 / group.Children.Count;
+                    group.Children.RemoveAt(i);
+                    if (i < group.Weights.Count) group.Weights.RemoveAt(i);
+                    for (var j = 0; j < nested.Children.Count; j++)
+                    {
+                        group.Children.Insert(i + j, nested.Children[j]);
+                        group.Weights.Insert(i + j, parentWeight * (j < nested.Weights.Count ? nested.Weights[j] : 1.0 / nested.Children.Count));
+                    }
+                    group.NormalizeWeights();
+                }
+                else
+                {
+                    group.Children[i] = nextChild;
+                }
+
+                break;
             }
 
-            if (branch.Second.ContainsGroup(target))
-            {
-                var nextSecond = RemoveLeaf(branch.Second, target);
-                return nextSecond is null ? branch.First : new WorkspaceBranchNode(branch.IsVertical, branch.First, nextSecond, branch.Ratio);
-            }
+            if (group.Children.Count == 0) return null;
+            if (group.Children.Count == 1) return group.Children[0];
         }
 
         return node;
@@ -406,24 +473,32 @@ public sealed partial class MainWindowViewModel
 
     private static EditorGroupViewModel? FindNearestSiblingGroup(WorkspaceSplitNode root, EditorGroupViewModel target)
     {
-        if (root is WorkspaceBranchNode branch)
+        if (root is WorkspaceSplitGroupNode group)
         {
-            if (branch.First is WorkspaceLeafNode f && ReferenceEquals(f.Group, target))
+            for (var i = 0; i < group.Children.Count; i++)
             {
-                var list = new List<EditorGroupViewModel>();
-                branch.Second.CollectLeaves(list);
-                return list.FirstOrDefault();
-            }
+                if (group.Children[i] is WorkspaceLeafNode leaf && ReferenceEquals(leaf.Group, target))
+                {
+                    // Prefer immediate previous sibling, otherwise immediate next sibling
+                    if (i > 0)
+                    {
+                        var prevLeaves = new List<EditorGroupViewModel>();
+                        group.Children[i - 1].CollectLeaves(prevLeaves);
+                        return prevLeaves.LastOrDefault();
+                    }
 
-            if (branch.Second is WorkspaceLeafNode s && ReferenceEquals(s.Group, target))
-            {
-                var list = new List<EditorGroupViewModel>();
-                branch.First.CollectLeaves(list);
-                return list.LastOrDefault();
+                    if (i + 1 < group.Children.Count)
+                    {
+                        var nextLeaves = new List<EditorGroupViewModel>();
+                        group.Children[i + 1].CollectLeaves(nextLeaves);
+                        return nextLeaves.FirstOrDefault();
+                    }
+                }
+                else if (group.Children[i].ContainsGroup(target))
+                {
+                    return FindNearestSiblingGroup(group.Children[i], target);
+                }
             }
-
-            if (branch.First.ContainsGroup(target)) return FindNearestSiblingGroup(branch.First, target);
-            if (branch.Second.ContainsGroup(target)) return FindNearestSiblingGroup(branch.Second, target);
         }
 
         return null;
@@ -434,7 +509,7 @@ public sealed partial class MainWindowViewModel
         if (group.Tabs.Count > 0 || EditorGroups.Count <= 1) return;
 
         var sibling = FindNearestSiblingGroup(RootSplitNode, group);
-        var nextRoot = RemoveLeaf(RootSplitNode, group);
+        var nextRoot = RemoveLeafFromTree(RootSplitNode, group);
         if (nextRoot is not null)
         {
             RootSplitNode = nextRoot;
@@ -499,6 +574,7 @@ public sealed partial class MainWindowViewModel
         {
             owner.ActiveTab = session;
             _focusedGroup = owner;
+            SyncFocusedGroupFlags();
         }
 
         ActiveSession = session;
@@ -507,6 +583,7 @@ public sealed partial class MainWindowViewModel
     public void FocusEditorGroup(EditorGroupViewModel group)
     {
         _focusedGroup = group;
+        SyncFocusedGroupFlags();
         if (group.ActiveTab is not null) ActiveSession = group.ActiveTab;
     }
 
@@ -548,7 +625,7 @@ public sealed partial class MainWindowViewModel
             sibling.Tabs.Add(tab);
         }
 
-        var nextRoot = RemoveLeaf(RootSplitNode, group);
+        var nextRoot = RemoveLeafFromTree(RootSplitNode, group);
         if (nextRoot is not null)
         {
             RootSplitNode = nextRoot;
@@ -635,8 +712,8 @@ public sealed partial class MainWindowViewModel
                 }
                 else
                 {
-                    // Single tab in single pane: open a new draft alongside it
-                    var draft = CreateDraft(AvailablePorts.FirstOrDefault());
+                    // Single tab in single pane: open a new draft alongside it (pre-selecting next unused port)
+                    var draft = CreateDraft(PickNextAvailablePort());
                     Sessions.Add(draft);
                     newGroup.Tabs.Add(draft);
                     newGroup.ActiveTab = draft;
@@ -653,31 +730,33 @@ public sealed partial class MainWindowViewModel
                 PruneEmptyGroupIfNeeded(sourceGroup);
             }
         }
+        else if (targetGroup.Tabs.Count >= 2 && targetGroup.ActiveTab is { } activeTabToSplit)
+        {
+            // Smart split button: if this pane already has 2+ tabs, move the active tab straight into the new split pane!
+            targetGroup.Tabs.Remove(activeTabToSplit);
+            targetGroup.ActiveTab = targetGroup.Tabs.LastOrDefault();
+            newGroup.Tabs.Add(activeTabToSplit);
+            newGroup.ActiveTab = activeTabToSplit;
+        }
         else
         {
-            // Triggered from Split Right / Split Down button: open a fresh draft in the new pane
-            var port = AvailablePorts.FirstOrDefault();
+            // Triggered from Split Right / Split Down button with 0-1 tabs: open a fresh draft pre-selecting next unused port
             if (targetGroup.Tabs.Count == 0)
             {
-                var baseDraft = CreateDraft(port);
+                var baseDraft = CreateDraft(PickNextAvailablePort());
                 Sessions.Add(baseDraft);
                 targetGroup.Tabs.Add(baseDraft);
                 targetGroup.ActiveTab = baseDraft;
             }
 
-            var newDraft = CreateDraft(port);
+            var newDraft = CreateDraft(PickNextAvailablePort());
             Sessions.Add(newDraft);
             newGroup.Tabs.Add(newDraft);
             newGroup.ActiveTab = newDraft;
         }
 
-        var targetLeaf = new WorkspaceLeafNode(targetGroup);
         var newLeaf = new WorkspaceLeafNode(newGroup);
-        var branch = placeNewFirst
-            ? new WorkspaceBranchNode(isVertical, newLeaf, targetLeaf, 0.5)
-            : new WorkspaceBranchNode(isVertical, targetLeaf, newLeaf, 0.5);
-
-        RootSplitNode = ReplaceLeaf(RootSplitNode, targetGroup, branch);
+        RootSplitNode = InsertSiblingInTree(RootSplitNode, targetGroup, newLeaf, isVertical, placeNewFirst);
         _focusedGroup = newGroup;
         ActiveSession = newGroup.ActiveTab ?? targetGroup.ActiveTab;
         SyncSplitTreeState();
@@ -727,6 +806,7 @@ public sealed partial class MainWindowViewModel
             _services.HighlightEngine,
             _services.HotPlugMonitor,
             _services.DialogService,
+            AvailablePorts,
             _frameProcessors,
             OnHistoryRecorded,
             OnCloseSessionRequested);
@@ -778,12 +858,14 @@ public sealed partial class MainWindowViewModel
         targetGroup.Tabs.Add(sessionVm);
         targetGroup.ActiveTab = sessionVm;
         _focusedGroup = targetGroup;
+        SyncFocusedGroupFlags();
         ActiveSession = sessionVm;
     }
 
     private void OnGroupSelectTab(EditorGroupViewModel group, SessionDocumentViewModel tab)
     {
         _focusedGroup = group;
+        SyncFocusedGroupFlags();
         ActiveSession = tab;
     }
 

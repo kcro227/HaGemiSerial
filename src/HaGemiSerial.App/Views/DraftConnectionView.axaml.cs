@@ -11,15 +11,20 @@ public partial class DraftConnectionView : UserControl
 {
     private TopLevel? _window;
 
-    public DraftConnectionView() => InitializeComponent();
+    public DraftConnectionView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) => UpdateViewportInset(e.NewSize.Height);
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
+        var h = Bounds.Height > 0 ? Bounds.Height : (_window?.ClientSize.Height ?? 600);
+        UpdateViewportInset(h);
         if (_window is not null)
         {
-            UpdateViewportInset(_window.ClientSize.Height);
             _window.SizeChanged += OnWindowSizeChanged;
         }
     }
@@ -31,8 +36,15 @@ public partial class DraftConnectionView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateViewportInset(e.NewSize.Height);
-    private void UpdateViewportInset(double height) => ViewportInset.Padding = new Thickness(24, height * .09, 24, 24);
+    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        UpdateViewportInset(Bounds.Height > 0 ? Bounds.Height : e.NewSize.Height);
+
+    private void UpdateViewportInset(double paneHeight)
+    {
+        var top = paneHeight < 440 ? 12.0 : Math.Clamp(paneHeight * 0.08, 16.0, 64.0);
+        var side = paneHeight < 440 ? 16.0 : 24.0;
+        ViewportInset.Padding = new Thickness(side, top, side, 16);
+    }
 }
 
 // Render the same enum values used by the connection settings, with the reference's display labels.

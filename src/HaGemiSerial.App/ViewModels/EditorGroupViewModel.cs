@@ -43,8 +43,16 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     public ObservableCollection<SessionDocumentViewModel> Tabs { get; } = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
     private bool _isSplitActive;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
+    private bool _isFocusedGroup;
+
+    /// <summary>
+    /// Subtle active-pane accent cue when multiple panes are open (just like VS Code's active editor group).
+    /// </summary>
+    public bool ShowFocusedPaneAccent => IsSplitActive && IsFocusedGroup;
 
     /// <summary>
     /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.

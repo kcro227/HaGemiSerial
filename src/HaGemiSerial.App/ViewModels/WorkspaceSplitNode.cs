@@ -3,7 +3,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace HaGemiSerial.App.ViewModels;
 
 /// <summary>
-/// Base node in the VS Code-style recursive binary split workspace tree.
+/// Base node in the VS Code-style N-ary recursive split workspace tree.
+/// Same-orientation splits add equal-weight siblings inside one <see cref="WorkspaceSplitGroupNode"/>
+/// (e.g. 3 columns = 33.3% | 33.3% | 33.3%), while perpendicular splits nest a child group.
 /// </summary>
 public abstract class WorkspaceSplitNode : ViewModelBase
 {
@@ -26,32 +28,78 @@ public sealed class WorkspaceLeafNode : WorkspaceSplitNode
 }
 
 /// <summary>
-/// Branch node dividing available space horizontally (Left | Right) or vertically (Top / Bottom)
-/// between two child subtrees with a user-resizable proportional ratio.
+/// N-ary container dividing available space horizontally (Left | Mid | Right) or vertically (Top / Mid / Bottom)
+/// among 2..N children with independent proportional weights (summing to ~1.0).
 /// </summary>
-public sealed partial class WorkspaceBranchNode : WorkspaceSplitNode
+public sealed class WorkspaceSplitGroupNode : WorkspaceSplitNode
 {
-    public WorkspaceBranchNode(bool isVertical, WorkspaceSplitNode first, WorkspaceSplitNode second, double ratio = 0.5)
+    public WorkspaceSplitGroupNode(bool isVertical, IEnumerable<WorkspaceSplitNode> children, IEnumerable<double>? weights = null)
     {
         IsVertical = isVertical;
-        First = first;
-        Second = second;
-        _ratio = Math.Clamp(ratio, 0.15, 0.85);
+        Children = [.. children];
+        Weights = weights is not null ? [.. weights] : CreateEqualWeights(Children.Count);
+        NormalizeWeights();
     }
 
     public bool IsVertical { get; set; }
-    public WorkspaceSplitNode First { get; set; }
-    public WorkspaceSplitNode Second { get; set; }
+    public List<WorkspaceSplitNode> Children { get; }
+    public List<double> Weights { get; }
 
-    [ObservableProperty]
-    private double _ratio = 0.5;
+    public void EqualizeWeights()
+    {
+        Weights.Clear();
+        var count = Math.Max(1, Children.Count);
+        var w = 1.0 / count;
+        for (var i = 0; i < count; i++) Weights.Add(w);
+    }
+
+    public void NormalizeWeights()
+    {
+        while (Weights.Count < Children.Count) Weights.Add(1.0 / Math.Max(1, Children.Count));
+        while (Weights.Count > Children.Count) Weights.RemoveAt(Weights.Count - 1);
+
+        var sum = 0.0;
+        for (var i = 0; i < Weights.Count; i++)
+        {
+            Weights[i] = Math.Max(0.08, Weights[i]);
+            sum += Weights[i];
+        }
+
+        if (sum <= 0.0001)
+        {
+            EqualizeWeights();
+            return;
+        }
+
+        for (var i = 0; i < Weights.Count; i++)
+        {
+            Weights[i] /= sum;
+        }
+    }
 
     public override void CollectLeaves(List<EditorGroupViewModel> result)
     {
-        First.CollectLeaves(result);
-        Second.CollectLeaves(result);
+        for (var i = 0; i < Children.Count; i++)
+        {
+            Children[i].CollectLeaves(result);
+        }
     }
 
-    public override bool ContainsGroup(EditorGroupViewModel group) =>
-        First.ContainsGroup(group) || Second.ContainsGroup(group);
+    public override bool ContainsGroup(EditorGroupViewModel group)
+    {
+        for (var i = 0; i < Children.Count; i++)
+        {
+            if (Children[i].ContainsGroup(group)) return true;
+        }
+
+        return false;
+    }
+
+    private static List<double> CreateEqualWeights(int count)
+    {
+        var list = new List<double>(Math.Max(1, count));
+        var w = 1.0 / Math.Max(1, count);
+        for (var i = 0; i < count; i++) list.Add(w);
+        return list;
+    }
 }

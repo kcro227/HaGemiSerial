@@ -1,6 +1,8 @@
+using System.Collections.ObjectModel;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.Core.Abstractions;
 using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Sessions;
 
 namespace HaGemiSerial.App.ViewModels;
@@ -14,6 +16,7 @@ public sealed record SessionDependencies(
     HighlightEngine HighlightEngine,
     IDeviceHotPlugMonitor? HotPlugMonitor,
     IDialogService DialogService,
+    ObservableCollection<SerialPortInfo> AvailablePorts,
     IReadOnlyList<ISessionFrameProcessor> FrameProcessors,
     Action<string> OnHistoryAdded,
     Action<SessionDocumentViewModel> OnCloseRequested);

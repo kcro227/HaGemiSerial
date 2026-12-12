@@ -13,6 +13,10 @@
     <Style Selector="Border.editor-group-toolbar">
       <Setter Property="Height" Value="28" />
       <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.focused-pane">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     </Style>
     <!-- In Focus mode, RX tools live in the title bar so the tab strip stays hidden for 100% unobstructed RX -->
     <Style Selector="UserControl.focus Border.editor-group-toolbar">
@@ -32,10 +36,10 @@
   <Panel Background="{DynamicResource Brush.BgDeep}" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto,Auto" Margin="0,4,0,4">
       <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
-      <Border Classes="editor-group-toolbar" Padding="4,0"
+      <Border Classes="editor-group-toolbar" Classes.focused-pane="{Binding ShowFocusedPaneAccent}" Padding="4,0"
               IsVisible="{Binding ShowTabBar}"
               Background="{DynamicResource Brush.BgSidebar}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="7"
+              BorderThickness="1" CornerRadius="7"
               ClipToBounds="True">
         <Border.ContextMenu>
           <ContextMenu>
