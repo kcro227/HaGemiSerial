@@ -4,8 +4,8 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.FilesView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="14" Spacing="10">
-      <TextBlock Text="记录到文件" FontSize="14" FontWeight="SemiBold"
+    <StackPanel Margin="12,10" Spacing="7">
+      <TextBlock Text="记录到文件" FontSize="13.5" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" />
 
       <!-- FeiyuSerial Recording Ports Overview Cards -->
@@ -71,7 +71,7 @@
       </Border>
 
       <!-- Active Session Recording Controls (1:1 FeiyuSerial Recording view) -->
-      <StackPanel Spacing="9" DataContext="{Binding ActiveSession}"
+      <StackPanel Spacing="7" DataContext="{Binding ActiveSession}"
                   IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
 
         <TextBlock Text="文件路径" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />

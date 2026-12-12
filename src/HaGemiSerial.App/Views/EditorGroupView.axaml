@@ -109,25 +109,20 @@
                         </ContextMenu>
                       </Border.ContextMenu>
 
-                      <Grid RowDefinitions="2,*">
-                        <!-- Top 2px VS Code Active Tab Focus Bar -->
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Focus}"
-                                IsVisible="{Binding IsActiveTab}" CornerRadius="2,2,0,0" Margin="-9,-2,-6,0" />
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                          <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
-                          <Button Classes="ghost" Padding="0" VerticalAlignment="Center"
-                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SelectTabCommand}"
-                                  CommandParameter="{Binding}">
-                            <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12.5"
-                                       Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                          </Button>
-                          <Button Classes="ghost" Padding="3,0" VerticalAlignment="Center"
-                                  Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
-                                  CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
-                            <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
-                          </Button>
-                        </StackPanel>
-                      </Grid>
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                        <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                        <Button Classes="ghost" Padding="0" VerticalAlignment="Center"
+                                Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SelectTabCommand}"
+                                CommandParameter="{Binding}">
+                          <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
+                                     Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                        </Button>
+                        <Button Classes="ghost" Padding="3,0" VerticalAlignment="Center"
+                                Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                                CommandParameter="{Binding}" ToolTip.Tip="关闭标签">
+                          <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+                        </Button>
+                      </StackPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -167,17 +162,17 @@
                 </Viewbox>
               </Button>
 
-              <Button Classes="compact" Padding="10,0" Height="26" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
+              <Button Classes="compact" Padding="9,0" Height="24" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" VerticalAlignment="Center" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
-              <Button Classes="compact" Padding="10,0" Height="26" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+              <Button Classes="compact" Padding="9,0" Height="24" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
 
               <Border Classes="rx-display-mode" Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                      BorderThickness="1" CornerRadius="5" Padding="2" Height="26" Margin="-2,0,0,0">
+                      BorderThickness="1" CornerRadius="6" Padding="2" Height="24" Margin="-2,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="2">
                   <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
                   <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
@@ -205,7 +200,7 @@
               </Border>
             </StackPanel>
 
-            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="12,0" FontSize="13"
+            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="10,0" Height="24" FontSize="12"
                     Command="{Binding ToggleTerminalModeCommand}"
                     ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
                     Content="终端" />
@@ -308,7 +303,7 @@
               <!-- Left Options -->
               <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                        BorderThickness="1" CornerRadius="5" Padding="2" Height="26" Margin="0,0,10,0">
+                        BorderThickness="1" CornerRadius="6" Padding="2" Height="24" Margin="0,0,8,0">
                   <StackPanel Orientation="Horizontal" Spacing="2">
                     <Button Classes="seg" Classes.active="{Binding !SendIsHex}" Content="ASCII" Command="{Binding SetSendAsciiCommand}" />
                     <Button Classes="seg" Classes.active="{Binding SendIsHex}" Content="HEX" Command="{Binding SetSendHexCommand}" />
@@ -360,9 +355,9 @@
 
               <!-- Right: Send [Ctrl]+[Enter] + Collapse Chevron -->
               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                <Button Classes="accent" Height="26" Padding="11,0" Command="{Binding SendCurrentPayloadCommand}">
+                <Button Classes="accent" Height="24" Padding="10,0" Command="{Binding SendCurrentPayloadCommand}">
                   <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                    <TextBlock Text="{DynamicResource Loc.Send.Button}" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Text="{DynamicResource Loc.Send.Button}" FontSize="12" VerticalAlignment="Center" />
                     <Border Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
                       <TextBlock Text="Ctrl" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#FFFFFF" />
                     </Border>

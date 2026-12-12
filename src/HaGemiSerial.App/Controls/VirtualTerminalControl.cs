@@ -93,7 +93,6 @@ public sealed class VirtualTerminalControl : Control
 
     private const double LeftPadding = 10.0;
     private const double TopPadding = 6.0;
-    private const double LineNumGutterWidth = 58.0;
 
     public VirtualTerminalControl()
     {
@@ -488,7 +487,7 @@ public sealed class VirtualTerminalControl : Control
 
         var regularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
         var boldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
-        var textOriginX = _isLineMode ? LeftPadding + LineNumGutterWidth : LeftPadding;
+        var textOriginX = LeftPadding;
 
         var hasSelection = _selAnchor.Row >= 0 && _selActive.Row >= 0 && _selAnchor != _selActive;
         var (selStartRow, selStartCol, selEndRow, selEndCol) = hasSelection ? NormalizeSelection() : (-1, -1, -1, -1);
@@ -568,20 +567,6 @@ public sealed class VirtualTerminalControl : Control
                 context.FillRectangle(bg, new Rect(0, y, bounds.Width, _lineHeight));
                 var accentLeft = GetCachedBrush(wholeLineRule.ForegroundHex, "#F14C4C");
                 context.FillRectangle(accentLeft, new Rect(0, y, 2, _lineHeight));
-            }
-
-            // Line number gutter in Line Mode
-            if (_isLineMode)
-            {
-                var lineNumText = (record.SequenceId + 1).ToString(CultureInfo.InvariantCulture);
-                var numFt = new FormattedText(
-                    lineNumText,
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    regularTypeface,
-                    Math.Max(10, _terminalFontSize - 1.5),
-                    _gutterBrush);
-                context.DrawText(numFt, new Point(LeftPadding, y + (_lineHeight - numFt.Height) * 0.5));
             }
 
             // Selection background highlight
@@ -1053,7 +1038,7 @@ public sealed class VirtualTerminalControl : Control
             return (-1, -1);
         }
 
-        var textOriginX = _isLineMode ? LeftPadding + LineNumGutterWidth : LeftPadding;
+        var textOriginX = LeftPadding;
         var relRow = (int)Math.Floor((point.Y - TopPadding) / _lineHeight);
         var row = Math.Clamp(_scrollOffsetRow + relRow, 0, total - 1);
         var col = Math.Max(0, (int)Math.Round((point.X - textOriginX) / Math.Max(4.0, _charWidth)));

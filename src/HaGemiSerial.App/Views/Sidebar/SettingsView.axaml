@@ -4,11 +4,11 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer IsVisible="True">
-    <StackPanel Spacing="10" Margin="12">
+    <StackPanel Spacing="7" Margin="12,10">
       <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-        <StackPanel Spacing="7">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="6">
           <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <CheckBox IsChecked="{Binding IsDarkTheme}" Content="深色模式 (VS Code Dark+)" />
           <Grid ColumnDefinitions="72,*">
@@ -20,8 +20,8 @@
         </StackPanel>
       </Border>
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-        <StackPanel Spacing="7">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="6">
           <TextBlock Text="自定义背景图片" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid ColumnDefinitions="*,6,Auto,4,Auto">
             <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
@@ -55,8 +55,8 @@
         </StackPanel>
       </Border>
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-        <StackPanel Spacing="6">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.Colors}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,*">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="主题预设" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -78,8 +78,8 @@
         </StackPanel>
       </Border>
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="10">
-        <StackPanel Spacing="6">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock Text="UI 字体" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
           <TextBox Classes="compact" Text="{Binding UiFontFamily}" />

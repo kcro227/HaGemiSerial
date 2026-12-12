@@ -48,7 +48,8 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Padding" Value="5,3" />
+    <Setter Property="Padding" Value="5,2" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
   </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
@@ -56,31 +57,35 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- VS Code Primary Accent Button (26px uniform ctl-h, 7px radius) -->
+  <!-- VS Code Primary Accent Button (24px compact ctl-h, full rounded rect, centered text) -->
   <Style Selector="Button.accent">
     <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="MinHeight" Value="26" />
-    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
   <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
-  <!-- FeiyuSerial / VS Code Secondary Button (26px ctl-h, 7px radius, #3C3C3C) -->
+  <!-- FeiyuSerial / VS Code Secondary Button (24px ctl-h, 6px radius, centered text) -->
   <Style Selector="Button.compact">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="MinHeight" Value="26" />
-    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="9,0" />
     <Setter Property="FontSize" Value="12" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.compact:pointerover /template/ ContentPresenter">
@@ -88,14 +93,14 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- Square Icon Button (26x26) -->
+  <!-- Square Icon Button (24x24) -->
   <Style Selector="Button.icon-btn">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Width" Value="26" />
-    <Setter Property="Height" Value="26" />
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -149,10 +154,13 @@
   <Style Selector="Button.seg">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="3" />
-    <Setter Property="Padding" Value="12,2" />
-    <Setter Property="MinHeight" Value="20" />
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="MinHeight" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
   </Style>
   <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
@@ -179,7 +187,7 @@
           <ToggleButton Name="PART_Header" Focusable="False"
                         Background="Transparent" BorderThickness="0"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                        Padding="8,9,12,9"
+                        Padding="8,7,10,7"
                         IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
             <Grid ColumnDefinitions="Auto,*">
               <Path Name="Chev" Grid.Column="0" Width="9" Height="9" Margin="0,0,7,0"
@@ -191,7 +199,7 @@
                                 HorizontalAlignment="Stretch" VerticalAlignment="Center" />
             </Grid>
           </ToggleButton>
-          <Border Padding="12,2,12,20" IsVisible="{TemplateBinding IsExpanded}">
+          <Border Padding="10,2,10,12" IsVisible="{TemplateBinding IsExpanded}">
             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
           </Border>
         </StackPanel>
@@ -211,12 +219,31 @@
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
   </Style>
 
-  <!-- Uniform 26px Input & ComboBox Controls (FeiyuSerial ctl-h 26px, radius 7px) -->
+  <!-- Compact FeiyuSerial CheckBox (14x14 box, centered text, compact height) -->
+  <Style Selector="CheckBox">
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Padding" Value="6,0,0,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="CheckBox /template/ Border#NormalRectangle">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="CheckBox /template/ Path#CheckGlyph">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="9" />
+  </Style>
+
+  <!-- Uniform 24px Input & ComboBox Controls (vertically centered text, full 6px rounded rect) -->
   <Style Selector="TextBox.compact">
-    <Setter Property="MinHeight" Value="26" />
-    <Setter Property="Padding" Value="7,3" />
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="7,2" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -228,10 +255,12 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
   <Style Selector="ComboBox.compact">
-    <Setter Property="MinHeight" Value="26" />
-    <Setter Property="Padding" Value="8,2" />
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="8,0,6,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -260,22 +289,22 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
-  <!-- FeiyuSerial Unified Tab Pill Styles (.tab / .tab.active / .tab-new) -->
+  <!-- FeiyuSerial Unified Full-Rounded Tab Pill Styles (.tab / .tab.active) -->
   <Style Selector="Border.feiyu-tab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="1,2,1,1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Height" Value="26" />
-    <Setter Property="Padding" Value="9,0,6,0" />
-    <Setter Property="Margin" Value="0,0,2,0" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="8,0,6,0" />
+    <Setter Property="Margin" Value="0,0,3,0" />
   </Style>
   <Style Selector="Border.feiyu-tab:pointerover">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
   </Style>
   <Style Selector="Border.feiyu-tab.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
   <!-- FeiyuSerial Command Palette Row Active State -->
@@ -294,13 +323,13 @@
     <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
   </Style>
 
-  <!-- FeiyuSerial Tree Row (Open Connections List) -->
+  <!-- FeiyuSerial Tree Row (Open Connections List — full rounded rectangle) -->
   <Style Selector="Border.tree-row">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="7,4" />
     <Setter Property="Margin" Value="0,1" />
   </Style>
   <Style Selector="Border.tree-row:pointerover">

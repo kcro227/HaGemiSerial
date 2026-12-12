@@ -4,8 +4,8 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="9" Margin="14">
-      <TextBlock Text="显示" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+    <StackPanel Spacing="7" Margin="12,10">
+      <TextBlock Text="显示" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
       <!-- FeiyuSerial Display: Encoding & ANSI -->
       <Grid ColumnDefinitions="64,8,*">
@@ -64,7 +64,7 @@
         <CheckBox IsChecked="{Binding HighlightRulesEnabled}" Content="启用规则" FontSize="12.5" />
 
         <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Height="28" Content="+ 新建分组" Command="{Binding AddHighlightGroupCommand}" />
+                Height="25" Content="+ 新建分组" Command="{Binding AddHighlightGroupCommand}" />
 
         <!-- Inline Rule Editor (FeiyuSerial .editor-box) -->
         <Border IsVisible="{Binding IsRuleEditorOpen}"
@@ -161,8 +161,8 @@
             <DataTemplate x:DataType="vm:HighlightRuleGroupViewModel">
               <Border Background="{DynamicResource Brush.BgCardDark}"
                       BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                      BorderThickness="1" CornerRadius="8" Padding="9,8" Margin="0,0,0,8">
-                <StackPanel Spacing="7">
+                      BorderThickness="1" CornerRadius="8" Padding="8,7" Margin="0,0,0,6">
+                <StackPanel Spacing="6">
                   <!-- Group Header (Normal) -->
                   <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsRenaming}">
                     <Button Grid.Column="0" Classes="ghost" Padding="0,2" HorizontalAlignment="Stretch"
