@@ -162,10 +162,10 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 _notifyHandle = nint.Zero;
             }
 
-            if (_hwnd != nint.Zero)
+            var hwnd = Interlocked.Exchange(ref _hwnd, nint.Zero);
+            if (hwnd != nint.Zero)
             {
-                User32HotPlug.DestroyWindow(_hwnd);
-                _hwnd = nint.Zero;
+                User32HotPlug.DestroyWindow(hwnd);
             }
 
             if (atom != 0)
@@ -184,7 +184,11 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
     {
         if (msg == User32HotPlug.WM_CLOSE)
         {
-            User32HotPlug.DestroyWindow(hWnd);
+            var hwnd = Interlocked.Exchange(ref _hwnd, nint.Zero);
+            if (hwnd != nint.Zero)
+            {
+                User32HotPlug.DestroyWindow(hwnd);
+            }
             return nint.Zero;
         }
 
@@ -227,6 +231,13 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
             }
         }
 
-        DeviceChanged?.Invoke(this, new DeviceChangeEventArgs(kind.Value, portName));
+        try
+        {
+            DeviceChanged?.Invoke(this, new DeviceChangeEventArgs(kind.Value, portName));
+        }
+        catch
+        {
+            // Isolate subscriber faults so the Win32 message pump never terminates
+        }
     }
 }

@@ -271,10 +271,18 @@ public sealed class AppConfigStore
     public void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var tmp = _settingsPath + ".tmp";
+        var tmp = $"{_settingsPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         var json = JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings);
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, _settingsPath, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _settingsPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup fault */ }
+            throw;
+        }
     }
 
     public static string ExportHighlightRules(IEnumerable<HighlightRule> rules) =>

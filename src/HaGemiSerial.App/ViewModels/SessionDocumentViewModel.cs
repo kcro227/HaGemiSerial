@@ -35,6 +35,16 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     private CancellationTokenSource? _loopSendCts;
     private CancellationTokenSource? _transferCts;
     private ISerialTransport? _activeTransportRef;
+    private readonly System.Threading.Channels.Channel<AutoReplyAction> _autoReplyChannel =
+        System.Threading.Channels.Channel.CreateBounded<AutoReplyAction>(
+            new System.Threading.Channels.BoundedChannelOptions(64)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
+            });
+    private readonly CancellationTokenSource _autoReplyCts = new();
+    private int _autoReplyWorkerStarted;
 
     public static string[] BaudRatePresets { get; } =
     [
@@ -994,6 +1004,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             IsLoggingPaused = Session.IsLoggingPaused;
             LoggedSkippedBytesText = FormatBytes(Session.LoggedSkippedBytes);
             LoggedDroppedChunks = Session.LoggedDroppedChunks;
+            var logErr = Session.LogLastError;
+            if (!string.IsNullOrEmpty(logErr))
+            {
+                LogErrorText = $"记录写入异常：{logErr}";
+            }
         }
     }
 
@@ -1073,10 +1088,13 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     {
         StopLoopSend();
         _transferCts?.Cancel();
+        _autoReplyChannel.Writer.TryComplete();
+        await _autoReplyCts.CancelAsync().ConfigureAwait(false);
+        _autoReplyCts.Dispose();
         if (_session.IsValueCreated)
         {
             Session.FramesBatchProcessed -= OnFramesBatchProcessed;
-            await Session.DisposeAsync();
+            await Session.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -1158,30 +1176,56 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             var actions = _autoResponder.EvaluateRxFrame(frame);
             if (actions.Count > 0)
             {
+                EnsureAutoReplyWorkerStarted();
                 foreach (var act in actions)
                 {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            if (act.DelayMs > 0)
-                            {
-                                await Task.Delay(act.DelayMs).ConfigureAwait(false);
-                            }
-
-                            if (Session.IsConnected)
-                            {
-                                await Session.SendAsync(act.Payload).ConfigureAwait(false);
-                            }
-                        }
-                        catch
-                        {
-                            // Ignore transient send faults from background auto-reply
-                        }
-                    });
+                    _autoReplyChannel.Writer.TryWrite(act);
                 }
             }
         }
+    }
+
+    private void EnsureAutoReplyWorkerStarted()
+    {
+        if (Interlocked.Exchange(ref _autoReplyWorkerStarted, 1) != 0)
+        {
+            return;
+        }
+
+        var ct = _autoReplyCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var act in _autoReplyChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+                {
+                    try
+                    {
+                        if (act.DelayMs > 0)
+                        {
+                            await Task.Delay(act.DelayMs, ct).ConfigureAwait(false);
+                        }
+
+                        if (Session.IsConnected)
+                        {
+                            await Session.SendAsync(act.Payload, ct).ConfigureAwait(false);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        // Ignore transient send faults from background auto-reply
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal shutdown
+            }
+        }, CancellationToken.None);
     }
 
     private void StartLoopSend()

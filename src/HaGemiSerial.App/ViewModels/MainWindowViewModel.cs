@@ -2133,7 +2133,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             try
             {
                 using var stream = File.OpenRead(BackgroundImagePath);
-                next = new Bitmap(stream);
+                next = Bitmap.DecodeToWidth(stream, 1920);
             }
             catch
             {
@@ -2170,12 +2170,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         foreach (var s in Sessions.ToArray())
         {
             s.FirstOpened -= OnFirstOpened;
-            await s.DisposeAsync();
+            await s.DisposeAsync().ConfigureAwait(false);
         }
         if (_idleDraft is not null)
         {
             _idleDraft.FirstOpened -= OnFirstOpened;
-            await _idleDraft.DisposeAsync();
+            await _idleDraft.DisposeAsync().ConfigureAwait(false);
         }
     }
 

@@ -52,6 +52,9 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     private int _paused;
     private int _disposed;
     private string _currentFilePath = string.Empty;
+    private string? _lastError;
+
+    public event Action<Exception>? WriteFaulted;
 
     public AsyncLogWriter(LogWriterOptions options)
     {
@@ -90,6 +93,8 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     }
     public int RotatedFileCount => Volatile.Read(ref _fileSequence);
     public string CurrentFilePath => Volatile.Read(ref _currentFilePath);
+    public string? LastError => Volatile.Read(ref _lastError);
+    public bool IsFaulted => Volatile.Read(ref _lastError) is not null;
 
     /// <summary>
     /// Enqueues bytes for background disk persistence. Never blocks the caller thread.
@@ -184,12 +189,25 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         {
             // Normal shutdown
         }
+        catch (Exception ex)
+        {
+            Volatile.Write(ref _lastError, ex.Message);
+            try { WriteFaulted?.Invoke(ex); } catch { /* isolate callback */ }
+        }
         finally
         {
             ArrayPool<byte>.Shared.Return(formatBuffer);
             if (_stream is not null)
             {
-                await _stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await _stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort flush on faulted/closing stream
+                }
+
                 await _stream.DisposeAsync().ConfigureAwait(false);
                 _stream = null;
             }

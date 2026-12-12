@@ -81,6 +81,9 @@ public sealed class VirtualTerminalControl : Control
     private IBrush _selectionBrush = new SolidColorBrush(Color.FromArgb(95, 0, 122, 204));
     private IBrush _searchMatchBrush = new SolidColorBrush(Color.FromArgb(80, 255, 200, 0));
     private IBrush _activeSearchMatchBrush = new SolidColorBrush(Color.FromArgb(145, 255, 140, 0));
+    private Pen _cursorOutlinePen = new(new SolidColorBrush(Color.Parse("#569CD6")), 1.2);
+    private Typeface _cachedRegularTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
+    private Typeface _cachedBoldTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
     private string _emptyStateHint = "在左侧选择串口并点击「打开串口」，或点击 Mock 体验 2~10 MB/s 实时压测（Ctrl+F 查找 · Ctrl+滚轮缩放字号）";
 
     // Selection state
@@ -239,6 +242,8 @@ public sealed class VirtualTerminalControl : Control
         _terminalFontFamily = string.IsNullOrWhiteSpace(fontFamily)
             ? new FontFamily("Cascadia Mono, Consolas, Courier New")
             : new FontFamily(fontFamily);
+        _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
+        _cachedBoldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
         _terminalFontSize = Math.Clamp(fontSize, 9.0, 28.0);
         _metricsDirty = true;
 
@@ -246,6 +251,7 @@ public sealed class VirtualTerminalControl : Control
         _rxBrush = GetAdaptiveBrush(rxHex, isDark ? "#E7E7E7" : "#1F2328", isDark, darkDefaultHex: "#E7E7E7");
         _rxHexBrush = GetCachedBrush(isDark ? "#4EC9B0" : "#0B7A75", "#4EC9B0");
         _txBrush = GetAdaptiveBrush(txHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
+        _cursorOutlinePen = new Pen(_txBrush, 1.2);
         _sysBrush = GetAdaptiveBrush(sysHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
         _gutterBrush = GetCachedBrush(isDark ? "#5A5A5A" : "#6E7781", "#606060");
         _timestampBrush = GetAdaptiveBrush(timestampHex, isDark ? "#6A9955" : "#2D7A31", isDark, darkDefaultHex: "#6A9955");
@@ -526,8 +532,8 @@ public sealed class VirtualTerminalControl : Control
         var firstRow = Math.Clamp(_scrollOffsetRow, 0, Math.Max(0, totalLines - 1));
         var lastRow = Math.Min(totalLines - 1, firstRow + visibleLines + 1);
 
-        var regularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
-        var boldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
+        var regularTypeface = _cachedRegularTypeface;
+        var boldTypeface = _cachedBoldTypeface;
         var textOriginX = LeftPadding;
 
         var hasSelection = _selAnchor.Row >= 0 && _selActive.Row >= 0 && _selAnchor != _selActive;
@@ -765,7 +771,7 @@ public sealed class VirtualTerminalControl : Control
         }
         else
         {
-            context.DrawRectangle(null, new Pen(_txBrush, 1.2), rect);
+            context.DrawRectangle(null, _cursorOutlinePen, rect);
         }
     }
 
@@ -1017,11 +1023,18 @@ public sealed class VirtualTerminalControl : Control
             var selected = GetSelectedText();
             if (!string.IsNullOrEmpty(selected))
             {
-                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-                if (clipboard is not null)
+                try
                 {
-                    await clipboard.SetTextAsync(selected);
-                    TextCopied?.Invoke(this, selected.Length);
+                    var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                    if (clipboard is not null)
+                    {
+                        await clipboard.SetTextAsync(selected);
+                        TextCopied?.Invoke(this, selected.Length);
+                    }
+                }
+                catch
+                {
+                    // Ignore transient Win32 clipboard lock faults
                 }
 
                 e.Handled = true;
@@ -1051,18 +1064,25 @@ public sealed class VirtualTerminalControl : Control
         {
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
             {
-                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-                if (clipboard is not null)
+                try
                 {
-                    var text = await clipboard.TryGetTextAsync();
-                    if (!string.IsNullOrEmpty(text))
+                    var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                    if (clipboard is not null)
                     {
-                        var bytes = _encoding.GetBytes(text);
-                        if (bytes.Length > 0)
+                        var text = await clipboard.TryGetTextAsync();
+                        if (!string.IsNullOrEmpty(text))
                         {
-                            TerminalInputBytes?.Invoke(this, bytes);
+                            var bytes = _encoding.GetBytes(text);
+                            if (bytes.Length > 0)
+                            {
+                                TerminalInputBytes?.Invoke(this, bytes);
+                            }
                         }
                     }
+                }
+                catch
+                {
+                    // Ignore transient Win32 clipboard lock faults
                 }
 
                 e.Handled = true;

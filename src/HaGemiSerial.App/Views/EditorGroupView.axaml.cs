@@ -288,9 +288,19 @@ public partial class EditorGroupView : UserControl
 
     private async void OnTerminalInputBytes(object? sender, byte[] bytes)
     {
-        if (_activeSession is not null)
+        try
         {
-            await _activeSession.SendRawTerminalBytesAsync(bytes);
+            if (_activeSession is not null)
+            {
+                await _activeSession.SendRawTerminalBytesAsync(bytes);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.ShowToast($"终端发送失败: {ex.Message}", ToastKind.Error);
+            }
         }
     }
 
@@ -774,68 +784,121 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    private async void OnSaveRxDisplayClick(object? sender, RoutedEventArgs e) => await SaveRxDisplayAsync();
+    private async void OnSaveRxDisplayClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await SaveRxDisplayAsync();
+        }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.ShowToast($"保存显示内容失败: {ex.Message}", ToastKind.Error);
+            }
+        }
+    }
 
     private void OnResetFontSizeClick(object? sender, RoutedEventArgs e) => ResetTerminalFontSize();
 
     private async void OnCopyRxClick(object? sender, RoutedEventArgs e)
     {
-        var text = TerminalControl.GetSelectedText();
-        if (string.IsNullOrEmpty(text))
+        try
         {
-            text = TerminalControl.ExportDisplayText(5000);
-        }
+            var text = TerminalControl.GetSelectedText();
+            if (string.IsNullOrEmpty(text))
+            {
+                text = TerminalControl.ExportDisplayText(5000);
+            }
 
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null && !string.IsNullOrEmpty(text))
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null && !string.IsNullOrEmpty(text))
+            {
+                await clipboard.SetTextAsync(text);
+                if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+                {
+                    mainVm.ShowToast($"已复制 {text.Length} 个字符");
+                }
+            }
+        }
+        catch (Exception ex)
         {
-            await clipboard.SetTextAsync(text);
             if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
             {
-                mainVm.ShowToast($"已复制 {text.Length} 个字符");
+                mainVm.ShowToast($"复制失败: {ex.Message}", ToastKind.Error);
             }
         }
     }
 
     private async void OnPasteRxClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeSession is null || !_activeSession.IsConnected)
+        try
         {
-            return;
-        }
-
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
-        {
-            var text = await clipboard.TryGetTextAsync();
-            if (!string.IsNullOrEmpty(text))
+            if (_activeSession is null || !_activeSession.IsConnected)
             {
-                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-                await _activeSession.SendRawTerminalBytesAsync(bytes);
-                TerminalControl.Focus();
+                return;
+            }
+
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                var text = await clipboard.TryGetTextAsync();
+                if (!string.IsNullOrEmpty(text))
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                    await _activeSession.SendRawTerminalBytesAsync(bytes);
+                    TerminalControl.Focus();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.ShowToast($"粘贴发送失败: {ex.Message}", ToastKind.Error);
             }
         }
     }
 
     private async void OnCopyTxClick(object? sender, RoutedEventArgs e)
     {
-        var text = string.IsNullOrEmpty(SendInputBox.SelectedText) ? SendInputBox.Text : SendInputBox.SelectedText;
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null && !string.IsNullOrEmpty(text))
+        try
         {
-            await clipboard.SetTextAsync(text);
+            var text = string.IsNullOrEmpty(SendInputBox.SelectedText) ? SendInputBox.Text : SendInputBox.SelectedText;
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null && !string.IsNullOrEmpty(text))
+            {
+                await clipboard.SetTextAsync(text);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.ShowToast($"复制失败: {ex.Message}", ToastKind.Error);
+            }
         }
     }
 
     private async void OnPasteTxClick(object? sender, RoutedEventArgs e)
     {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
+        try
         {
-            var text = await clipboard.TryGetTextAsync();
-            if (!string.IsNullOrEmpty(text) && _activeSession is not null)
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
             {
-                _activeSession.SendText = (_activeSession.SendText ?? string.Empty) + text;
+                var text = await clipboard.TryGetTextAsync();
+                if (!string.IsNullOrEmpty(text) && _activeSession is not null)
+                {
+                    _activeSession.SendText = (_activeSession.SendText ?? string.Empty) + text;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.ShowToast($"粘贴失败: {ex.Message}", ToastKind.Error);
             }
         }
     }

@@ -32,7 +32,15 @@ public partial class App : Application
             desktop.MainWindow = window;
             desktop.ShutdownRequested += (_, _) =>
             {
-                mainVm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                // Run DisposeAsync on ThreadPool with a hard timeout so UI SynchronizationContext can never deadlock on exit
+                try
+                {
+                    Task.Run(() => mainVm.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(3));
+                }
+                catch
+                {
+                    // Best-effort cleanup on process exit
+                }
             };
 
             if (verification is not null)

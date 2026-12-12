@@ -217,7 +217,21 @@ public sealed class SerialSession : IAsyncDisposable
 
         if (oldWriter is not null)
         {
-            _ = Task.Run(async () => await oldWriter.DisposeAsync().ConfigureAwait(false));
+            _ = Task.Run(async () =>
+            {
+                try { await oldWriter.DisposeAsync().ConfigureAwait(false); } catch { /* best-effort close */ }
+            });
+        }
+    }
+
+    public string? LogLastError
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.LastError;
+            }
         }
     }
 
