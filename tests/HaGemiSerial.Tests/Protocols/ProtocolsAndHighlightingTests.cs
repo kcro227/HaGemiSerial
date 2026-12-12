@@ -21,6 +21,7 @@ using Xunit.Abstractions;
 
 namespace HaGemiSerial.Tests.Protocols;
 
+[Collection("Isolated app profile")]
 public sealed class ProtocolsAndHighlightingTests(ITestOutputHelper output)
 {
     [Fact]

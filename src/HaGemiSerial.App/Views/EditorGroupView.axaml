@@ -255,80 +255,26 @@
               BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
               CornerRadius="10" ClipToBounds="True" MinHeight="34">
         <Grid RowDefinitions="Auto,*">
-          <!-- TX Toolbar Header -->
+          <!-- TX Toolbar Header (DockPanel pins right actions so WrapPanel wraps cleanly on narrow split panes with zero overlap) -->
           <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                  MinHeight="32" Padding="8,3">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-              <!-- Left Options -->
-              <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                        BorderThickness="1" CornerRadius="6" Padding="2" Height="24" Margin="0,0,8,0">
-                  <StackPanel Orientation="Horizontal" Spacing="2">
-                    <Button Classes="seg" Classes.active="{Binding !SendIsHex}" Content="ASCII" Command="{Binding SetSendAsciiCommand}" />
-                    <Button Classes="seg" Classes.active="{Binding SendIsHex}" Content="HEX" Command="{Binding SetSendHexCommand}" />
-                  </StackPanel>
-                </Border>
-
-                <Button Classes="compact" Height="24" Padding="7,0" Margin="0,0,8,0" FontSize="11"
-                        IsVisible="{Binding SendIsHex}" Command="{Binding FormatHexSendInputCommand}"
-                        Content="格式化" ToolTip.Tip="自动整理 HEX 字节为两位大写空格分隔格式" />
-
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,10,0">
-                  <TextBlock Text="{DynamicResource Loc.Send.LineEnding}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.LineEndingOptions}"
-                            SelectedItem="{Binding SelectedLineEnding}" Width="74" />
-                </StackPanel>
-
-                <CheckBox IsChecked="{Binding EnableEscape}" IsEnabled="{Binding !SendIsHex}"
-                          Content="{DynamicResource Loc.Send.Escape}"
-                          FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center" />
-
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,10,0">
-                  <TextBlock Text="{DynamicResource Loc.Send.Checksum}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.ChecksumOptions}"
-                            SelectedItem="{Binding SelectedChecksum}" Width="118" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,8,0">
-                  <CheckBox IsChecked="{Binding IsLoopSending}" Content="{DynamicResource Loc.Send.Loop}" FontSize="12" VerticalAlignment="Center" />
-                  <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="56" />
-                </StackPanel>
-
-                <!-- FeiyuSerial History Clock Icon Button -->
-                <Button Classes="icon-btn" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
-                  <TextBlock Text="↺" FontSize="13" />
-                </Button>
-              </WrapPanel>
-
-              <!-- Center: Inline Quick-Send (when collapsed) OR Live Byte Preview (when expanded) -->
-              <Panel Grid.Column="1" Margin="8,0">
-                <TextBox Name="QuickSendBox" Classes="compact"
-                         IsVisible="{Binding IsTxCollapsed}"
-                         FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
-                         Text="{Binding QuickSendText}"
-                         PlaceholderText="快速发送（回车）"
-                         KeyDown="OnQuickSendKeyDown" />
-
-                <TextBlock Text="{Binding TxPreviewText}" Foreground="{Binding TxPreviewBrush}"
-                           IsVisible="{Binding !IsTxCollapsed}"
-                           FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5"
-                           VerticalAlignment="Center" HorizontalAlignment="Right"
-                           TextTrimming="CharacterEllipsis" />
-              </Panel>
-
-              <!-- Right: Send [Ctrl]+[Enter] + Collapse Chevron -->
-              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                <Button Classes="accent" Height="24" Padding="10,0" Command="{Binding SendCurrentPayloadCommand}">
-                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                    <TextBlock Text="{DynamicResource Loc.Send.Button}" FontSize="12" VerticalAlignment="Center" />
-                    <Border Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
-                      <TextBlock Text="Ctrl" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#FFFFFF" />
-                    </Border>
-                    <TextBlock Text="+" FontSize="10" VerticalAlignment="Center" Foreground="#CCFFFFFF" />
-                    <Border Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
-                      <TextBlock Text="Enter" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="#FFFFFF" />
-                    </Border>
+                  MinHeight="32" Padding="8,4">
+            <DockPanel LastChildFill="True">
+              <!-- Right-pinned: Compact Icon Send Button + Collapse Chevron + Hide Close -->
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="6,0,0,0">
+                <Button Classes="accent" Focusable="False" Height="24" Padding="8,0"
+                        Command="{Binding SendPrimaryPayloadCommand}"
+                        ToolTip.Tip="发送 (Ctrl+Enter)">
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Viewbox Width="13" Height="13">
+                      <Canvas Width="16" Height="16">
+                        <Path Data="M14.5 8L2.2 2.4l2.4 5.6-2.4 5.6L14.5 8zM4.6 8h5.2"
+                              Fill="Transparent" Stretch="None" Stroke="#FFFFFF"
+                              StrokeThickness="1.45" StrokeLineCap="Round" StrokeJoin="Round" />
+                      </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="{DynamicResource Loc.Send.Button}" FontSize="11.5"
+                               IsVisible="{Binding !IsTxCollapsed}" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
 
@@ -343,7 +289,61 @@
                   <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
                 </Button>
               </StackPanel>
-            </Grid>
+
+              <!-- Left/Center: Responsive WrapPanel (1 clean row when wide; wraps gracefully without clipping in narrow splits) -->
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
+                <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                        BorderThickness="1" CornerRadius="6" Padding="2" Height="24" Margin="0,0,6,0">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button Classes="seg" Classes.active="{Binding !SendIsHex}" Content="ASCII" Command="{Binding SetSendAsciiCommand}" />
+                    <Button Classes="seg" Classes.active="{Binding SendIsHex}" Content="HEX" Command="{Binding SetSendHexCommand}" />
+                  </StackPanel>
+                </Border>
+
+                <Button Classes="compact" Height="24" Padding="6,0" Margin="0,0,6,0" FontSize="11"
+                        IsVisible="{Binding SendIsHex}" Command="{Binding FormatHexSendInputCommand}"
+                        Content="格式化" ToolTip.Tip="自动整理 HEX 字节为两位大写空格分隔格式" />
+
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <TextBlock Text="{DynamicResource Loc.Send.LineEnding}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.LineEndingOptions}"
+                            SelectedItem="{Binding SelectedLineEnding}" Width="70" />
+                </StackPanel>
+
+                <CheckBox IsChecked="{Binding EnableEscape}" IsEnabled="{Binding !SendIsHex}"
+                          Content="{DynamicResource Loc.Send.Escape}"
+                          FontSize="11.5" Margin="0,0,8,0" VerticalAlignment="Center" />
+
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <TextBlock Text="{DynamicResource Loc.Send.Checksum}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.ChecksumOptions}"
+                            SelectedItem="{Binding SelectedChecksum}" Width="104" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,6,0">
+                  <CheckBox IsChecked="{Binding IsLoopSending}" Content="{DynamicResource Loc.Send.Loop}" FontSize="11.5" VerticalAlignment="Center" />
+                  <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="48" />
+                </StackPanel>
+
+                <Button Classes="icon-btn" Margin="0,0,6,0" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
+                  <TextBlock Text="↺" FontSize="13" />
+                </Button>
+
+                <TextBox Name="QuickSendBox" Classes="compact"
+                         IsVisible="{Binding IsTxCollapsed}"
+                         Width="148" Height="24"
+                         FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
+                         Text="{Binding QuickSendText}"
+                         PlaceholderText="快速发送（回车）"
+                         KeyDown="OnQuickSendKeyDown" />
+
+                <TextBlock Text="{Binding TxPreviewText}" Foreground="{Binding TxPreviewBrush}"
+                           IsVisible="{Binding !IsTxCollapsed}"
+                           FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                           MaxWidth="210" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+              </WrapPanel>
+            </DockPanel>
           </Border>
 
           <!-- Expanded TX Input Body (fills remaining TxCard height cleanly) -->

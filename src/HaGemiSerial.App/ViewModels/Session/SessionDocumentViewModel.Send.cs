@@ -191,6 +191,12 @@ public sealed partial class SessionDocumentViewModel
     }
 
     [RelayCommand]
+    public Task SendPrimaryPayloadAsync() =>
+        IsTxCollapsed && !string.IsNullOrEmpty(QuickSendText)
+            ? SendQuickPayloadAsync()
+            : SendCurrentPayloadAsync();
+
+    [RelayCommand]
     public async Task SendCurrentPayloadAsync()
     {
         await SendCustomPayloadAsync(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum, recordHistory: true);
