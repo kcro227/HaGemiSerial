@@ -46,9 +46,15 @@
       <Grid RowDefinitions="Auto,*,Auto">
         <!-- ==================== ROW 0: COMPACT 34px TITLE BAR WITH INTEGRATED RX TOOLBAR ==================== -->
         <Border Name="TitleBarHost" Grid.Row="0" Height="{Binding TitleBarHeight}"
+                Classes.focus="{Binding IsFocusMode}"
                 Background="{DynamicResource Brush.BgTitlebar}"
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                 PointerPressed="OnTitleBarPointerPressed">
+          <Border.Styles>
+            <Style Selector="Border.focus Button.tx-toggle-btn">
+              <Setter Property="IsVisible" Value="False" />
+            </Style>
+          </Border.Styles>
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
               <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True">
@@ -88,7 +94,8 @@
               </Button>
 
               <!-- Active Session RX Controls -->
-              <StackPanel DataContext="{Binding ToolbarSession}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+              <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
+                          Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                 <StackPanel IsVisible="{Binding !IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                   <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center">
                     <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center">
@@ -97,7 +104,7 @@
                     </TextBlock>
                   </Border>
 
-                  <Button Classes="icon-btn" Width="24" Height="22" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
+                  <Button Classes="icon-btn" Focusable="False" Width="24" Height="22" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
                     <Viewbox Width="13" Height="13">
                       <Canvas Width="16" Height="16">
                         <Path Data="M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0zM10.2 10.2L14 14"
@@ -107,22 +114,35 @@
                     </Viewbox>
                   </Button>
 
-                  <Button Classes="compact" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+                  <Button Classes="compact" Focusable="False" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" VerticalAlignment="Center" />
                       <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
 
-                  <Button Classes="compact" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+                  <Button Classes="compact" Focusable="False" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
 
                   <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
                           BorderThickness="1" CornerRadius="5" Padding="2" Height="22">
                     <StackPanel Orientation="Horizontal" Spacing="2">
-                      <Button Classes="seg" Classes.active="{Binding !IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
-                      <Button Classes="seg" Classes.active="{Binding IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
+                      <Button Classes="seg" Focusable="False" Classes.active="{Binding !IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="ASCII" Command="{Binding SetAsciiDisplayCommand}" />
+                      <Button Classes="seg" Focusable="False" Classes.active="{Binding IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
                     </StackPanel>
                   </Border>
+
+                  <Button Classes="compact terminal-toggle tx-toggle-btn" Focusable="False"
+                          Classes.active="{Binding IsTxVisible}"
+                          IsVisible="{Binding HasTerminal}"
+                          Padding="7,0" Height="22" FontSize="11.5"
+                          Command="{Binding ToggleTxHiddenCommand}"
+                          ToolTip.Tip="显示 / 完全隐藏发送区 (Ctrl+J)">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="#CCA700" VerticalAlignment="Center"
+                               IsVisible="{Binding IsLoopSendingWhileTxHidden}" />
+                      <TextBlock Text="发送" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
                 </StackPanel>
 
                 <!-- Compact VT/ANSI Terminal Mode Status Chips + Real Local-Echo Toggle -->
@@ -130,19 +150,25 @@
                   <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
                     <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                   </Border>
-                  <Button Classes="compact terminal-toggle" Classes.active="{Binding TerminalLocalEcho}"
-                          Height="22" Padding="6,0" FontSize="11"
+                  <Button Classes="compact terminal-toggle" Focusable="False"
+                          Classes.active="{Binding TerminalLocalEcho}"
+                          Height="22" Padding="7,0" FontSize="11"
                           Command="{Binding ToggleTerminalLocalEchoCommand}"
-                          ToolTip.Tip="本地回显（默认关闭，仅在远端设备不回显时开启，避免字符重复）"
-                          Content="本地回显" />
+                          ToolTip.Tip="点击切换本地回显（默认关闭；仅在远端设备不回显时开启，避免字符重复）">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="#89D185" IsVisible="{Binding TerminalLocalEcho}" VerticalAlignment="Center" />
+                      <Ellipse Width="6" Height="6" Fill="#7A7A7A" IsVisible="{Binding !TerminalLocalEcho}" VerticalAlignment="Center" />
+                      <TextBlock Text="本地回显" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
                 </StackPanel>
 
-                <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterOpen}" Padding="7,0" Height="22" FontSize="11.5"
+                <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding IsPlotterOpen}" Padding="7,0" Height="22" FontSize="11.5"
                         Command="{Binding TogglePlotterCommand}"
                         ToolTip.Tip="展开 / 收起 Skia 120fps 实时串口波形图"
                         Content="波形" />
 
-                <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="8,0" Height="22" FontSize="11.5"
+                <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding IsTerminalMode}" Padding="8,0" Height="22" FontSize="11.5"
                         Command="{Binding ToggleTerminalModeCommand}"
                         ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
                         Content="终端" />

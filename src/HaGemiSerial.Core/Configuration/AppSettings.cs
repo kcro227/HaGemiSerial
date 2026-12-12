@@ -113,6 +113,7 @@ public sealed record AppSettings
     public bool IsLeftDrawerOpen { get; init; } = true;
     public double TxPaneHeight { get; init; } = 124.0;
     public bool IsTxPaneCollapsed { get; init; }
+    public bool IsTxPaneHidden { get; init; }
     public double WindowWidth { get; init; } = 1280.0;
     public double WindowHeight { get; init; } = 800.0;
     public bool IsWindowMaximized { get; init; }

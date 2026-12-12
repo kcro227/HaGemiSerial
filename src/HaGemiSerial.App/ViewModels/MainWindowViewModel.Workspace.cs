@@ -494,6 +494,7 @@ public sealed partial class MainWindowViewModel
             preset);
 
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
+        sessionVm.IsTxHidden = IsTxPaneHidden;
         sessionVm.ImmediateRenderEnabled = Display.IsUnlimitedRefreshCap;
         if (settingsSource is not null)
         {

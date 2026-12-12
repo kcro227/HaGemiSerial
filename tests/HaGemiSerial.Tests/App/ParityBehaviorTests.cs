@@ -615,5 +615,53 @@ public sealed class ParityBehaviorTests
         Assert.Contains("hi", exported);
         Assert.DoesNotContain("hhii", exported);
         Assert.DoesNotContain("hihi", exported);
+
+        // Toggle local echo ON via command and verify it flips cleanly
+        session.ToggleTerminalLocalEchoCommand.Execute(null);
+        Assert.True(session.TerminalLocalEcho);
+        session.ToggleTerminalLocalEchoCommand.Execute(null);
+        Assert.False(session.TerminalLocalEcho);
+    }
+
+    [Fact]
+    public async Task TxPane_CompleteHideLogic_ClosesPopoverTracksLoopAndPersists()
+    {
+        var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+        var mock2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2M", IsMock = true };
+        await using var vm = new MainWindowViewModel([mock1, mock2]);
+
+        vm.SidebarSelectedPort = mock1;
+        await vm.SidebarToggleConnectionAsync();
+        var s1 = vm.ActiveSession!;
+        Assert.False(s1.IsTxHidden);
+        Assert.True(s1.IsTxVisible);
+
+        // Open history popover + enable loop send, then completely hide TX
+        s1.IsHistoryPopoverOpen = true;
+        s1.IsLoopSending = true;
+        s1.HideTxPaneCommand.Execute(null);
+
+        Assert.True(s1.IsTxHidden);
+        Assert.False(s1.IsTxVisible);
+        Assert.False(s1.IsHistoryPopoverOpen);       // Must auto-close orphaned popover
+        Assert.True(s1.IsLoopSendingWhileTxHidden);  // Must warn user loop-send is still active
+
+        // Persist hidden preference & verify newly created tabs inherit it
+        vm.UpdateTxLayout(124, isCollapsed: false, isHidden: true);
+        Assert.True(vm.IsTxPaneHidden);
+
+        vm.SidebarSelectedPort = mock2;
+        await vm.SidebarToggleConnectionAsync();
+        var s2 = vm.ActiveSession!;
+        Assert.True(s2.IsTxHidden);
+
+        // ToggleTxHidden restores TX cleanly
+        s2.ToggleTxHiddenCommand.Execute(null);
+        Assert.False(s2.IsTxHidden);
+        Assert.True(s2.IsTxVisible);
+
+        // Cleanup loop send
+        s1.IsLoopSending = false;
+        Assert.False(s1.IsLoopSendingWhileTxHidden);
     }
 }

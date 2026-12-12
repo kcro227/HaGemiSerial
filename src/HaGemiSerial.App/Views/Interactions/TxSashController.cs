@@ -52,7 +52,7 @@ internal sealed class TxSashController
     public bool TryGetSashYInWindow(Visual window, out double centerY)
     {
         centerY = 0;
-        if (!_splitter.IsVisible || _splitter.Bounds.Height <= 0) return false;
+        if (!_splitter.IsEffectivelyVisible || _splitter.Bounds.Height <= 0) return false;
 
         var origin = _splitter.TranslatePoint(new Point(0, _splitter.Bounds.Height / 2.0), window);
         if (origin is null) return false;
@@ -74,7 +74,7 @@ internal sealed class TxSashController
     }
 
     public double BeginExternalResize() =>
-        _getActiveSession() is { IsTxCollapsed: false } ? _txBodyGrid.Height : 0;
+        _getActiveSession() is { IsTxHidden: false, IsTxCollapsed: false } ? _txBodyGrid.Height : 0;
 
     public void ApplyExternalResize(double startHeight, double deltaY)
     {
@@ -82,16 +82,25 @@ internal sealed class TxSashController
         if (session is null) return;
 
         var want = startHeight - deltaY;
-        if (want < 52)
+        if (want < 16)
         {
+            // Dragged all the way to the bottom: completely hide TX (and reset collapsed so reopening expands cleanly)
+            session.IsTxCollapsed = false;
+            session.IsTxHidden = true;
+            OnPointerCaptureLost();
+        }
+        else if (want < 52)
+        {
+            session.IsTxHidden = false;
             session.IsTxCollapsed = true;
         }
         else
         {
+            session.IsTxHidden = false;
             session.IsTxCollapsed = false;
             var maxH = Math.Max(100, _hostView.Bounds.Height - 240);
-            _txBodyGrid.Height = Math.Clamp(want, 64, maxH);
-            _getMainVm()?.UpdateTxLayout(_txBodyGrid.Height, isCollapsed: false);
+            _txBodyGrid.Height = Math.Clamp(want, 52, maxH);
+            _getMainVm()?.UpdateTxLayout(_txBodyGrid.Height, isCollapsed: false, isHidden: false);
         }
     }
 
@@ -152,6 +161,11 @@ internal sealed class TxSashController
         var win = TopLevel.GetTopLevel(_hostView) as MainWindow;
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_hostView);
         ApplyExternalResize(_dragStartHeight, winPos.Y - _dragStartY);
+        if (!_draggingTx)
+        {
+            e.Pointer.Capture(null);
+            return;
+        }
         if (_draggingJunction && win is not null)
         {
             win.ApplyExternalSidebarResize(_dragStartSidebarWidth, winPos.X - _dragStartX);

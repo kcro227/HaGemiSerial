@@ -147,7 +147,7 @@ public partial class EditorGroupView : UserControl
         ApplyTerminalTheme();
         if (MainVm is { } mainVm)
         {
-            TxBodyGrid.Height = Math.Clamp(mainVm.TxPaneHeight, 64, 480);
+            TxBodyGrid.Height = Math.Clamp(mainVm.TxPaneHeight, 52, 480);
         }
     }
 
@@ -250,11 +250,32 @@ public partial class EditorGroupView : UserControl
                     Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
                 }
                 break;
+            case nameof(SessionDocumentViewModel.TerminalLocalEcho):
+                if (_activeSession.IsTerminalMode)
+                {
+                    Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
+                }
+                break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
                 break;
             case nameof(SessionDocumentViewModel.IsTxCollapsed):
-                MainVm?.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed);
+                MainVm?.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
+                break;
+            case nameof(SessionDocumentViewModel.IsTxHidden):
+                MainVm?.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
+                if (App.VisualVerification is null)
+                {
+                    if (_activeSession.IsTxHidden)
+                    {
+                        Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
+                    }
+                    else
+                    {
+                        var targetInput = _activeSession.IsTxCollapsed ? QuickSendBox : SendInputBox;
+                        Dispatcher.UIThread.Post(() => targetInput.Focus(), DispatcherPriority.Input);
+                    }
+                }
                 break;
         }
     }

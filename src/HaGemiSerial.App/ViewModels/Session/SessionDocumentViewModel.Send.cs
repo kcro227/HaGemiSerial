@@ -18,6 +18,8 @@ public sealed partial class SessionDocumentViewModel
     private string _historyDraftBackup = string.Empty;
 
     [ObservableProperty] private bool _isTxCollapsed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTxVisible)), NotifyPropertyChangedFor(nameof(IsLoopSendingWhileTxHidden))]
+    private bool _isTxHidden;
     [ObservableProperty] private bool _isHistoryPopoverOpen;
     [ObservableProperty] private string _quickSendText = string.Empty;
     [ObservableProperty] private string _sendText = string.Empty;
@@ -27,9 +29,21 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private string _selectedLineEnding = "CRLF";
     [ObservableProperty] private bool _enableEscape = true;
     [ObservableProperty] private string _selectedChecksum = "None";
-    [ObservableProperty] private bool _isLoopSending;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsLoopSendingWhileTxHidden))]
+    private bool _isLoopSending;
     [ObservableProperty] private int _loopIntervalMs = 500;
     [ObservableProperty] private string _sendErrorText = string.Empty;
+
+    public bool IsTxVisible => !IsTxHidden;
+    public bool IsLoopSendingWhileTxHidden => IsLoopSending && IsTxHidden;
+
+    partial void OnIsTxHiddenChanged(bool value)
+    {
+        if (value)
+        {
+            IsHistoryPopoverOpen = false;
+        }
+    }
 
     partial void OnSendTextChanged(string value) => UpdateTxBytePreview();
     partial void OnSendIsHexChanged(bool value) => UpdateTxBytePreview();
@@ -100,7 +114,32 @@ public sealed partial class SessionDocumentViewModel
     public void SetSendHex() => SendIsHex = true;
 
     [RelayCommand]
-    public void ToggleTxCollapsed() => IsTxCollapsed = !IsTxCollapsed;
+    public void ToggleTxCollapsed()
+    {
+        if (IsDraft) return;
+        if (IsTxHidden)
+        {
+            IsTxHidden = false;
+            IsTxCollapsed = false;
+            return;
+        }
+
+        IsTxCollapsed = !IsTxCollapsed;
+    }
+
+    [RelayCommand]
+    public void ToggleTxHidden()
+    {
+        if (IsDraft) return;
+        IsTxHidden = !IsTxHidden;
+    }
+
+    [RelayCommand]
+    public void HideTxPane()
+    {
+        if (IsDraft) return;
+        IsTxHidden = true;
+    }
 
     [RelayCommand]
     public void ToggleHistoryPopover() => IsHistoryPopoverOpen = !IsHistoryPopoverOpen;

@@ -8,6 +8,7 @@
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
              Classes.find-open="{Binding ActiveTab.IsFindBarOpen}"
              Classes.terminal-mode="{Binding ActiveTab.IsTerminalMode, FallbackValue=False}"
+             Classes.tx-hidden="{Binding ActiveTab.IsTxHidden, FallbackValue=False}"
              PointerPressed="OnPanePointerPressed">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
@@ -22,6 +23,9 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="UserControl.terminal-mode Grid.tx-pane">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="UserControl.tx-hidden Grid.tx-pane">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- Primary pane TX sash extends 3px left to meet the centered 2px SidebarSashLine (Width=6) seamlessly -->
@@ -157,6 +161,7 @@
                   <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
                   <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
                   <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
+                  <MenuItem Header="显示 / 隐藏发送区 (Ctrl+J)" Command="{Binding ToggleTxHiddenCommand}" />
                   <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
                   <Separator />
                   <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
@@ -204,7 +209,7 @@
               PointerCaptureLost="OnTxSplitterPointerCaptureLost"
               PointerEntered="OnTxSplitterPointerEntered"
               PointerExited="OnTxSplitterPointerExited"
-              ToolTip.Tip="拖动调整发送区高度（左侧交汇处可同时调整侧栏宽度，拖到底自动折叠）">
+              ToolTip.Tip="拖动调整发送区高度（向下拖到底自动折叠，继续向下可完全隐藏；左侧交汇处可同时调整侧栏宽度）">
         <Border Name="TxSashLine" Classes.primary-junction="{Binding !IsSecondaryPane}" Height="2" CornerRadius="1"
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
                 Background="Transparent">
@@ -299,11 +304,15 @@
                   </StackPanel>
                 </Button>
 
-                <Button Classes="icon-btn" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="折叠 / 展开发送区">
+                <Button Classes="icon-btn" Focusable="False" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="精简折叠 / 展开发送区">
                   <Panel>
                     <TextBlock Text="⌄" FontSize="13" IsVisible="{Binding !IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-3,0,0" />
                     <TextBlock Text="⌃" FontSize="13" IsVisible="{Binding IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,3,0,0" />
                   </Panel>
+                </Button>
+
+                <Button Classes="icon-btn" Focusable="False" Command="{Binding HideTxPaneCommand}" ToolTip.Tip="完全隐藏发送区 (Ctrl+J，可从标题栏「发送」重新打开)">
+                  <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
                 </Button>
               </StackPanel>
             </Grid>

@@ -104,6 +104,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;
         _txPaneHeight = Math.Clamp(_settings.TxPaneHeight, 52.0, 480.0);
         _isTxPaneCollapsed = _settings.IsTxPaneCollapsed;
+        _isTxPaneHidden = _settings.IsTxPaneHidden;
         _savedWindowWidth = Math.Clamp(_settings.WindowWidth, 720.0, 3840.0);
         _savedWindowHeight = Math.Clamp(_settings.WindowHeight, 480.0, 2160.0);
         _savedWindowMaximized = _settings.IsWindowMaximized;
@@ -280,6 +281,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     // Layout persistence state
     [ObservableProperty] private double _txPaneHeight = 124.0;
     [ObservableProperty] private bool _isTxPaneCollapsed;
+    [ObservableProperty] private bool _isTxPaneHidden;
     private double _savedWindowWidth = 1280.0;
     private double _savedWindowHeight = 800.0;
     private bool _savedWindowMaximized;
@@ -461,11 +463,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
-    public void UpdateTxLayout(double height, bool isCollapsed)
+    public void UpdateTxLayout(double height, bool isCollapsed, bool? isHidden = null)
     {
         var clamped = Math.Clamp(height, 52.0, 480.0);
         if (Math.Abs(TxPaneHeight - clamped) > 0.5) TxPaneHeight = clamped;
         if (IsTxPaneCollapsed != isCollapsed) IsTxPaneCollapsed = isCollapsed;
+        if (isHidden.HasValue && IsTxPaneHidden != isHidden.Value) IsTxPaneHidden = isHidden.Value;
         ScheduleDeferredSettingsSave();
     }
 
@@ -664,7 +667,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => { Appearance.TerminalFontSize = Math.Min(32, Appearance.TerminalFontSize + 1); ShowToast($"字号 {Appearance.TerminalFontSize:F0} px"); }),
             new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => { Appearance.TerminalFontSize = Math.Max(8, Appearance.TerminalFontSize - 1); ShowToast($"字号 {Appearance.TerminalFontSize:F0} px"); }),
             new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
-            new("发送：折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),
+            new("发送：显示 / 隐藏发送区 (Toggle Send Panel)", "Ctrl+J", () => ActiveSession?.ToggleTxHiddenCommand.Execute(null)),
+            new("发送：精简折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),
             new("外观：切换深色 / 浅色主题 (Toggle Theme)", "", ToggleTheme),
             new("外观：全局设置与自定义背景图片 (Settings & Wallpaper)", "", () => SelectActivity(nameof(SidebarActivity.Settings))),
             new("语言：切换中文 / English (Switch Language)", "", ToggleLanguage),
@@ -789,6 +793,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 IsLeftDrawerOpen = IsLeftDrawerOpen,
                 TxPaneHeight = TxPaneHeight,
                 IsTxPaneCollapsed = IsTxPaneCollapsed,
+                IsTxPaneHidden = IsTxPaneHidden,
                 WindowWidth = _savedWindowWidth,
                 WindowHeight = _savedWindowHeight,
                 IsWindowMaximized = _savedWindowMaximized,

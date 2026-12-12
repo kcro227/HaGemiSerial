@@ -90,6 +90,13 @@ internal static class GlobalShortcutRouter
                 case Key.F:
                     vm.ActiveSession?.OpenFindBarCommand.Execute(null);
                     return true;
+                case Key.J:
+                    if (!vm.IsFocusMode && vm.ActiveSession is { IsDraft: false, IsTerminalMode: false } activeTxSession)
+                    {
+                        activeTxSession.ToggleTxHiddenCommand.Execute(null);
+                        return true;
+                    }
+                    break;
                 case Key.M:
                     vm.ActiveSession?.InsertBookmarkCommand.Execute(null);
                     return true;
