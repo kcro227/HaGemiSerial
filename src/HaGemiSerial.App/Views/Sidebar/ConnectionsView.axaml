@@ -203,7 +203,10 @@
                       Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SavePortAliasCommand}" />
             </Grid>
 
-            <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+            <Button Classes="accent"
+                    Classes.danger="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCloseAction}"
+                    Classes.success="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarSwitchAction}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Height="26" Margin="0,2,0,7"
                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarToggleConnectionCommand}"
                     Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarOpenCloseButtonLabel}" />

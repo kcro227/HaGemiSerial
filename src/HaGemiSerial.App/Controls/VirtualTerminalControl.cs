@@ -267,9 +267,7 @@ public sealed class VirtualTerminalControl : Control
         string? rxMarkHex = null,
         string? txMarkHex = null)
     {
-        _terminalFontFamily = string.IsNullOrWhiteSpace(fontFamily)
-            ? new FontFamily("Cascadia Mono, Consolas, Courier New")
-            : new FontFamily(fontFamily);
+        _terminalFontFamily = Services.ThemeService.ResolveTerminalFontFamily(fontFamily);
         _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
         _cachedBoldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
         _terminalFontSize = Math.Clamp(fontSize, 9.0, 28.0);

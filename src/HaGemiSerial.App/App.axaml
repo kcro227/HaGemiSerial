@@ -49,7 +49,7 @@
       <SolidColorBrush x:Key="Brush.Focus" Color="#007ACC" />
       <BoxShadows x:Key="Shadow.Sidebar">0 8 24 0 #38000000</BoxShadows>
       <FontFamily x:Key="Font.Ui">Segoe UI, Microsoft YaHei UI, Inter</FontFamily>
-      <FontFamily x:Key="Font.Terminal">Cascadia Mono, Consolas, Courier New</FontFamily>
+      <FontFamily x:Key="Font.Terminal">avares://HaGemiSerial.App/Assets/Fonts#JetBrains Mono, Cascadia Mono, Consolas, Courier New</FontFamily>
     </ResourceDictionary>
   </Application.Resources>
 

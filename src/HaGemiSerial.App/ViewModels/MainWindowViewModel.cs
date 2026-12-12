@@ -90,8 +90,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
     private const double InitialWindowWidth = 1280.0;
 
-    public static string[] ThemePresetNames => ThemeService.ThemePresetNames;
-    public static IReadOnlyList<ThemeService.ThemePresetDefinition> ThemePresets => ThemeService.ThemePresets;
+    public ObservableCollection<ThemeService.ThemePresetDefinition> AllThemePresets { get; } = [];
+    public ObservableCollection<string> AllThemePresetNames { get; } = [];
     public static string[] AccentPresetNames { get; } = ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
     public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
@@ -161,6 +161,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             : _settings.ThemePreset;
         _selectedAccentPreset = _settings.AccentPreset;
         _customAccentHex = _settings.CustomAccentHex;
+        _customDeepHex = _settings.CustomDeepHex;
+        _customSidebarHex = _settings.CustomSidebarHex;
+        _customEditorHex = _settings.CustomEditorHex;
+        _customTitlebarHex = _settings.CustomTitlebarHex;
+        RebuildThemePresetCollections();
+        if (ThemeService.FindThemePreset(_selectedThemePreset, _settings.CustomThemes) is null)
+        {
+            _selectedThemePreset = _isDarkTheme ? "VS Code Dark+" : "VS Code Light+";
+        }
         _rxColorHex = _settings.RxColorHex;
         _txColorHex = _settings.TxColorHex;
         _sysColorHex = _settings.SysColorHex;
@@ -179,7 +188,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         AvailableUiFonts = BuildFontList(_uiFontFamily,
             ["Segoe UI, Microsoft YaHei UI, Inter", "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "SimHei", "Arial"]);
         AvailableTerminalFonts = BuildFontList(_terminalFontFamily,
-            ["Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Consolas", "Sarasa Mono SC", "Fira Code", "Source Code Pro", "Courier New", "SimSun"]);
+            ["JetBrains Mono", "Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Fira Code", "Source Code Pro", "Courier New"]);
         _ringBufferCapacity = _settings.RingBufferCapacity;
         _ringBufferSizeMb = Math.Clamp(_settings.RingBufferSizeMb, 1, 256);
         _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;
@@ -386,6 +395,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private string _selectedThemePreset = "VS Code Dark+";
     [ObservableProperty] private string _selectedAccentPreset;
     [ObservableProperty] private string _customAccentHex;
+    [ObservableProperty] private string _customDeepHex = string.Empty;
+    [ObservableProperty] private string _customSidebarHex = string.Empty;
+    [ObservableProperty] private string _customEditorHex = string.Empty;
+    [ObservableProperty] private string _customTitlebarHex = string.Empty;
+    [ObservableProperty] private string _customThemeNameInput = "我的主题";
+    public bool CanDeleteSelectedCustomTheme => !ThemeService.IsBuiltInTheme(SelectedThemePreset)
+        && _settings.CustomThemes.Any(t => string.Equals(t.Name, SelectedThemePreset, StringComparison.OrdinalIgnoreCase));
+    public ISolidColorBrush CustomAccentSwatch => new SolidColorBrush(ThemeService.TryParseColor(CustomAccentHex, Color.Parse("#0E639C")));
+    public ISolidColorBrush CustomDeepSwatch => new SolidColorBrush(ThemeService.TryParseColor(CustomDeepHex, Color.Parse(IsDarkTheme ? "#181818" : "#F8F8F8")));
+    public ISolidColorBrush CustomSidebarSwatch => new SolidColorBrush(ThemeService.TryParseColor(CustomSidebarHex, Color.Parse(IsDarkTheme ? "#252526" : "#F3F3F3")));
+    public ISolidColorBrush CustomEditorSwatch => new SolidColorBrush(ThemeService.TryParseColor(CustomEditorHex, Color.Parse(IsDarkTheme ? "#1E1E1E" : "#FFFFFF")));
+    public ISolidColorBrush CustomTitlebarSwatch => new SolidColorBrush(ThemeService.TryParseColor(CustomTitlebarHex, Color.Parse(IsDarkTheme ? "#3C3C3C" : "#DCDCDC")));
     [ObservableProperty] private string _rxColorHex;
     [ObservableProperty] private string _txColorHex;
     [ObservableProperty] private string _sysColorHex;
@@ -450,6 +471,45 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
+    public bool IsSidebarCloseAction
+    {
+        get
+        {
+            var picked = SidebarSelectedPort?.PortName;
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                var existing = Sessions.FirstOrDefault(s =>
+                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                return existing is not null && existing.IsConnected && existing == ActiveSession;
+            }
+
+            return SidebarSession.IsConnected;
+        }
+    }
+
+    public bool IsSidebarSwitchAction
+    {
+        get
+        {
+            var picked = SidebarSelectedPort?.PortName;
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                var existing = Sessions.FirstOrDefault(s =>
+                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                return existing is not null && existing.IsConnected && existing != ActiveSession;
+            }
+
+            return false;
+        }
+    }
+
+    private void NotifySidebarActionButton()
+    {
+        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        OnPropertyChanged(nameof(IsSidebarCloseAction));
+        OnPropertyChanged(nameof(IsSidebarSwitchAction));
+    }
+
     public string SidebarPortDetailsText => SessionDocumentViewModel.FormatPortDetails(SidebarSelectedPort ?? SidebarSession.SelectedPort);
 
     partial void OnSidebarSelectedPortChanged(SerialPortInfo? value)
@@ -465,7 +525,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             }
         }
 
-        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        NotifySidebarActionButton();
         OnPropertyChanged(nameof(SidebarPortDetailsText));
     }
 
@@ -527,7 +587,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         {
             _syncingSidebarPort = false;
         }
-        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        NotifySidebarActionButton();
         OnPropertyChanged(nameof(SidebarPortDetailsText));
     }
 
@@ -572,7 +632,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             }
 
             EmitConnectionToast(existing, wasConnected);
-            OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+            NotifySidebarActionButton();
             return;
         }
 
@@ -584,7 +644,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             AddToGroup(newDoc, _focusedGroup);
             await newDoc.ToggleConnectionCommand.ExecuteAsync(null);
             EmitConnectionToast(newDoc, wasConnected: false);
-            OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+            NotifySidebarActionButton();
             return;
         }
 
@@ -594,7 +654,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         targetSession.SelectedPort = picked;
         await targetSession.ToggleConnectionCommand.ExecuteAsync(null);
         EmitConnectionToast(targetSession, prevConnected);
-        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        NotifySidebarActionButton();
     }
 
     private void EmitConnectionToast(SessionDocumentViewModel session, bool wasConnected)
@@ -958,8 +1018,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnSelectedThemePresetChanged(string value)
     {
+        OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
         if (_applyingThemePreset) return;
-        var preset = ThemeService.FindThemePreset(value);
+        var preset = ThemeService.FindThemePreset(value, _settings.CustomThemes);
         if (preset is null) return;
         _applyingThemePreset = true;
         try
@@ -968,6 +1029,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             SelectedAccentPreset = preset.AccentPreset;
             SelectedBackdropMode = preset.BackdropMode;
             PanelGlassOpacity = preset.PanelGlassOpacity;
+            if (preset.AccentPreset == "Custom")
+            {
+                CustomAccentHex = preset.PreviewAccentHex;
+            }
+
+            CustomDeepHex = preset.DeepOverrideHex ?? string.Empty;
+            CustomSidebarHex = preset.SidebarOverrideHex ?? string.Empty;
+            CustomEditorHex = preset.EditorOverrideHex ?? string.Empty;
+            CustomTitlebarHex = preset.TitlebarOverrideHex ?? string.Empty;
+            if (!ThemeService.IsBuiltInTheme(value))
+            {
+                CustomThemeNameInput = value;
+            }
         }
         finally
         {
@@ -979,6 +1053,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnIsDarkThemeChanged(bool value)
     {
+        OnPropertyChanged(nameof(CustomDeepSwatch));
+        OnPropertyChanged(nameof(CustomSidebarSwatch));
+        OnPropertyChanged(nameof(CustomEditorSwatch));
+        OnPropertyChanged(nameof(CustomTitlebarSwatch));
         if (_applyingThemePreset) return;
         ApplyAndNotifyTheme();
         SaveSettingsQuietly();
@@ -989,7 +1067,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ApplyAndNotifyTheme();
         SaveSettingsQuietly();
     }
-    partial void OnCustomAccentHexChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnCustomAccentHexChanged(string value)
+    {
+        OnPropertyChanged(nameof(CustomAccentSwatch));
+        if (_applyingThemePreset) return;
+        if (SelectedAccentPreset != "Custom")
+        {
+            SelectedAccentPreset = "Custom";
+            return;
+        }
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
+    partial void OnCustomDeepHexChanged(string value) { OnPropertyChanged(nameof(CustomDeepSwatch)); if (!_applyingThemePreset) { ApplyAndNotifyTheme(); SaveSettingsQuietly(); } }
+    partial void OnCustomSidebarHexChanged(string value) { OnPropertyChanged(nameof(CustomSidebarSwatch)); if (!_applyingThemePreset) { ApplyAndNotifyTheme(); SaveSettingsQuietly(); } }
+    partial void OnCustomEditorHexChanged(string value) { OnPropertyChanged(nameof(CustomEditorSwatch)); if (!_applyingThemePreset) { ApplyAndNotifyTheme(); SaveSettingsQuietly(); } }
+    partial void OnCustomTitlebarHexChanged(string value) { OnPropertyChanged(nameof(CustomTitlebarSwatch)); if (!_applyingThemePreset) { ApplyAndNotifyTheme(); SaveSettingsQuietly(); } }
     partial void OnRxColorHexChanged(string value) { OnPropertyChanged(nameof(RxColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
     partial void OnTxColorHexChanged(string value) { OnPropertyChanged(nameof(TxColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
     partial void OnSysColorHexChanged(string value) { OnPropertyChanged(nameof(SysColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
@@ -1199,7 +1292,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(StatusIsConnected));
         OnPropertyChanged(nameof(StatusIsLoggingToDisk));
         OnPropertyChanged(nameof(StatusLoggedBytesText));
-        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        NotifySidebarActionButton();
     }
 
     [RelayCommand]
@@ -1249,6 +1342,108 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             ShowToast(
                 LocalizationService.IsChinese ? $"已切换主题：{presetName}" : $"Theme: {presetName}",
                 ToastKind.Success);
+        }
+    }
+
+    [RelayCommand]
+    public void SaveCustomTheme()
+    {
+        var name = CustomThemeNameInput?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            ShowToast("请输入自定义主题名称", ToastKind.Warn);
+            return;
+        }
+
+        if (ThemeService.IsBuiltInTheme(name))
+        {
+            ShowToast("不能覆盖内置 VS Code 主题，请换一个名称", ToastKind.Warn);
+            return;
+        }
+
+        var (accentColor, _, _) = ThemeService.ResolveAccentTriplet(_settings);
+        var accentHex = SelectedAccentPreset == "Custom" && !string.IsNullOrWhiteSpace(CustomAccentHex)
+            ? CustomAccentHex.Trim()
+            : $"#{accentColor.R:X2}{accentColor.G:X2}{accentColor.B:X2}";
+
+        var def = new CustomThemeDefinition
+        {
+            Name = name,
+            IsDark = IsDarkTheme,
+            BackdropMode = SelectedBackdropMode,
+            PanelGlassOpacity = Math.Clamp(PanelGlassOpacity, 0.35, 1.0),
+            AccentHex = accentHex,
+            DeepHex = string.IsNullOrWhiteSpace(CustomDeepHex) ? (IsDarkTheme ? "#181818" : "#F8F8F8") : CustomDeepHex.Trim(),
+            SidebarHex = string.IsNullOrWhiteSpace(CustomSidebarHex) ? (IsDarkTheme ? "#252526" : "#F3F3F3") : CustomSidebarHex.Trim(),
+            EditorHex = string.IsNullOrWhiteSpace(CustomEditorHex) ? (IsDarkTheme ? "#1E1E1E" : "#FFFFFF") : CustomEditorHex.Trim(),
+            TitlebarHex = string.IsNullOrWhiteSpace(CustomTitlebarHex) ? (IsDarkTheme ? "#3C3C3C" : "#DCDCDC") : CustomTitlebarHex.Trim(),
+        };
+
+        var list = _settings.CustomThemes.Where(t => !string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        list.Add(def);
+        _settings = _settings with { CustomThemes = list };
+        RebuildThemePresetCollections();
+        SelectedThemePreset = name;
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+        OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
+        ShowToast($"已保存自定义主题：{name}", ToastKind.Success);
+    }
+
+    [RelayCommand]
+    public void DeleteSelectedCustomTheme()
+    {
+        if (!CanDeleteSelectedCustomTheme)
+        {
+            return;
+        }
+
+        var target = SelectedThemePreset;
+        var list = _settings.CustomThemes.Where(t => !string.Equals(t.Name, target, StringComparison.OrdinalIgnoreCase)).ToList();
+        _settings = _settings with { CustomThemes = list };
+        RebuildThemePresetCollections();
+        SelectedThemePreset = IsDarkTheme ? "VS Code Dark+" : "VS Code Light+";
+        SaveSettingsQuietly();
+        OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
+        ShowToast($"已删除自定义主题：{target}", ToastKind.Info);
+    }
+
+    [RelayCommand]
+    public void ResetCustomSurfaceColors()
+    {
+        _applyingThemePreset = true;
+        try
+        {
+            CustomDeepHex = string.Empty;
+            CustomSidebarHex = string.Empty;
+            CustomEditorHex = string.Empty;
+            CustomTitlebarHex = string.Empty;
+        }
+        finally
+        {
+            _applyingThemePreset = false;
+        }
+
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+        ShowToast("已恢复当前主题默认配色", ToastKind.Info);
+    }
+
+    private void RebuildThemePresetCollections()
+    {
+        AllThemePresets.Clear();
+        AllThemePresetNames.Clear();
+        foreach (var builtIn in ThemeService.ThemePresets)
+        {
+            AllThemePresets.Add(builtIn);
+            AllThemePresetNames.Add(builtIn.Name);
+        }
+
+        foreach (var custom in _settings.CustomThemes)
+        {
+            var mapped = ThemeService.FromCustomTheme(custom);
+            AllThemePresets.Add(mapped);
+            AllThemePresetNames.Add(mapped.Name);
         }
     }
 
@@ -1728,6 +1923,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 : imported.ThemePreset;
             SelectedAccentPreset = imported.AccentPreset;
             CustomAccentHex = imported.CustomAccentHex;
+            CustomDeepHex = imported.CustomDeepHex;
+            CustomSidebarHex = imported.CustomSidebarHex;
+            CustomEditorHex = imported.CustomEditorHex;
+            CustomTitlebarHex = imported.CustomTitlebarHex;
+            RebuildThemePresetCollections();
             RxColorHex = imported.RxColorHex;
             TxColorHex = imported.TxColorHex;
             SysColorHex = imported.SysColorHex;
@@ -2147,6 +2347,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             ThemePreset = SelectedThemePreset,
             AccentPreset = SelectedAccentPreset,
             CustomAccentHex = CustomAccentHex,
+            CustomDeepHex = CustomDeepHex,
+            CustomSidebarHex = CustomSidebarHex,
+            CustomEditorHex = CustomEditorHex,
+            CustomTitlebarHex = CustomTitlebarHex,
             RxColorHex = RxColorHex,
             TxColorHex = TxColorHex,
             SysColorHex = SysColorHex,
@@ -2204,6 +2408,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 ThemePreset = SelectedThemePreset,
                 AccentPreset = SelectedAccentPreset,
                 CustomAccentHex = CustomAccentHex,
+                CustomDeepHex = CustomDeepHex,
+                CustomSidebarHex = CustomSidebarHex,
+                CustomEditorHex = CustomEditorHex,
+                CustomTitlebarHex = CustomTitlebarHex,
                 RxColorHex = RxColorHex,
                 TxColorHex = TxColorHex,
                 SysColorHex = SysColorHex,

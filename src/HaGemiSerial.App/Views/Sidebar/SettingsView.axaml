@@ -13,8 +13,8 @@
         <StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-          <!-- Visual Theme Gallery (8 handcrafted themes including iOS Liquid Glass) -->
-          <ItemsControl ItemsSource="{x:Static vm:MainWindowViewModel.ThemePresets}">
+          <!-- Visual Theme Gallery (4 VS Code Built-in Themes + User Custom Themes) -->
+          <ItemsControl ItemsSource="{Binding AllThemePresets}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <UniformGrid Columns="2" />
@@ -48,7 +48,7 @@
           <Grid ColumnDefinitions="74,*">
             <TextBlock Text="{DynamicResource Loc.Settings.ThemePreset}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
-                      ItemsSource="{x:Static vm:MainWindowViewModel.ThemePresetNames}" SelectedItem="{Binding SelectedThemePreset}" />
+                      ItemsSource="{Binding AllThemePresetNames}" SelectedItem="{Binding SelectedThemePreset}" />
           </Grid>
           <CheckBox IsChecked="{Binding IsDarkTheme}" Content="{DynamicResource Loc.Settings.DarkMode}" />
           <Grid ColumnDefinitions="74,*">
@@ -62,6 +62,35 @@
             <TextBlock Grid.Column="2" Text="{Binding PanelGlassOpacity, StringFormat='{}{0:P0}'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           </Grid>
           <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+
+          <!-- Custom Theme Creator & Live Surface Colors -->
+          <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+          <TextBlock Text="自定义主题配色" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="74,Auto,*">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="窗口底色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Border Grid.Row="0" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomDeepSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <TextBox Grid.Row="0" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomDeepHex}" PlaceholderText="#181818（留空用默认）" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="侧栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Border Grid.Row="1" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomSidebarSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomSidebarHex}" PlaceholderText="#252526（留空用默认）" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="接收区背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Border Grid.Row="2" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomEditorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomEditorHex}" PlaceholderText="#1E1E1E（留空用默认）" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="标题栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Border Grid.Row="3" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomTitlebarSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomTitlebarHex}" PlaceholderText="#323233（留空用默认）" />
+          </Grid>
+          <Grid ColumnDefinitions="*,5,Auto,4,Auto">
+            <TextBox Grid.Column="0" Classes="compact" Text="{Binding CustomThemeNameInput}" PlaceholderText="输入新主题名称..." />
+            <Button Grid.Column="2" Classes="accent" Padding="8,0" Content="存为主题" Command="{Binding SaveCustomThemeCommand}" />
+            <Button Grid.Column="4" Classes="compact" Padding="7,0" Content="重置" Command="{Binding ResetCustomSurfaceColorsCommand}" ToolTip.Tip="清空自定义底色覆盖" />
+          </Grid>
+          <Button Classes="accent danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="24"
+                  IsVisible="{Binding CanDeleteSelectedCustomTheme}"
+                  Content="删除当前自定义主题" Command="{Binding DeleteSelectedCustomThemeCommand}" />
         </StackPanel>
       </Border>
 

@@ -164,7 +164,7 @@ internal sealed class VisualVerificationOptions
         else if (Scene == VisualVerificationScene.OceanGlassSettings)
         {
             viewModel.SelectActivityCommand.Execute("5");
-            viewModel.SelectThemePreset("Ocean Glass");
+            viewModel.SelectThemePreset("VS Code Dark+ Glass");
         }
         else if (Scene == VisualVerificationScene.VsCodeDarkGlass)
         {
@@ -174,15 +174,17 @@ internal sealed class VisualVerificationOptions
         else if (Scene == VisualVerificationScene.RoseQuartzGlass)
         {
             viewModel.SelectActivityCommand.Execute("5");
-            viewModel.SelectThemePreset("Rose Quartz Glass");
+            viewModel.SelectThemePreset("VS Code Light+ Glass");
         }
         else if (Scene == VisualVerificationScene.PlotterShowcase)
         {
             viewModel.SelectThemePreset("VS Code Dark+ Glass");
             var mock = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+            viewModel.AvailablePorts.Add(mock);
             if (viewModel.ActiveSession is not null)
             {
                 viewModel.ActiveSession.SelectedPort = mock;
+                viewModel.SidebarSelectedPort = mock;
                 _ = viewModel.ActiveSession.ToggleConnectionCommand.ExecuteAsync(null);
             }
         }

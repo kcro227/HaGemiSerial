@@ -66,6 +66,19 @@ public sealed record AutoReplyRuleConfig
     public int MaxTriggersPerSecond { get; init; } = 20;
 }
 
+public sealed record CustomThemeDefinition
+{
+    public string Name { get; init; } = "自定义主题";
+    public bool IsDark { get; init; } = true;
+    public AppBackdropMode BackdropMode { get; init; } = AppBackdropMode.Acrylic;
+    public double PanelGlassOpacity { get; init; } = 0.82;
+    public string AccentHex { get; init; } = "#0E639C";
+    public string DeepHex { get; init; } = "#181818";
+    public string SidebarHex { get; init; } = "#252526";
+    public string EditorHex { get; init; } = "#1E1E1E";
+    public string TitlebarHex { get; init; } = "#323233";
+}
+
 public sealed record AppSettings
 {
     public string Language { get; init; } = "zh-CN";
@@ -73,6 +86,11 @@ public sealed record AppSettings
     public string ThemePreset { get; init; } = "VS Code Dark+";
     public string AccentPreset { get; init; } = "TechBlue";
     public string CustomAccentHex { get; init; } = "#0E639C";
+    public string CustomDeepHex { get; init; } = string.Empty;
+    public string CustomSidebarHex { get; init; } = string.Empty;
+    public string CustomEditorHex { get; init; } = string.Empty;
+    public string CustomTitlebarHex { get; init; } = string.Empty;
+    public List<CustomThemeDefinition> CustomThemes { get; init; } = [];
     public string RxColorHex { get; init; } = "#E7E7E7";
     public string TxColorHex { get; init; } = "#569CD6";
     public string SysColorHex { get; init; } = "#8F8F8F";
@@ -86,7 +104,7 @@ public sealed record AppSettings
     public string BackgroundImageStretch { get; init; } = "UniformToFill";
     public double PanelGlassOpacity { get; init; } = 0.84;
     public string UiFontFamily { get; init; } = "Segoe UI, Microsoft YaHei UI, Inter";
-    public string TerminalFontFamily { get; init; } = "Cascadia Mono, Consolas, Courier New";
+    public string TerminalFontFamily { get; init; } = "JetBrains Mono";
     public double TerminalFontSize { get; init; } = 13.0;
     public int RingBufferCapacity { get; init; } = 200_000;
     public int RingBufferSizeMb { get; init; } = 64;
@@ -191,6 +209,7 @@ public sealed record AppSettings
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(CustomThemeDefinition))]
 [JsonSerializable(typeof(SerialPortSettings))]
 [JsonSerializable(typeof(SerialPortInfo))]
 [JsonSerializable(typeof(FramingOptions))]
@@ -394,11 +413,25 @@ public sealed class AppConfigStore
             .Select(p => p with { Fields = (p.Fields ?? []).Where(f => f is not null).ToList() })
             .ToList();
 
+        var customThemes = (settings.CustomThemes ?? [])
+            .Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
+            .Select(t => t with
+            {
+                Name = t.Name.Trim(),
+                PanelGlassOpacity = Math.Clamp(t.PanelGlassOpacity, 0.35, 1.0),
+            })
+            .ToList();
+
         return settings with
         {
             Language = string.IsNullOrWhiteSpace(settings.Language) ? "zh-CN" : settings.Language,
             ThemePreset = string.IsNullOrWhiteSpace(settings.ThemePreset) ? "VS Code Dark+" : settings.ThemePreset,
             AccentPreset = string.IsNullOrWhiteSpace(settings.AccentPreset) ? "TechBlue" : settings.AccentPreset,
+            CustomDeepHex = settings.CustomDeepHex ?? string.Empty,
+            CustomSidebarHex = settings.CustomSidebarHex ?? string.Empty,
+            CustomEditorHex = settings.CustomEditorHex ?? string.Empty,
+            CustomTitlebarHex = settings.CustomTitlebarHex ?? string.Empty,
+            CustomThemes = customThemes,
             BackgroundImagePath = bgPath,
             BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.05, 1.0),
             BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 40.0),

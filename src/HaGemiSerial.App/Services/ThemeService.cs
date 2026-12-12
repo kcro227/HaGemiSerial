@@ -51,36 +51,60 @@ public static class ThemeService
             "#FFFFFF", "#F3F3F3", "#007ACC",
             DeepOverrideHex: "#F3F3F3", SidebarOverrideHex: "#F5F5F5", EditorOverrideHex: "#FFFFFF",
             TitlebarOverrideHex: "#E4E4E4", CardOverrideHex: "#FFFFFF"),
-        new("iOS Liquid Glass (Dark)", "iPhone 深色毛玻璃", true, "iOSBlue", AppBackdropMode.Acrylic, 0.78,
-            "#151922", "#1C212D", "#0A84FF",
-            DeepOverrideHex: "#10131A", SidebarOverrideHex: "#1B202C", EditorOverrideHex: "#141821",
-            TitlebarOverrideHex: "#1F2533", CardOverrideHex: "#202635"),
-        new("iOS Liquid Glass (Light)", "iPhone 浅色毛玻璃", false, "iOSBlue", AppBackdropMode.Acrylic, 0.80,
-            "#F6F8FC", "#EDF1F8", "#007AFF",
-            DeepOverrideHex: "#EAEFF7", SidebarOverrideHex: "#F4F7FC", EditorOverrideHex: "#FAFBFD",
-            TitlebarOverrideHex: "#E3E9F4", CardOverrideHex: "#FFFFFF"),
-        new("Ocean Glass", "深海翡翠毛玻璃", true, "CyanTeal", AppBackdropMode.Acrylic, 0.80,
-            "#111D21", "#16262C", "#2BB8A6",
-            DeepOverrideHex: "#0D171B", SidebarOverrideHex: "#14242A", EditorOverrideHex: "#101C20",
-            TitlebarOverrideHex: "#192D34", CardOverrideHex: "#172A31"),
-        new("Midnight Acrylic", "午夜极光毛玻璃", true, "AuroraViolet", AppBackdropMode.Acrylic, 0.79,
-            "#161322", "#1E1A2E", "#9B6BFF",
-            DeepOverrideHex: "#110E1B", SidebarOverrideHex: "#1C182B", EditorOverrideHex: "#151221",
-            TitlebarOverrideHex: "#231E36", CardOverrideHex: "#211C33"),
-        new("Nordic Frost", "北欧冰川毛玻璃", true, "NordicBlue", AppBackdropMode.Acrylic, 0.82,
-            "#242933", "#2E3440", "#88C0D0",
-            DeepOverrideHex: "#1E222B", SidebarOverrideHex: "#2B303B", EditorOverrideHex: "#232832",
-            TitlebarOverrideHex: "#323846", CardOverrideHex: "#2E3440"),
-        new("Rose Quartz Glass", "浅色玫瑰毛玻璃", false, "RoseQuartz", AppBackdropMode.Acrylic, 0.82,
-            "#FCF6F7", "#F7ECEF", "#E85D75",
-            DeepOverrideHex: "#F5E7EB", SidebarOverrideHex: "#FAF0F3", EditorOverrideHex: "#FFFDFD",
-            TitlebarOverrideHex: "#F1DFE5", CardOverrideHex: "#FFFFFF"),
     ];
 
     public static readonly string[] ThemePresetNames = [.. ThemePresets.Select(p => p.Name)];
 
-    public static ThemePresetDefinition? FindThemePreset(string? name) =>
-        ThemePresets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    public static ThemePresetDefinition FromCustomTheme(CustomThemeDefinition custom) =>
+        new(
+            Name: custom.Name,
+            Tagline: "自定义主题",
+            IsDark: custom.IsDark,
+            AccentPreset: "Custom",
+            BackdropMode: custom.BackdropMode,
+            PanelGlassOpacity: Math.Clamp(custom.PanelGlassOpacity, 0.35, 1.0),
+            PreviewBgHex: string.IsNullOrWhiteSpace(custom.EditorHex) ? (custom.IsDark ? "#1E1E1E" : "#FFFFFF") : custom.EditorHex,
+            PreviewSidebarHex: string.IsNullOrWhiteSpace(custom.SidebarHex) ? (custom.IsDark ? "#252526" : "#F3F3F3") : custom.SidebarHex,
+            PreviewAccentHex: string.IsNullOrWhiteSpace(custom.AccentHex) ? "#0E639C" : custom.AccentHex,
+            DeepOverrideHex: string.IsNullOrWhiteSpace(custom.DeepHex) ? null : custom.DeepHex,
+            SidebarOverrideHex: string.IsNullOrWhiteSpace(custom.SidebarHex) ? null : custom.SidebarHex,
+            EditorOverrideHex: string.IsNullOrWhiteSpace(custom.EditorHex) ? null : custom.EditorHex,
+            TitlebarOverrideHex: string.IsNullOrWhiteSpace(custom.TitlebarHex) ? null : custom.TitlebarHex,
+            CardOverrideHex: string.IsNullOrWhiteSpace(custom.EditorHex) ? null : custom.EditorHex);
+
+    public static ThemePresetDefinition? FindThemePreset(string? name, IEnumerable<CustomThemeDefinition>? customThemes = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var builtIn = ThemePresets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (builtIn is not null)
+        {
+            return builtIn;
+        }
+
+        var custom = customThemes?.FirstOrDefault(c => c is not null && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+        return custom is not null ? FromCustomTheme(custom) : null;
+    }
+
+    public static bool IsBuiltInTheme(string? name) =>
+        !string.IsNullOrWhiteSpace(name)
+        && ThemePresets.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public static FontFamily ResolveTerminalFontFamily(string? fontName)
+    {
+        var trimmed = fontName?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)
+            || trimmed.Equals("JetBrains Mono", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("JetBrains Mono (内置)", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#JetBrains Mono, Cascadia Mono, Consolas, Courier New");
+        }
+
+        return new FontFamily(trimmed);
+    }
 
     public static string ResolveEditorBackgroundHex(AppSettings settings)
     {
@@ -92,7 +116,12 @@ public static class ThemeService
             return "#00000000";
         }
 
-        var preset = FindThemePreset(settings.ThemePreset);
+        if (!string.IsNullOrWhiteSpace(settings.CustomEditorHex))
+        {
+            return settings.CustomEditorHex;
+        }
+
+        var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
         if (!string.IsNullOrWhiteSpace(preset?.EditorOverrideHex))
         {
             return preset.EditorOverrideHex;
@@ -142,7 +171,16 @@ public static class ThemeService
         var res = Application.Current.Resources;
         var (accent, accentHover, focus) = ResolveAccentTriplet(settings);
         var accentSoft = Color.FromArgb(44, focus.R, focus.G, focus.B);
-        var preset = FindThemePreset(settings.ThemePreset);
+        var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
+
+        static string? FirstNonEmpty(string? a, string? b) =>
+            !string.IsNullOrWhiteSpace(a) ? a : (!string.IsNullOrWhiteSpace(b) ? b : null);
+
+        var deepHex = FirstNonEmpty(settings.CustomDeepHex, preset?.DeepOverrideHex);
+        var sidebarHex = FirstNonEmpty(settings.CustomSidebarHex, preset?.SidebarOverrideHex);
+        var editorHex = FirstNonEmpty(settings.CustomEditorHex, preset?.EditorOverrideHex);
+        var titlebarHex = FirstNonEmpty(settings.CustomTitlebarHex, preset?.TitlebarOverrideHex);
+        var cardHex = FirstNonEmpty(settings.CustomEditorHex, preset?.CardOverrideHex);
 
         var hasBgImage = !string.IsNullOrWhiteSpace(settings.BackgroundImagePath)
                          && File.Exists(settings.BackgroundImagePath);
@@ -167,22 +205,22 @@ public static class ThemeService
         Color cDeepForBackdrop;
         if (settings.IsDarkTheme)
         {
-            var cDeep = TryParseColor(preset?.DeepOverrideHex, Color.Parse("#181818"));
+            var cDeep = TryParseColor(deepHex, Color.Parse("#181818"));
             cDeepForBackdrop = cDeep;
-            var cSidebar = TryParseColor(preset?.SidebarOverrideHex, Color.Parse("#252526"));
-            var cEditor = TryParseColor(preset?.EditorOverrideHex, Color.Parse("#1E1E1E"));
-            var cTitlebar = TryParseColor(preset?.TitlebarOverrideHex, Color.Parse("#3C3C3C"));
-            var cCard = TryParseColor(preset?.CardOverrideHex, Color.Parse("#181818"));
-            var cActivity = preset?.TitlebarOverrideHex is not null ? cSidebar : Color.Parse("#333333");
-            var cElevated = preset?.CardOverrideHex is not null ? cTitlebar : Color.Parse("#2D2D30");
-            var cInput = preset?.TitlebarOverrideHex is not null
+            var cSidebar = TryParseColor(sidebarHex, Color.Parse("#252526"));
+            var cEditor = TryParseColor(editorHex, Color.Parse("#1E1E1E"));
+            var cTitlebar = TryParseColor(titlebarHex, Color.Parse("#3C3C3C"));
+            var cCard = TryParseColor(cardHex, Color.Parse("#181818"));
+            var cActivity = titlebarHex is not null ? cSidebar : Color.Parse("#333333");
+            var cElevated = cardHex is not null ? cTitlebar : Color.Parse("#2D2D30");
+            var cInput = titlebarHex is not null
                 ? BlendToward(cTitlebar, Colors.White, 0.08)
                 : Color.Parse("#3C3C3C");
             var cInputHover = BlendToward(cInput, Colors.White, 0.08);
-            var cBorderSubtle = preset?.TitlebarOverrideHex is not null
+            var cBorderSubtle = titlebarHex is not null
                 ? BlendToward(cSidebar, Colors.White, 0.14)
                 : Color.Parse("#2D2D2D");
-            var cBorderStrong = preset?.TitlebarOverrideHex is not null
+            var cBorderStrong = titlebarHex is not null
                 ? BlendToward(cTitlebar, Colors.White, 0.22)
                 : Color.Parse("#454545");
 
@@ -234,19 +272,19 @@ public static class ThemeService
         }
         else
         {
-            var cDeep = TryParseColor(preset?.DeepOverrideHex, Color.Parse("#F8F8F8"));
+            var cDeep = TryParseColor(deepHex, Color.Parse("#F8F8F8"));
             cDeepForBackdrop = cDeep;
-            var cSidebar = TryParseColor(preset?.SidebarOverrideHex, Color.Parse("#F3F3F3"));
-            var cEditor = TryParseColor(preset?.EditorOverrideHex, Color.Parse("#FFFFFF"));
-            var cTitlebar = TryParseColor(preset?.TitlebarOverrideHex, Color.Parse("#DCDCDC"));
-            var cCard = TryParseColor(preset?.CardOverrideHex, Color.Parse("#F8F8F8"));
-            var cActivity = preset?.TitlebarOverrideHex is not null ? cTitlebar : Color.Parse("#E8E8E8");
-            var cElevated = preset?.CardOverrideHex is not null ? cCard : Color.Parse("#FFFFFF");
+            var cSidebar = TryParseColor(sidebarHex, Color.Parse("#F3F3F3"));
+            var cEditor = TryParseColor(editorHex, Color.Parse("#FFFFFF"));
+            var cTitlebar = TryParseColor(titlebarHex, Color.Parse("#DCDCDC"));
+            var cCard = TryParseColor(cardHex, Color.Parse("#F8F8F8"));
+            var cActivity = titlebarHex is not null ? cTitlebar : Color.Parse("#E8E8E8");
+            var cElevated = cardHex is not null ? cCard : Color.Parse("#FFFFFF");
             var cInput = isTranslucent ? Color.FromArgb(228, 255, 255, 255) : Color.Parse("#FFFFFF");
-            var cBorderSubtle = preset?.TitlebarOverrideHex is not null
+            var cBorderSubtle = titlebarHex is not null
                 ? BlendToward(cTitlebar, Colors.Black, 0.08)
                 : Color.Parse("#E0E0E0");
-            var cBorderStrong = preset?.TitlebarOverrideHex is not null
+            var cBorderStrong = titlebarHex is not null
                 ? BlendToward(cTitlebar, Colors.Black, 0.18)
                 : Color.Parse("#C4C4C4");
 
@@ -326,7 +364,7 @@ public static class ThemeService
 
         if (!string.IsNullOrWhiteSpace(settings.TerminalFontFamily))
         {
-            res["Font.Terminal"] = new FontFamily(settings.TerminalFontFamily);
+            res["Font.Terminal"] = ResolveTerminalFontFamily(settings.TerminalFontFamily);
         }
 
         if (mainWindow is not null)
@@ -341,8 +379,10 @@ public static class ThemeService
     {
         if (settings.BackdropMode == AppBackdropMode.Solid)
         {
-            var preset = FindThemePreset(settings.ThemePreset);
-            var bg = solidDeepColor ?? TryParseColor(preset?.DeepOverrideHex, settings.IsDarkTheme ? Color.Parse("#181818") : Color.Parse("#F8F8F8"));
+            var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
+            var bg = solidDeepColor ?? TryParseColor(
+                !string.IsNullOrWhiteSpace(settings.CustomDeepHex) ? settings.CustomDeepHex : preset?.DeepOverrideHex,
+                settings.IsDarkTheme ? Color.Parse("#181818") : Color.Parse("#F8F8F8"));
             window.TransparencyLevelHint = [WindowTransparencyLevel.None];
             window.Background = new SolidColorBrush(bg);
             return;

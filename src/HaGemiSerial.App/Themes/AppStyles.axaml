@@ -164,6 +164,35 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentPressed}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
+  <Style Selector="Button.accent.danger /template/ ContentPresenter">
+    <Setter Property="Background" Value="#C93B3B" />
+    <Setter Property="BorderBrush" Value="#E05555" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.accent.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#DC4848" />
+    <Setter Property="BorderBrush" Value="#FF7272" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.accent.danger:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#A12A2A" />
+    <Setter Property="BorderBrush" Value="#DC4848" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.accent.success /template/ ContentPresenter">
+    <Setter Property="Background" Value="#218752" />
+    <Setter Property="BorderBrush" Value="#32A86B" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.accent.success:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#29A364" />
+    <Setter Property="BorderBrush" Value="#4CC38A" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.accent.success:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#186B40" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
 
   <!-- ==================== SECONDARY COMPACT BUTTON (Vivid Hover Tint + Focus Rim + Spring Press) ==================== -->
   <Style Selector="Button.compact">
