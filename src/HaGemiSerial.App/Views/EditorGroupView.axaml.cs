@@ -40,6 +40,10 @@ public partial class EditorGroupView : UserControl
             () => _activeSession,
             () => MainVm);
         SizeChanged += OnEditorGroupSizeChanged;
+        // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, ScrollBar, SendInputBox,
+        // ComboBox, Button, etc.) immediately activates this split pane as the focused RX target!
+        AddHandler(PointerPressedEvent, OnPanePointerPressedTunnel, RoutingStrategies.Tunnel);
+        GotFocus += OnPaneGotFocus;
         DataContextChanged += OnDataContextChanged;
         TerminalControl.ViewportChanged += OnTerminalViewportChanged;
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
@@ -293,11 +297,19 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    private void OnPanePointerPressed(object? sender, PointerPressedEventArgs e)
+    private void OnPanePointerPressedTunnel(object? sender, PointerPressedEventArgs e)
     {
-        if (_groupVm?.ActiveTab is not null)
+        if (_groupVm is not null && MainVm is { } mainVm)
         {
-            MainVm?.FocusEditorGroup(_groupVm);
+            mainVm.FocusEditorGroup(_groupVm);
+        }
+    }
+
+    private void OnPaneGotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (_groupVm is not null && MainVm is { } mainVm)
+        {
+            mainVm.FocusEditorGroup(_groupVm);
         }
     }
 

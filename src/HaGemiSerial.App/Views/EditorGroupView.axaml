@@ -8,7 +8,7 @@
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
              Classes.find-open="{Binding ActiveTab.IsFindBarOpen}"
              Classes.terminal-mode="{Binding ActiveTab.IsTerminalMode, FallbackValue=False}"
-             PointerPressed="OnPanePointerPressed">
+             Classes.focused-pane="{Binding ShowFocusedPaneAccent}">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
       <Setter Property="Height" Value="28" />
@@ -16,6 +16,12 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     </Style>
     <Style Selector="Border.editor-group-toolbar.focused-pane">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    </Style>
+    <Style Selector="Border.rx-terminal-card">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    </Style>
+    <Style Selector="UserControl.focused-pane Border.rx-terminal-card">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     </Style>
     <!-- In Focus mode, RX tools live in the title bar so the tab strip stays hidden for 100% unobstructed RX -->
@@ -137,9 +143,9 @@
 
       <!-- ==================== 2. FLOATING 10px ROUNDED RX TERMINAL CARD ==================== -->
       <views:DraftConnectionView Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding IsDraft, FallbackValue=False}"/>
-      <Border Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
+      <Border Grid.Row="1" Classes="rx-terminal-card" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
               Background="{DynamicResource Brush.BgEditor}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+              BorderThickness="1"
               CornerRadius="10" ClipToBounds="True" MinHeight="96">
         <Grid RowDefinitions="Auto,Auto,*">
           <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->

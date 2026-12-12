@@ -97,7 +97,22 @@
                 <TextBlock Text="分栏 ▾" FontSize="11" VerticalAlignment="Center" />
               </Button>
 
-              <!-- Active Session RX Controls -->
+              <!-- Focused Pane Indicator Chip (visible when split so you always know which RX pane this toolbar controls) -->
+              <Border IsVisible="{Binding IsSplitActive}"
+                      Background="{DynamicResource Brush.AccentSoft}"
+                      BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
+                      CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center"
+                      ToolTip.Tip="当前焦点接收区（右侧工具栏仅作用于此分栏，点击任意分栏接收区即可切换焦点）">
+                <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
+                            Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.TextPrimary}" MaxWidth="110"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </StackPanel>
+              </Border>
+
+              <!-- Active Session RX Controls (operates strictly on the focused pane's RX area) -->
               <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
                           Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                 <StackPanel IsVisible="{Binding !IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
