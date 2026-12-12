@@ -224,4 +224,46 @@ public sealed class ParityBehaviorTests
             profile.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public async Task RefreshCap_DefaultsToUnlimited_AndPersistsAllModes()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-fps-cap-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+
+        try
+        {
+            Assert.Equal(0, new AppSettings().RefreshFpsCap);
+
+            await using (var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]))
+            {
+                Assert.Equal("无上限", ws.RefreshCap);
+                ws.AddNewSession();
+                Assert.True(ws.ActiveSession!.ImmediateRenderEnabled);
+
+                ws.RefreshCap = "跟随刷新率";
+                Assert.False(ws.ActiveSession.ImmediateRenderEnabled);
+                Assert.Equal(-1, ws.CurrentSettings.RefreshFpsCap);
+            }
+
+            await using (var reloaded = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]))
+            {
+                Assert.Equal("跟随刷新率", reloaded.RefreshCap);
+                reloaded.RefreshCap = "无上限";
+                Assert.Equal(0, reloaded.CurrentSettings.RefreshFpsCap);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
 }

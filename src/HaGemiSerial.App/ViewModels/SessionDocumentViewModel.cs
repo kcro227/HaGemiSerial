@@ -139,6 +139,10 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
     [ObservableProperty] private string _title = string.Empty;
 
+    private int _immediateRefreshQueued;
+
+    public bool ImmediateRenderEnabled { get; set; }
+
     public event EventHandler? RequestJumpToBottom;
     public event EventHandler? RequestTerminalRefresh;
     public event EventHandler? RequestFocusFindBox;
@@ -817,9 +821,18 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     }
 
     /// <summary>
-    /// Called by the 30 Hz UI timer to refresh counters and signal the Skia terminal cleanly.
+    /// Refreshes both numeric stats and the terminal viewport.
     /// </summary>
     public void RefreshUiTick()
+    {
+        RefreshStatsTick();
+        RefreshTerminalFrame();
+    }
+
+    /// <summary>
+    /// Low-frequency stats update (~12.5 Hz) to avoid per-frame string formatting and binding churn.
+    /// </summary>
+    public void RefreshStatsTick()
     {
         if (IsDraft) return;
         var st = Session.SampleStats();
@@ -844,8 +857,21 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             LoggedSkippedBytesText = FormatBytes(Session.LoggedSkippedBytes);
             LoggedDroppedChunks = Session.LoggedDroppedChunks;
         }
+    }
 
+    /// <summary>
+    /// Zero-allocation hot path for uncapped/VSync terminal rendering.
+    /// </summary>
+    public void RefreshTerminalFrame()
+    {
+        if (IsDraft) return;
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void FlushImmediateTerminalRefresh()
+    {
+        Interlocked.Exchange(ref _immediateRefreshQueued, 0);
+        RefreshTerminalFrame();
     }
 
     public void UpdateTitleAndSummaries()
@@ -969,6 +995,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
     {
+        if (ImmediateRenderEnabled && !IsDraft && Interlocked.CompareExchange(ref _immediateRefreshQueued, 1, 0) == 0)
+        {
+            Dispatcher.UIThread.Post(FlushImmediateTerminalRefresh, DispatcherPriority.Render);
+        }
+
         if (direction != FrameDirection.Rx)
         {
             return;

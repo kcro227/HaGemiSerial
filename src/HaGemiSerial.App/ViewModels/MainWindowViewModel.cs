@@ -40,6 +40,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private readonly ProtocolParserEngine _protocolParser = new();
     private readonly AutoResponderService _autoResponder = new();
     private readonly DispatcherTimer _uiRefreshTimer;
+    private bool _renderLoopRunning;
+    private long _lastTerminalRenderTimestamp;
+    private EventHandler? _hostWindowOpened;
 
     private Window? _hostWindow;
     private AppSettings _settings;
@@ -116,10 +119,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _refreshCap = _settings.RefreshFpsCap switch
         {
             0 => "无上限",
+            -1 => "跟随刷新率",
             120 => "120 / 秒",
             60 => "60 / 秒",
             30 => "30 / 秒",
-            _ => "跟随刷新率",
+            _ => "无上限",
         };
         _applicationTitle = GetApplicationTitle(_settings.Language);
         _versionBadge = $"v{ApplicationVersion}";
@@ -187,10 +191,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _hotPlugMonitor.Start();
         }
 
-        // 30 Hz UI batch refresh timer (33ms) — completely decoupled from serial I/O threads
+        // Low-frequency stats refresh timer (~12.5 Hz) decoupled from unlimited/VSync terminal rendering
         _uiRefreshTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(33),
+            Interval = TimeSpan.FromMilliseconds(80),
         };
         _uiRefreshTimer.Tick += OnUiRefreshTimerTick;
         _uiRefreshTimer.Start();
@@ -296,7 +300,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _showTxInRx = true;
     [ObservableProperty] private string _txMark = "»";
     [ObservableProperty] private string _rxMark = "«";
-    [ObservableProperty] private string _refreshCap = "30 / 秒";
+    [ObservableProperty] private string _refreshCap = "无上限";
 
     public bool IsCustomTimestampSelected => TimestampFormat == "自定义模板…";
 
@@ -369,6 +373,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _hostWindow.SizeChanged -= _hostWindowSizeChanged;
         }
 
+        if (_hostWindow is not null && _hostWindowOpened is not null)
+        {
+            _hostWindow.Opened -= _hostWindowOpened;
+            _hostWindowOpened = null;
+        }
+
         _hostWindow = window;
         _hostWindowSizeChanged = (_, e) =>
         {
@@ -378,6 +388,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             }
         };
         window.SizeChanged += _hostWindowSizeChanged;
+        _hostWindowOpened = (_, _) => StartRenderLoop();
+        window.Opened += _hostWindowOpened;
+        if (window.IsLoaded)
+        {
+            StartRenderLoop();
+        }
+        SyncSessionRefreshMode();
         if (_settings.SidebarWidthUser != true)
         {
             ApplyAdaptiveSidebarWidth(window.ClientSize.Width > 0 ? window.ClientSize.Width : window.Width);
@@ -474,15 +491,82 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnRxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnRefreshCapChanged(string value)
     {
-        _uiRefreshTimer.Interval = TimeSpan.FromMilliseconds(value switch
-        {
-            "无上限" => 12,
-            "120 / 秒" => 8,
-            "60 / 秒" => 16,
-            "30 / 秒" => 33,
-            _ => 16,
-        });
+        _lastTerminalRenderTimestamp = 0;
+        SyncSessionRefreshMode();
         SaveSettingsQuietly();
+    }
+
+    private bool IsUnlimitedRefreshCap => RefreshCap == "无上限";
+
+    private double? GetRefreshMinIntervalMs() => RefreshCap switch
+    {
+        "无上限" => null,
+        "跟随刷新率" => null,
+        "120 / 秒" => 1000.0 / 120.0,
+        "60 / 秒" => 1000.0 / 60.0,
+        "30 / 秒" => 1000.0 / 30.0,
+        _ => null,
+    };
+
+    private void SyncSessionRefreshMode()
+    {
+        var immediate = IsUnlimitedRefreshCap;
+        if (_idleDraft is not null)
+        {
+            _idleDraft.ImmediateRenderEnabled = immediate;
+        }
+
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            Sessions[i].ImmediateRenderEnabled = immediate;
+        }
+    }
+
+    private void StartRenderLoop()
+    {
+        if (_renderLoopRunning || _hostWindow is null)
+        {
+            return;
+        }
+
+        _renderLoopRunning = true;
+        _hostWindow.RequestAnimationFrame(OnAnimationFrame);
+    }
+
+    private void OnAnimationFrame(TimeSpan _)
+    {
+        if (!_renderLoopRunning || _hostWindow is null)
+        {
+            return;
+        }
+
+        var minIntervalMs = GetRefreshMinIntervalMs();
+        if (minIntervalMs is null)
+        {
+            RefreshAllTerminals();
+        }
+        else
+        {
+            var now = Stopwatch.GetTimestamp();
+            var elapsedMs = _lastTerminalRenderTimestamp == 0
+                ? double.MaxValue
+                : (now - _lastTerminalRenderTimestamp) * 1000.0 / Stopwatch.Frequency;
+            if (elapsedMs >= minIntervalMs.Value)
+            {
+                _lastTerminalRenderTimestamp = now;
+                RefreshAllTerminals();
+            }
+        }
+
+        _hostWindow.RequestAnimationFrame(OnAnimationFrame);
+    }
+
+    private void RefreshAllTerminals()
+    {
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            Sessions[i].RefreshTerminalFrame();
+        }
     }
     partial void OnSidebarWidthChanged(double value)
     {
@@ -1284,10 +1368,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         BackgroundImageBitmap?.Dispose();
         BackgroundImageBitmap = null;
+        _renderLoopRunning = false;
         if (_hostWindow is not null && _hostWindowSizeChanged is not null)
         {
             _hostWindow.SizeChanged -= _hostWindowSizeChanged;
             _hostWindowSizeChanged = null;
+        }
+
+        if (_hostWindow is not null && _hostWindowOpened is not null)
+        {
+            _hostWindow.Opened -= _hostWindowOpened;
+            _hostWindowOpened = null;
         }
 
         _uiRefreshTimer.Stop();
@@ -1331,6 +1422,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             OnCloseSessionRequested,
             preset);
 
+        sessionVm.ImmediateRenderEnabled = IsUnlimitedRefreshCap;
         sessionVm.FirstOpened += OnFirstOpened;
         return sessionVm;
     }
@@ -1482,7 +1574,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         for (var i = 0; i < Sessions.Count; i++)
         {
-            Sessions[i].RefreshUiTick();
+            Sessions[i].RefreshStatsTick();
+            if (!_renderLoopRunning)
+            {
+                Sessions[i].RefreshTerminalFrame();
+            }
         }
 
         AutoReplyTriggerCount = _autoResponder.TotalTriggered;
@@ -1582,10 +1678,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 RefreshFpsCap = RefreshCap switch
                 {
                     "无上限" => 0,
+                    "跟随刷新率" => -1,
                     "120 / 秒" => 120,
                     "60 / 秒" => 60,
                     "30 / 秒" => 30,
-                    _ => 60,
+                    _ => 0,
                 },
                 LeftDrawerWidth = SidebarWidth,
                 SidebarWidthUser = _settings.SidebarWidthUser ?? false,

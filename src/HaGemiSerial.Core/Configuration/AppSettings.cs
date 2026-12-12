@@ -99,7 +99,7 @@ public sealed record AppSettings
     public bool ShowTxInRx { get; init; } = true;
     public string TxMark { get; init; } = "»";
     public string RxMark { get; init; } = "«";
-    public int RefreshFpsCap { get; init; } = 30;
+    public int RefreshFpsCap { get; init; } // 0 = uncapped, -1 = follow display VSync, >0 = explicit FPS cap
     public string? DockLayoutJson { get; init; }
     public SerialPortSettings DefaultPortSettings { get; init; } = new();
     public FramingOptions DefaultFramingOptions { get; init; } = new();
