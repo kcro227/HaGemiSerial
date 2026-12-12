@@ -53,6 +53,13 @@ public partial class MainWindow : Window
         _splitController.UpdateLayout();
     }
 
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        SyncOffScreenMarginPadding();
+        _lastAnimatedWindowState = WindowState;
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         PropertyChanged -= OnWindowPropertyChanged;
@@ -119,10 +126,24 @@ public partial class MainWindow : Window
     private void OnSidebarSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _sidebarSashController.OnPointerCaptureLost();
 
     // Window chrome interactions
+    private void SyncOffScreenMarginPadding()
+    {
+        RootFrameBorder.Padding = WindowState == WindowState.Maximized
+            ? OffScreenMargin
+            : default;
+    }
+
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == OffScreenMarginProperty)
+        {
+            SyncOffScreenMarginPadding();
+            return;
+        }
+
         if (e.Property == WindowStateProperty)
         {
+            SyncOffScreenMarginPadding();
             if (_boundVm is not null)
             {
                 _boundVm.IsWindowMaximized = WindowState is WindowState.Maximized or WindowState.FullScreen;
@@ -144,6 +165,22 @@ public partial class MainWindow : Window
             }
 
             _lastAnimatedWindowState = WindowState;
+        }
+    }
+
+    private void OnResizeGripPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (WindowState != WindowState.Normal
+            || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            || sender is not Control { Tag: string edgeName })
+        {
+            return;
+        }
+
+        if (Enum.TryParse<WindowEdge>(edgeName, out var edge))
+        {
+            BeginResizeDrag(edge, e);
+            e.Handled = true;
         }
     }
 

@@ -82,9 +82,32 @@ internal sealed class TxSashController
         if (session is null) return;
 
         var want = startHeight - deltaY;
-        if (want < 16)
+        var startedCollapsed = startHeight <= 0.5;
+        if (startedCollapsed)
         {
-            // Dragged all the way to the bottom: completely hide TX (and reset collapsed so reopening expands cleanly)
+            if (want >= 32)
+            {
+                // Dragged up from collapsed bar: expand smoothly
+                session.IsTxHidden = false;
+                session.IsTxCollapsed = false;
+                var maxH = Math.Max(100, _hostView.Bounds.Height - 240);
+                _txBodyGrid.Height = Math.Clamp(want, 52, maxH);
+                _getMainVm()?.UpdateTxLayout(_txBodyGrid.Height, isCollapsed: false, isHidden: false);
+            }
+            else if (want <= -28)
+            {
+                // Deliberately dragged downward past collapsed bar: completely hide TX
+                session.IsTxCollapsed = false;
+                session.IsTxHidden = true;
+                OnPointerCaptureLost();
+            }
+
+            return;
+        }
+
+        if (want < -20)
+        {
+            // Deliberately dragged 20px past the bottom of the card: completely hide TX
             session.IsTxCollapsed = false;
             session.IsTxHidden = true;
             OnPointerCaptureLost();

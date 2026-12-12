@@ -11,16 +11,16 @@
         Icon="/Assets/AppIcon.ico"
         Width="1280"
         Height="860"
-        MinWidth="1024"
-        MinHeight="640"
+        MinWidth="820"
+        MinHeight="480"
+        CanResize="True"
         Background="{DynamicResource Brush.BgCanvasBase}"
         WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="0"
         KeyDown="OnWindowKeyDown">
 
-  <Border Background="{DynamicResource Brush.BgCanvasBase}"
-          Padding="{Binding $parent[Window].OffScreenMargin}">
+  <Border Name="RootFrameBorder" Background="{DynamicResource Brush.BgCanvasBase}">
   <Panel Name="WindowContentHost" RenderTransformOrigin="50%,50%" RenderTransform="scale(1)" Opacity="1">
     <Panel.Transitions>
       <Transitions>
@@ -438,6 +438,26 @@
               Background="{DynamicResource Brush.FrameTop}" />
       <Border HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Height="1"
               Background="{DynamicResource Brush.FrameBottom}" />
+    </Grid>
+
+    <!-- 8-Way Native Window Resize Grips (works reliably under WindowDecorations=BorderOnly; hidden when maximized) -->
+    <Grid Name="WindowResizeGrips" IsVisible="{Binding !IsWindowMaximized}" ZIndex="100">
+      <Border HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="5" Margin="0,9,0,9"
+              Background="Transparent" Cursor="SizeWestEast" Tag="West" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="5" Margin="0,9,0,9"
+              Background="Transparent" Cursor="SizeWestEast" Tag="East" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Stretch" VerticalAlignment="Top" Height="4" Margin="9,0,9,0"
+              Background="Transparent" Cursor="SizeNorthSouth" Tag="North" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Height="5" Margin="9,0,9,0"
+              Background="Transparent" Cursor="SizeNorthSouth" Tag="South" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="9"
+              Background="Transparent" Cursor="TopLeftCorner" Tag="NorthWest" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Right" VerticalAlignment="Top" Width="9" Height="9"
+              Background="Transparent" Cursor="TopRightCorner" Tag="NorthEast" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="9" Height="9"
+              Background="Transparent" Cursor="BottomLeftCorner" Tag="SouthWest" PointerPressed="OnResizeGripPointerPressed" />
+      <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="9" Height="9"
+              Background="Transparent" Cursor="BottomRightCorner" Tag="SouthEast" PointerPressed="OnResizeGripPointerPressed" />
     </Grid>
   </Panel>
   </Border>

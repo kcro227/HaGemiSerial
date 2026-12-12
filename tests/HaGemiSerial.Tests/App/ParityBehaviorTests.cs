@@ -590,78 +590,100 @@ public sealed class ParityBehaviorTests
     [Fact]
     public async Task TerminalMode_LocalEchoDefaultsOff_PreventsDuplicateEchoOnLoopback()
     {
-        var mockPort = new SerialPortInfo
+        var profile = Directory.CreateTempSubdirectory("hagemi-echo-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
         {
-            PortName = "MOCK-LB",
-            FriendlyName = "Loopback",
-            IsMock = true,
-        };
-        await using var vm = new MainWindowViewModel([mockPort]);
-        vm.SidebarSelectedPort = mockPort;
-        await vm.SidebarToggleConnectionAsync();
+            var mockPort = new SerialPortInfo
+            {
+                PortName = "MOCK-LB",
+                FriendlyName = "Loopback",
+                IsMock = true,
+            };
+            await using var vm = new MainWindowViewModel([mockPort]);
+            vm.SidebarSelectedPort = mockPort;
+            await vm.SidebarToggleConnectionAsync();
 
-        var session = vm.ActiveSession;
-        Assert.NotNull(session);
-        Assert.False(session!.TerminalLocalEcho);
+            var session = vm.ActiveSession;
+            Assert.NotNull(session);
+            Assert.False(session!.TerminalLocalEcho);
 
-        session.ToggleTerminalModeCommand.Execute(null);
-        Assert.True(session.IsTerminalMode);
-        session.Session.TerminalScreen.Clear();
+            session.ToggleTerminalModeCommand.Execute(null);
+            Assert.True(session.IsTerminalMode);
+            session.Session.TerminalScreen.Clear();
 
-        await session.SendRawTerminalBytesAsync("hi"u8.ToArray());
-        await Task.Delay(120);
+            await session.SendRawTerminalBytesAsync("hi"u8.ToArray());
+            await Task.Delay(120);
 
-        var exported = HaGemiSerial.Core.Terminal.TerminalSearchEngine.ExportVt100ScreenText(session.Session.TerminalScreen);
-        Assert.Contains("hi", exported);
-        Assert.DoesNotContain("hhii", exported);
-        Assert.DoesNotContain("hihi", exported);
+            var exported = HaGemiSerial.Core.Terminal.TerminalSearchEngine.ExportVt100ScreenText(session.Session.TerminalScreen);
+            Assert.Contains("hi", exported);
+            Assert.DoesNotContain("hhii", exported);
+            Assert.DoesNotContain("hihi", exported);
 
-        // Toggle local echo ON via command and verify it flips cleanly
-        session.ToggleTerminalLocalEchoCommand.Execute(null);
-        Assert.True(session.TerminalLocalEcho);
-        session.ToggleTerminalLocalEchoCommand.Execute(null);
-        Assert.False(session.TerminalLocalEcho);
+            // Toggle local echo ON via command and verify it flips cleanly
+            session.ToggleTerminalLocalEchoCommand.Execute(null);
+            Assert.True(session.TerminalLocalEcho);
+            session.ToggleTerminalLocalEchoCommand.Execute(null);
+            Assert.False(session.TerminalLocalEcho);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
     }
 
     [Fact]
     public async Task TxPane_CompleteHideLogic_ClosesPopoverTracksLoopAndPersists()
     {
-        var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
-        var mock2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2M", IsMock = true };
-        await using var vm = new MainWindowViewModel([mock1, mock2]);
+        var profile = Directory.CreateTempSubdirectory("hagemi-txhide-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+            var mock2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2M", IsMock = true };
+            await using var vm = new MainWindowViewModel([mock1, mock2]);
 
-        vm.SidebarSelectedPort = mock1;
-        await vm.SidebarToggleConnectionAsync();
-        var s1 = vm.ActiveSession!;
-        Assert.False(s1.IsTxHidden);
-        Assert.True(s1.IsTxVisible);
+            vm.SidebarSelectedPort = mock1;
+            await vm.SidebarToggleConnectionAsync();
+            var s1 = vm.ActiveSession!;
+            Assert.False(s1.IsTxHidden);
+            Assert.True(s1.IsTxVisible);
 
-        // Open history popover + enable loop send, then completely hide TX
-        s1.IsHistoryPopoverOpen = true;
-        s1.IsLoopSending = true;
-        s1.HideTxPaneCommand.Execute(null);
+            // Open history popover + enable loop send, then completely hide TX
+            s1.IsHistoryPopoverOpen = true;
+            s1.IsLoopSending = true;
+            s1.HideTxPaneCommand.Execute(null);
 
-        Assert.True(s1.IsTxHidden);
-        Assert.False(s1.IsTxVisible);
-        Assert.False(s1.IsHistoryPopoverOpen);       // Must auto-close orphaned popover
-        Assert.True(s1.IsLoopSendingWhileTxHidden);  // Must warn user loop-send is still active
+            Assert.True(s1.IsTxHidden);
+            Assert.False(s1.IsTxVisible);
+            Assert.False(s1.IsHistoryPopoverOpen);       // Must auto-close orphaned popover
+            Assert.True(s1.IsLoopSendingWhileTxHidden);  // Must warn user loop-send is still active
 
-        // Persist hidden preference & verify newly created tabs inherit it
-        vm.UpdateTxLayout(124, isCollapsed: false, isHidden: true);
-        Assert.True(vm.IsTxPaneHidden);
+            // Persist hidden preference & verify newly created tabs inherit it
+            vm.UpdateTxLayout(124, isCollapsed: false, isHidden: true);
+            Assert.True(vm.IsTxPaneHidden);
 
-        vm.SidebarSelectedPort = mock2;
-        await vm.SidebarToggleConnectionAsync();
-        var s2 = vm.ActiveSession!;
-        Assert.True(s2.IsTxHidden);
+            vm.SidebarSelectedPort = mock2;
+            await vm.SidebarToggleConnectionAsync();
+            var s2 = vm.ActiveSession!;
+            Assert.True(s2.IsTxHidden);
 
-        // ToggleTxHidden restores TX cleanly
-        s2.ToggleTxHiddenCommand.Execute(null);
-        Assert.False(s2.IsTxHidden);
-        Assert.True(s2.IsTxVisible);
+            // ToggleTxHidden restores TX cleanly
+            s2.ToggleTxHiddenCommand.Execute(null);
+            Assert.False(s2.IsTxHidden);
+            Assert.True(s2.IsTxVisible);
 
-        // Cleanup loop send
-        s1.IsLoopSending = false;
-        Assert.False(s1.IsLoopSendingWhileTxHidden);
+            // Cleanup loop send
+            s1.IsLoopSending = false;
+            Assert.False(s1.IsLoopSendingWhileTxHidden);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
     }
 }
