@@ -77,7 +77,7 @@
         <Grid ColumnDefinitions="*,5,Auto">
           <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                    Text="{Binding LogFilePath}" PlaceholderText="D:\logs\session.log" />
-          <Button Grid.Column="2" Classes="icon-btn" ToolTip.Tip="{DynamicResource Loc.Settings.Browse}" Click="OnBrowseLogFileClick">
+          <Button Grid.Column="2" Classes="icon-btn" ToolTip.Tip="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseLogFileCommand}">
             <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
           </Button>
         </Grid>
@@ -229,7 +229,7 @@
                       SelectedItem="{Binding TransferProtocol}" />
             <Grid ColumnDefinitions="*,5,Auto">
               <TextBox Grid.Column="0" Classes="compact" Text="{Binding TransferFilePath}" PlaceholderText="..." />
-              <Button Grid.Column="2" Classes="icon-btn" Click="OnBrowseTransferFileClick">
+              <Button Grid.Column="2" Classes="icon-btn" Command="{Binding BrowseTransferFileCommand}">
                 <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
               </Button>
             </Grid>

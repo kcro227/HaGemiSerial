@@ -1,8 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              x:Class="HaGemiSerial.App.Views.Sidebar.QuickCommandsView"
-             x:DataType="vm:MainWindowViewModel">
+             x:DataType="features:QuickCommandsViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Spacing="10" Margin="14">
       <Grid ColumnDefinitions="*,Auto">
@@ -20,7 +21,7 @@
       <TextBlock Text="{Binding SequenceStatusText}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
                  IsVisible="{Binding SequenceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-      <TextBox Classes="compact" Text="{Binding QuickCommandSearchQuery}" PlaceholderText="搜索指令名称、分组或内容..." />
+      <TextBox Classes="compact" Text="{Binding SearchQuery}" PlaceholderText="搜索指令名称、分组或内容..." />
 
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
               BorderThickness="1" CornerRadius="10" Padding="9">
@@ -41,7 +42,7 @@
         </StackPanel>
       </Border>
 
-      <ItemsControl ItemsSource="{Binding FilteredQuickCommands}">
+      <ItemsControl ItemsSource="{Binding FilteredCommands}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:QuickCommandItemViewModel">
             <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
@@ -55,10 +56,10 @@
                 </StackPanel>
                 <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="4">
                   <Button Classes="accent" Padding="8,2" FontSize="11.5" Content="{DynamicResource Loc.Quick.Send}"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendQuickCommandCommand}"
+                          Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).SendQuickCommandCommand}"
                           CommandParameter="{Binding}" />
                   <Button Classes="ghost" Padding="4,2"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteQuickCommandCommand}"
+                          Command="{Binding $parent[UserControl].((features:QuickCommandsViewModel)DataContext).DeleteQuickCommandCommand}"
                           CommandParameter="{Binding}">
                     <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
                   </Button>

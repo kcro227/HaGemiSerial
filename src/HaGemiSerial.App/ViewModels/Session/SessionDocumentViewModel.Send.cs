@@ -1,0 +1,273 @@
+using Avalonia.Media;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.App.Services;
+using HaGemiSerial.Protocols.Escaping;
+
+namespace HaGemiSerial.App.ViewModels;
+
+public sealed partial class SessionDocumentViewModel
+{
+    private static readonly IBrush BrushPreviewMuted = new SolidColorBrush(Color.Parse("#8F8F8F")).ToImmutable();
+    private static readonly IBrush BrushPreviewError = new SolidColorBrush(Color.Parse("#F14C4C")).ToImmutable();
+    private static readonly IBrush BrushPreviewSuccess = new SolidColorBrush(Color.Parse("#89D185")).ToImmutable();
+
+    private CancellationTokenSource? _loopSendCts;
+    private int _historyCursor = -1;
+    private string _historyDraftBackup = string.Empty;
+
+    [ObservableProperty] private bool _isTxCollapsed;
+    [ObservableProperty] private bool _isHistoryPopoverOpen;
+    [ObservableProperty] private string _quickSendText = string.Empty;
+    [ObservableProperty] private string _sendText = string.Empty;
+    [ObservableProperty] private string _txPreviewText = string.Empty;
+    [ObservableProperty] private IBrush _txPreviewBrush = BrushPreviewMuted;
+    [ObservableProperty] private bool _sendIsHex;
+    [ObservableProperty] private string _selectedLineEnding = "CRLF";
+    [ObservableProperty] private bool _enableEscape = true;
+    [ObservableProperty] private string _selectedChecksum = "None";
+    [ObservableProperty] private bool _isLoopSending;
+    [ObservableProperty] private int _loopIntervalMs = 500;
+    [ObservableProperty] private string _sendErrorText = string.Empty;
+
+    partial void OnSendTextChanged(string value) => UpdateTxBytePreview();
+    partial void OnSendIsHexChanged(bool value) => UpdateTxBytePreview();
+    partial void OnEnableEscapeChanged(bool value) => UpdateTxBytePreview();
+    partial void OnSelectedLineEndingChanged(string value) => UpdateTxBytePreview();
+    partial void OnSelectedChecksumChanged(string value) => UpdateTxBytePreview();
+
+    partial void OnIsLoopSendingChanged(bool value)
+    {
+        if (value) StartLoopSend();
+        else CancelLoopSendToken();
+    }
+
+    public static bool TryValidateHexTokens(string input, out int badIndex, out string badToken) =>
+        PayloadCodec.TryValidateHexTokens(input, out badIndex, out badToken);
+
+    public void UpdateTxBytePreview()
+    {
+        if (string.IsNullOrEmpty(SendText))
+        {
+            TxPreviewText = string.Empty;
+            TxPreviewBrush = BrushPreviewMuted;
+            return;
+        }
+
+        try
+        {
+            if (SendIsHex && !PayloadCodec.TryValidateHexTokens(SendText, out var badIndex, out var badToken))
+            {
+                TxPreviewText = $"HEX 第 {badIndex} 个字节无效: \"{badToken}\"";
+                TxPreviewBrush = BrushPreviewError;
+                return;
+            }
+
+            var bytes = PayloadCodec.EncodeSendPayload(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum);
+            var hex = PayloadCodec.ToSpacedHex(bytes, 12);
+            var suffix = bytes.Length > 12 ? " …" : string.Empty;
+            TxPreviewText = bytes.Length > 0 ? $"{bytes.Length} B：{hex}{suffix}" : string.Empty;
+            TxPreviewBrush = BrushPreviewMuted;
+        }
+        catch (Exception ex)
+        {
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = BrushPreviewError;
+        }
+    }
+
+    [RelayCommand]
+    public void FormatHexSendInput()
+    {
+        if (string.IsNullOrWhiteSpace(SendText)) return;
+        try
+        {
+            var bytes = PayloadCodec.ParseHex(SendText);
+            SendText = PayloadCodec.ToSpacedHex(bytes, bytes.Length);
+        }
+        catch (Exception ex)
+        {
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = BrushPreviewError;
+        }
+    }
+
+    [RelayCommand]
+    public void SetSendAscii() => SendIsHex = false;
+
+    [RelayCommand]
+    public void SetSendHex() => SendIsHex = true;
+
+    [RelayCommand]
+    public void ToggleTxCollapsed() => IsTxCollapsed = !IsTxCollapsed;
+
+    [RelayCommand]
+    public void ToggleHistoryPopover() => IsHistoryPopoverOpen = !IsHistoryPopoverOpen;
+
+    [RelayCommand]
+    public void CloseHistoryPopover() => IsHistoryPopoverOpen = false;
+
+    [RelayCommand]
+    public void SelectHistoryPayload(string? text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            SendText = text;
+            _historyCursor = -1;
+        }
+
+        IsHistoryPopoverOpen = false;
+    }
+
+    [RelayCommand]
+    public void ClearSendInput()
+    {
+        SendText = string.Empty;
+        SendErrorText = string.Empty;
+    }
+
+    public void RecallHistory(int step, IReadOnlyList<string> history)
+    {
+        if (history.Count == 0)
+        {
+            return;
+        }
+
+        if (_historyCursor == -1)
+        {
+            _historyDraftBackup = SendText;
+        }
+
+        var next = Math.Clamp(_historyCursor + step, -1, history.Count - 1);
+        _historyCursor = next;
+        SendText = _historyCursor == -1 ? _historyDraftBackup : history[_historyCursor];
+    }
+
+    [RelayCommand]
+    public async Task SendCurrentPayloadAsync()
+    {
+        await SendCustomPayloadAsync(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum, recordHistory: true);
+    }
+
+    [RelayCommand]
+    public async Task SendQuickPayloadAsync()
+    {
+        if (string.IsNullOrEmpty(QuickSendText))
+        {
+            return;
+        }
+
+        var payload = QuickSendText;
+        await SendCustomPayloadAsync(payload, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum, recordHistory: true);
+        if (string.IsNullOrEmpty(SendErrorText))
+        {
+            QuickSendText = string.Empty;
+        }
+    }
+
+    public async Task SendCustomPayloadAsync(
+        string payloadText,
+        bool isHex,
+        bool enableEscape,
+        string lineEnding,
+        string checksumMode,
+        bool recordHistory = false)
+    {
+        SendErrorText = string.Empty;
+        if (!IsConnected)
+        {
+            SendErrorText = LocalizationService.IsChinese ? "请先打开串口再发送。" : "Open the serial port before sending.";
+            return;
+        }
+
+        try
+        {
+            var bytes = PayloadCodec.EncodeSendPayload(payloadText, isHex, enableEscape, lineEnding, checksumMode);
+            if (bytes.Length == 0)
+            {
+                return;
+            }
+
+            await Session.SendAsync(bytes);
+            if (recordHistory && !string.IsNullOrWhiteSpace(payloadText))
+            {
+                _deps.OnHistoryAdded(payloadText);
+                _historyCursor = -1;
+            }
+
+            var hexPrev = PayloadCodec.ToSpacedHex(bytes, 12) + (bytes.Length > 12 ? " …" : string.Empty);
+            TxPreviewText = (LocalizationService.IsChinese ? "已发送 " : "Sent ") + $"{bytes.Length} B: {hexPrev}";
+            TxPreviewBrush = BrushPreviewSuccess;
+        }
+        catch (Exception ex)
+        {
+            SendErrorText = ex.Message;
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = BrushPreviewError;
+        }
+    }
+
+    private void StartLoopSend()
+    {
+        CancelLoopSendToken();
+        var cts = new CancellationTokenSource();
+        _loopSendCts = cts;
+        var ct = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var delay = Math.Clamp(LoopIntervalMs, 20, 60_000);
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    if (IsConnected)
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(SendCurrentPayloadAsync);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    // Keep loop resilient against transient send errors
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    private void CancelLoopSendToken()
+    {
+        var cts = Interlocked.Exchange(ref _loopSendCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
+    }
+
+    private void StopLoopSend()
+    {
+        CancelLoopSendToken();
+        if (IsLoopSending)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                IsLoopSending = false;
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() => IsLoopSending = false);
+            }
+        }
+    }
+}

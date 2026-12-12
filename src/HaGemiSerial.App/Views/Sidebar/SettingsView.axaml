@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              xmlns:services="using:HaGemiSerial.App.Services"
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
@@ -11,10 +12,9 @@
 
       <!-- Appearance, Theme Presets Gallery & iOS Liquid Glass Backdrop -->
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1" CornerRadius="8" Padding="9,8">
-        <StackPanel Spacing="7">
+        <StackPanel Name="AppearanceRoot" Spacing="7" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-          <!-- Visual Theme Gallery (4 VS Code Built-in Themes + User Custom Themes) -->
           <ItemsControl ItemsSource="{Binding AllThemePresets}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -24,7 +24,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="services:ThemeService+ThemePresetDefinition">
                 <Button Classes="theme-card" Margin="2"
-                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectThemePresetCommand}"
+                        Command="{Binding #AppearanceRoot.((features:AppearanceSettingsViewModel)DataContext).SelectThemePresetCommand}"
                         CommandParameter="{Binding Name}">
                   <StackPanel Spacing="4">
                     <Border Height="22" CornerRadius="5" Background="{Binding PreviewBgHex}"
@@ -55,7 +55,7 @@
           <Grid ColumnDefinitions="74,*">
             <TextBlock Text="{DynamicResource Loc.Settings.Backdrop}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
-                      ItemsSource="{x:Static vm:MainWindowViewModel.BackdropModes}" SelectedItem="{Binding SelectedBackdropMode}" />
+                      ItemsSource="{x:Static features:AppearanceSettingsViewModel.BackdropModes}" SelectedItem="{Binding SelectedBackdropMode}" />
           </Grid>
           <Grid ColumnDefinitions="74,*,36">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.GlassOpacity}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -64,7 +64,6 @@
           </Grid>
           <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
 
-          <!-- Custom Theme Creator & Live Surface Colors -->
           <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
           <TextBlock Text="自定义主题配色（点击色块打开调色板）" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="74,Auto,*">
@@ -97,12 +96,12 @@
 
       <!-- Custom Background Image -->
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
-        <StackPanel Spacing="6">
+        <StackPanel Spacing="6" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.BgImage}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid ColumnDefinitions="*,5,Auto,4,Auto">
             <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                      Text="{Binding BackgroundImagePath}" PlaceholderText="PNG / JPG / WebP..." />
-            <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="{DynamicResource Loc.Settings.Browse}" Click="OnBrowseBackgroundImageClick" />
+            <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseBackgroundImageCommand}" />
             <Button Grid.Column="4" Classes="icon-btn" Command="{Binding ClearBackgroundImageCommand}">
               <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
             </Button>
@@ -120,20 +119,20 @@
           <Grid ColumnDefinitions="74,*">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.BgStretch}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
-                      ItemsSource="{x:Static vm:MainWindowViewModel.BackgroundStretchOptions}"
+                      ItemsSource="{x:Static features:AppearanceSettingsViewModel.BackgroundStretchOptions}"
                       SelectedItem="{Binding BackgroundImageStretch}" />
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Custom Palette (including Timestamp, RX Mark, TX Mark) -->
+      <!-- Custom Palette -->
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
-        <StackPanel Spacing="5">
+        <StackPanel Spacing="5" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.Colors}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,Auto,*">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Settings.AccentPreset}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemsSource="{x:Static vm:MainWindowViewModel.AccentPresetNames}" SelectedItem="{Binding SelectedAccentPreset}" />
+                      ItemsSource="{x:Static features:AppearanceSettingsViewModel.AccentPresetNames}" SelectedItem="{Binding SelectedAccentPreset}" />
 
             <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Settings.CustomAccent}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ctrl:ColorSwatchPicker Grid.Row="1" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomAccentHex}" FallbackHex="#0E639C" />
@@ -172,19 +171,19 @@
           <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
           <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                    ItemsSource="{Binding AvailableUiFonts}" SelectedItem="{Binding UiFontFamily}" />
+                    ItemsSource="{Binding Appearance.AvailableUiFonts}" SelectedItem="{Binding Appearance.UiFontFamily}" />
           <TextBlock Text="{DynamicResource Loc.Settings.TerminalFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
           <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                    ItemsSource="{Binding AvailableTerminalFonts}" SelectedItem="{Binding TerminalFontFamily}" />
+                    ItemsSource="{Binding Appearance.AvailableTerminalFonts}" SelectedItem="{Binding Appearance.TerminalFontFamily}" />
           <Grid ColumnDefinitions="*,8,*">
             <StackPanel Grid.Column="0" Spacing="2">
               <TextBlock Text="{DynamicResource Loc.Settings.TerminalFontSize}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Static vm:MainWindowViewModel.AvailableFontSizes}" SelectedItem="{Binding TerminalFontSize}" />
+                        ItemsSource="{x:Static features:AppearanceSettingsViewModel.AvailableFontSizes}" SelectedItem="{Binding Appearance.TerminalFontSize}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="2">
               <TextBlock Text="{DynamicResource Loc.Settings.RingBuffer}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding RingBufferSizeMb}" ToolTip.Tip="1 ~ 256 MB" />
+              <TextBox Classes="compact" Text="{Binding Display.RingBufferSizeMb}" ToolTip.Tip="1 ~ 256 MB" />
             </StackPanel>
           </Grid>
         </StackPanel>
@@ -198,12 +197,12 @@
       </Grid>
       <Grid ColumnDefinitions="*,6,*">
         <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="导出完整配置" Click="OnExportAllConfigClick" />
+                Content="导出完整配置" Command="{Binding Appearance.ExportAllConfigCommand}" />
         <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="导入完整配置" Click="OnImportAllConfigClick" />
+                Content="导入完整配置" Command="{Binding Appearance.ImportAllConfigCommand}" />
       </Grid>
-      <TextBlock Text="{Binding SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
-                 IsVisible="{Binding SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Appearance.SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
+                 IsVisible="{Binding Appearance.SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

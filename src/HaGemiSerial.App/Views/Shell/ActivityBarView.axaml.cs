@@ -62,7 +62,8 @@ public partial class ActivityBarView : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainWindowViewModel.ActiveActivityIndex)
+        if (e.PropertyName is nameof(MainWindowViewModel.ActiveActivity)
+            or nameof(MainWindowViewModel.ActiveActivityIndex)
             or nameof(MainWindowViewModel.ShowSidebar)
             or nameof(MainWindowViewModel.IsConnectionsTab)
             or nameof(MainWindowViewModel.IsFilesTab)

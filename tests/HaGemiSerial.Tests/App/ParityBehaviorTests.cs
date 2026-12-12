@@ -586,4 +586,34 @@ public sealed class ParityBehaviorTests
         Assert.Equal(3, badIdx);
         Assert.Equal("ZZ", badTok);
     }
+
+    [Fact]
+    public async Task TerminalMode_LocalEchoDefaultsOff_PreventsDuplicateEchoOnLoopback()
+    {
+        var mockPort = new SerialPortInfo
+        {
+            PortName = "MOCK-LB",
+            FriendlyName = "Loopback",
+            IsMock = true,
+        };
+        await using var vm = new MainWindowViewModel([mockPort]);
+        vm.SidebarSelectedPort = mockPort;
+        await vm.SidebarToggleConnectionAsync();
+
+        var session = vm.ActiveSession;
+        Assert.NotNull(session);
+        Assert.False(session!.TerminalLocalEcho);
+
+        session.ToggleTerminalModeCommand.Execute(null);
+        Assert.True(session.IsTerminalMode);
+        session.Session.TerminalScreen.Clear();
+
+        await session.SendRawTerminalBytesAsync("hi"u8.ToArray());
+        await Task.Delay(120);
+
+        var exported = HaGemiSerial.Core.Terminal.TerminalSearchEngine.ExportVt100ScreenText(session.Session.TerminalScreen);
+        Assert.Contains("hi", exported);
+        Assert.DoesNotContain("hhii", exported);
+        Assert.DoesNotContain("hihi", exported);
+    }
 }

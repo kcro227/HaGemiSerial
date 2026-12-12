@@ -1,13 +1,63 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Sessions;
 
-namespace HaGemiSerial.App.ViewModels;
+namespace HaGemiSerial.App.ViewModels.Features;
 
-public sealed partial class MainWindowViewModel
+/// <summary>
+/// Owns Quick Commands catalog, search filtering, draft creation, and conditional RX-waiting sequence execution.
+/// </summary>
+public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 {
-    // Quick Commands CRUD & Conditional Sequence Runner
+    private readonly Func<SessionDocumentViewModel?> _getActiveSession;
+    private readonly Func<SessionDocumentViewModel, bool> _isSessionAlive;
+    private readonly IToastService _toastService;
+    private readonly Action _saveSettings;
+    private CancellationTokenSource? _sequenceCts;
+
+    public QuickCommandsViewModel(
+        Func<SessionDocumentViewModel?> getActiveSession,
+        Func<SessionDocumentViewModel, bool> isSessionAlive,
+        IToastService toastService,
+        Action saveSettings)
+    {
+        _getActiveSession = getActiveSession;
+        _isSessionAlive = isSessionAlive;
+        _toastService = toastService;
+        _saveSettings = saveSettings;
+    }
+
+    public ObservableCollection<QuickCommandItemViewModel> Commands { get; } = [];
+    public ObservableCollection<QuickCommandItemViewModel> FilteredCommands { get; } = [];
+
+    [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private string _newCmdGroup = "Custom";
+    [ObservableProperty] private string _newCmdName = "New Command";
+    [ObservableProperty] private string _newCmdPayload = "AT";
+    [ObservableProperty] private bool _newCmdIsHex;
+    [ObservableProperty] private string _newCmdWaitKeyword = string.Empty;
+    [ObservableProperty] private int _newCmdWaitTimeoutMs = 1000;
+    [ObservableProperty] private bool _isSequenceRunning;
+    [ObservableProperty] private string _sequenceStatusText = string.Empty;
+
+    partial void OnSearchQueryChanged(string value) => RefreshFiltered();
+
+    public void LoadFrom(IEnumerable<QuickCommandItem> items)
+    {
+        Commands.Clear();
+        foreach (var item in items)
+        {
+            Commands.Add(new QuickCommandItemViewModel(item));
+        }
+
+        RefreshFiltered();
+    }
+
+    public List<QuickCommandItem> ExportModels() => [.. Commands.Select(c => c.ToModel())];
+
     [RelayCommand]
     public void AddQuickCommand()
     {
@@ -16,7 +66,7 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        QuickCommands.Add(new QuickCommandItemViewModel(new QuickCommandItem
+        Commands.Add(new QuickCommandItemViewModel(new QuickCommandItem
         {
             GroupName = string.IsNullOrWhiteSpace(NewCmdGroup) ? "Custom" : NewCmdGroup.Trim(),
             Name = NewCmdName.Trim(),
@@ -28,22 +78,23 @@ public sealed partial class MainWindowViewModel
         }));
 
         NewCmdWaitKeyword = string.Empty;
-        RefreshFilteredQuickCommands();
-        SaveSettingsQuietly();
+        RefreshFiltered();
+        _saveSettings();
     }
 
     [RelayCommand]
     public void CancelQuickCommandSequence()
     {
-        _sequenceCts?.Cancel();
+        try { _sequenceCts?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     [RelayCommand]
     public async Task SendAllFilteredQuickCommandsAsync()
     {
-        if (ActiveSession is null || !ActiveSession.IsConnected)
+        var active = _getActiveSession();
+        if (active is null || !active.IsConnected)
         {
-            ShowToast("请先打开串口再批量发送");
+            _toastService.Show("请先打开串口再批量发送");
             return;
         }
 
@@ -53,15 +104,13 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        var items = FilteredQuickCommands.ToArray();
-        if (items.Length == 0) return;
-
-        var targetDoc = ActiveSession;
-        if (targetDoc is null)
+        var items = FilteredCommands.ToArray();
+        if (items.Length == 0)
         {
             return;
         }
 
+        var targetDoc = active;
         _sequenceCts?.Dispose();
         _sequenceCts = new CancellationTokenSource();
         var ct = _sequenceCts.Token;
@@ -73,9 +122,9 @@ public sealed partial class MainWindowViewModel
             for (var i = 0; i < items.Length; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!targetDoc.IsConnected || !Sessions.Contains(targetDoc))
+                if (!targetDoc.IsConnected || !_isSessionAlive(targetDoc))
                 {
-                    ShowToast("目标连接已关闭或断开，已停止顺序发送", ToastKind.Warn);
+                    _toastService.Show("目标连接已关闭或断开，已停止顺序发送", ToastKind.Warn);
                     return;
                 }
 
@@ -120,7 +169,7 @@ public sealed partial class MainWindowViewModel
                         }
                         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                         {
-                            ShowToast($"步骤 {i + 1} 等待 \"{keyword}\" 超时，继续下一步", ToastKind.Warn);
+                            _toastService.Show($"步骤 {i + 1} 等待 \"{keyword}\" 超时，继续下一步", ToastKind.Warn);
                         }
                     }
                     else
@@ -137,11 +186,11 @@ public sealed partial class MainWindowViewModel
                 }
             }
 
-            ShowToast($"已完成 {items.Length} 条顺序指令", ToastKind.Success);
+            _toastService.Show($"已完成 {items.Length} 条顺序指令", ToastKind.Success);
         }
         catch (OperationCanceledException)
         {
-            ShowToast("已中止批量顺序发送", ToastKind.Info);
+            _toastService.Show("已中止批量顺序发送", ToastKind.Info);
         }
         finally
         {
@@ -150,31 +199,16 @@ public sealed partial class MainWindowViewModel
         }
     }
 
-    private void RefreshFilteredQuickCommands()
-    {
-        FilteredQuickCommands.Clear();
-        var q = QuickCommandSearchQuery?.Trim() ?? string.Empty;
-        foreach (var item in QuickCommands)
-        {
-            if (string.IsNullOrEmpty(q)
-                || item.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || item.GroupName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || item.Payload.Contains(q, StringComparison.OrdinalIgnoreCase))
-            {
-                FilteredQuickCommands.Add(item);
-            }
-        }
-    }
-
     [RelayCommand]
     public async Task SendQuickCommandAsync(QuickCommandItemViewModel? item)
     {
-        if (item is null || ActiveSession is null)
+        var active = _getActiveSession();
+        if (item is null || active is null)
         {
             return;
         }
 
-        await ActiveSession.SendCustomPayloadAsync(
+        await active.SendCustomPayloadAsync(
             item.Payload,
             item.IsHex,
             item.EnableEscape,
@@ -186,10 +220,33 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public void DeleteQuickCommand(QuickCommandItemViewModel? item)
     {
-        if (item is not null && QuickCommands.Remove(item))
+        if (item is not null && Commands.Remove(item))
         {
-            RefreshFilteredQuickCommands();
-            SaveSettingsQuietly();
+            RefreshFiltered();
+            _saveSettings();
         }
+    }
+
+    public void RefreshFiltered()
+    {
+        FilteredCommands.Clear();
+        var q = SearchQuery?.Trim() ?? string.Empty;
+        foreach (var item in Commands)
+        {
+            if (string.IsNullOrEmpty(q)
+                || item.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.GroupName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.Payload.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredCommands.Add(item);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        try { _sequenceCts?.Cancel(); } catch (ObjectDisposedException) { }
+        _sequenceCts?.Dispose();
+        _sequenceCts = null;
     }
 }

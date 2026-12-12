@@ -1,8 +1,9 @@
 namespace HaGemiSerial.Protocols;
 
 /// <summary>
-/// Phase 0 contract anchor for checksums, structured protocol parsers, auto-responders, and file transfers.
-/// Full implementations are scheduled for Phase 4.
+/// Pluggable frame checksum algorithm contract.
+/// Register custom implementations with <see cref="Checksums.ChecksumCalculator.Register"/>
+/// to make them automatically available to TX payload encoding, protocol verification, and UI pickers.
 /// </summary>
 public interface IChecksumAlgorithm
 {

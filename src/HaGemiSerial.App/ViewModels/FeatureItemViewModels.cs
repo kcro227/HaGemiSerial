@@ -27,8 +27,10 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
     public static HighlightMatchMode[] MatchModes { get; } = Enum.GetValues<HighlightMatchMode>();
     public static HighlightScope[] Scopes { get; } = Enum.GetValues<HighlightScope>();
 
-    public IBrush ForegroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(ForegroundHex, Color.Parse("#F14C4C")));
-    public IBrush BackgroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(BackgroundHex, Color.Parse("#28F14C4C")));
+    private IBrush _foregroundSwatch;
+    private IBrush _backgroundSwatch;
+    public IBrush ForegroundSwatch => _foregroundSwatch;
+    public IBrush BackgroundSwatch => _backgroundSwatch;
     public string DisplayPattern => string.IsNullOrEmpty(Pattern) ? "(空)" : Pattern;
     public string ToggleGlyph => IsEnabled ? "●" : "○";
     public double ItemOpacity => IsEnabled ? 1.0 : 0.48;
@@ -67,10 +69,20 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
         _isBold = rule.IsBold;
         _isEnabled = rule.IsEnabled;
         _priority = rule.Priority;
+        _foregroundSwatch = new SolidColorBrush(ThemeService.TryParseColor(rule.ForegroundHex, Color.Parse("#F14C4C")));
+        _backgroundSwatch = new SolidColorBrush(ThemeService.TryParseColor(rule.BackgroundHex, Color.Parse("#28F14C4C")));
     }
 
-    partial void OnForegroundHexChanged(string value) => OnPropertyChanged(nameof(ForegroundSwatch));
-    partial void OnBackgroundHexChanged(string value) => OnPropertyChanged(nameof(BackgroundSwatch));
+    partial void OnForegroundHexChanged(string value)
+    {
+        _foregroundSwatch = new SolidColorBrush(ThemeService.TryParseColor(value, Color.Parse("#F14C4C")));
+        OnPropertyChanged(nameof(ForegroundSwatch));
+    }
+    partial void OnBackgroundHexChanged(string value)
+    {
+        _backgroundSwatch = new SolidColorBrush(ThemeService.TryParseColor(value, Color.Parse("#28F14C4C")));
+        OnPropertyChanged(nameof(BackgroundSwatch));
+    }
     partial void OnPatternChanged(string value) => OnPropertyChanged(nameof(DisplayPattern));
     partial void OnKindChanged(HighlightRuleKind value) => OnPropertyChanged(nameof(SummaryText));
     partial void OnScopeChanged(HighlightScope value) => OnPropertyChanged(nameof(SummaryText));

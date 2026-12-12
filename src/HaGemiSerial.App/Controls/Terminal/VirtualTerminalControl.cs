@@ -1,0 +1,469 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Formatting;
+using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Terminal;
+
+namespace HaGemiSerial.App.Controls;
+
+public readonly record struct TerminalViewportMetrics(
+    int TotalLines,
+    int VisibleLines,
+    int ScrollOffsetRow,
+    bool IsAtBottom);
+
+/// <summary>
+/// High-throughput Skia GPU custom-drawn virtualized terminal control.
+/// Renders ONLY visible rows (~30–60 lines per frame) directly from SlabRingBuffer or Vt100ScreenBuffer.
+/// Modularized across Core, Rendering, Input, and Search partial files.
+/// </summary>
+public sealed partial class VirtualTerminalControl : Control
+{
+    private static readonly DateTime AnchorUtc = DateTime.UtcNow;
+    private static readonly long AnchorTicks = Stopwatch.GetTimestamp();
+
+    // UI-thread reusable scratch buffers (zero per-frame / per-row allocations on hot paths)
+    private readonly byte[] _copyScratch = new byte[8192];
+    private readonly List<HighlightSpan> _highlightScratch = new(32);
+    private readonly List<AnsiSegment> _ansiScratch = new(16);
+    private readonly StringBuilder _ansiPlainScratch = new(256);
+    private readonly StringBuilder _bodySanitizeScratch = new(256);
+    private readonly StringBuilder _vtRunScratch = new(128);
+    private readonly List<TerminalCell[]> _vtSnapshot = [];
+    private readonly Dictionary<string, SolidColorBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private SlabRingBuffer? _ringBuffer;
+    private HighlightEngine? _highlightEngine;
+    private Vt100ScreenBuffer? _terminalScreen;
+    private long _lastVtVersion = -1;
+    private long _lastRenderedVersion = -1;
+    private int _frozenLineCount;
+    private long _frozenFirstSeq;
+    private bool _isPaused;
+    private bool _autoScroll = true;
+    private int _scrollOffsetRow;
+
+    // Appearance & mode flags (all zero-rebuild instant switches)
+    private bool _isHexMode;
+    private bool _showTimestamp = true;
+    private string _timestampFormat = "hmsms";
+    private string _timestampCustomTemplate = "%h:%m:%s.%f";
+    private string _encodingName = "utf8";
+    private Encoding _encoding = Encoding.UTF8;
+    private bool _enableAnsiColors = true;
+    private bool _showGapMarker = true;
+    private bool _showDeltaTime;
+    private bool _wordWrap;
+    private bool _filterOnlyMatching;
+    private bool _showTxInRx = true;
+    private string _txMark = "»";
+    private string _rxMark = "«";
+    private bool _isLineMode = true;
+    private bool _isInteractiveTerminalMode;
+    private FontFamily _terminalFontFamily = new("Cascadia Mono, Consolas, Courier New");
+    private double _terminalFontSize = 13.0;
+    private double _lineHeight = 20.0;
+    private double _charWidth = 7.8;
+    private bool _metricsDirty = true;
+
+    private IBrush _bgBrush = new SolidColorBrush(Color.Parse("#1E1E1E"));
+    private IBrush _rxBrush = new SolidColorBrush(Color.Parse("#E7E7E7"));
+    private IBrush _rxHexBrush = new SolidColorBrush(Color.Parse("#4EC9B0"));
+    private IBrush _txBrush = new SolidColorBrush(Color.Parse("#569CD6"));
+    private IBrush _txRowTintBrush = new SolidColorBrush(Color.FromArgb(16, 86, 156, 214));
+    private IBrush _sysBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+    private IBrush _gutterBrush = new SolidColorBrush(Color.Parse("#606060"));
+    private IBrush _timestampBrush = new SolidColorBrush(Color.Parse("#6A9955"));
+    private IBrush _rxMarkBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+    private IBrush _txMarkBrush = new SolidColorBrush(Color.Parse("#569CD6"));
+    private IBrush _selectionBrush = new SolidColorBrush(Color.FromArgb(95, 0, 122, 204));
+    private IBrush _searchMatchBrush = new SolidColorBrush(Color.FromArgb(80, 255, 200, 0));
+    private IBrush _activeSearchMatchBrush = new SolidColorBrush(Color.FromArgb(145, 255, 140, 0));
+    private Pen _cursorOutlinePen = new(new SolidColorBrush(Color.Parse("#569CD6")), 1.2);
+    private Typeface _cachedRegularTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
+    private Typeface _cachedBoldTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
+    private string _emptyStateHint = "在左侧选择串口并点击「打开串口」，或点击 Mock 体验 2~10 MB/s 实时压测（Ctrl+F 查找 · Ctrl+滚轮缩放字号）";
+
+    private const double LeftPadding = 7.0;
+    private const double TopPadding = 2.0;
+    private const double BottomPadding = 2.0;
+
+    public VirtualTerminalControl()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        Cursor = new Cursor(StandardCursorType.Ibeam);
+    }
+
+    public event EventHandler<TerminalViewportMetrics>? ViewportChanged;
+    public event EventHandler<double>? FontSizeZoomed;
+    public event EventHandler<int>? TextCopied;
+    public event EventHandler<byte[]>? TerminalInputBytes;
+    public event EventHandler<string?>? SelectionSummaryChanged;
+
+    public bool IsInteractiveTerminalMode
+    {
+        get => _isInteractiveTerminalMode;
+        set
+        {
+            if (_isInteractiveTerminalMode != value)
+            {
+                _isInteractiveTerminalMode = value;
+                _isSelecting = false;
+                _selAnchor = (-1, -1);
+                _selActive = (-1, -1);
+                SyncVtScreenSize();
+                RefreshFromBuffer(force: true);
+            }
+        }
+    }
+
+    public string EmptyStateHint
+    {
+        get => _emptyStateHint;
+        set { _emptyStateHint = value; InvalidateVisual(); }
+    }
+
+    public bool IsHexMode
+    {
+        get => _isHexMode;
+        set { if (_isHexMode != value) { _isHexMode = value; InvalidateVisual(); } }
+    }
+
+    public bool ShowTimestamp
+    {
+        get => _showTimestamp;
+        set { if (_showTimestamp != value) { _showTimestamp = value; InvalidateVisual(); } }
+    }
+
+    public bool IsLineMode
+    {
+        get => _isLineMode;
+        set { if (_isLineMode != value) { _isLineMode = value; InvalidateVisual(); } }
+    }
+
+    public bool IsPaused
+    {
+        get => _isPaused;
+        set
+        {
+            if (_isPaused == value) return;
+
+            _isPaused = value;
+            if (value && _ringBuffer is not null)
+            {
+                var st = _ringBuffer.GetStats();
+                _frozenLineCount = st.Count;
+                _frozenFirstSeq = st.FirstSequenceId;
+            }
+            else if (!value && _autoScroll)
+            {
+                JumpToBottom();
+            }
+
+            InvalidateVisual();
+            RaiseViewportChanged();
+        }
+    }
+
+    public void ApplyDisplayOptions(
+        string encodingName,
+        bool enableAnsiColors,
+        bool showTimestamp,
+        string timestampFormat,
+        string timestampCustomTemplate,
+        bool showGapMarker,
+        bool filterOnlyMatching,
+        bool showTxInRx,
+        string txMark,
+        string rxMark,
+        bool showDeltaTime = false,
+        bool wordWrap = false)
+    {
+        _encodingName = encodingName ?? "utf8";
+        _encoding = TimestampFormatter.ResolveEncoding(_encodingName);
+        _enableAnsiColors = enableAnsiColors;
+        _showTimestamp = showTimestamp;
+        _timestampFormat = timestampFormat ?? "hmsms";
+        _timestampCustomTemplate = timestampCustomTemplate ?? "%h:%m:%s.%f";
+        _showGapMarker = showGapMarker;
+        _showDeltaTime = showDeltaTime;
+        _wordWrap = wordWrap;
+        _filterOnlyMatching = filterOnlyMatching;
+        _showTxInRx = showTxInRx;
+        _txMark = txMark ?? string.Empty;
+        _rxMark = rxMark ?? string.Empty;
+        InvalidateVisual();
+    }
+
+    public void Attach(SlabRingBuffer? ringBuffer, HighlightEngine? highlightEngine, Vt100ScreenBuffer? terminalScreen = null)
+    {
+        CancelAndDisposeSearchCts();
+        _ringBuffer = ringBuffer;
+        _highlightEngine = highlightEngine;
+        _terminalScreen = terminalScreen;
+        _lastRenderedVersion = -1;
+        _lastVtVersion = -1;
+        _autoScroll = true;
+        _scrollOffsetRow = 0;
+        _searchMatches.Clear();
+        _searchQuery = string.Empty;
+        _currentSearchMatchIdx = -1;
+        ClearSelection();
+        SyncVtScreenSize();
+        RefreshFromBuffer(force: true);
+    }
+
+    public void ApplyStyle(
+        string fontFamily,
+        double fontSize,
+        string bgHex,
+        string rxHex,
+        string txHex,
+        string sysHex,
+        bool isDark,
+        string? timestampHex = null,
+        string? rxMarkHex = null,
+        string? txMarkHex = null)
+    {
+        _terminalFontFamily = Services.ThemeService.ResolveTerminalFontFamily(fontFamily);
+        _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
+        _cachedBoldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
+        _terminalFontSize = Math.Clamp(fontSize, 9.0, 28.0);
+        _metricsDirty = true;
+
+        _bgBrush = GetCachedBrush(bgHex, isDark ? "#1E1E1E" : "#FFFFFF");
+        _rxBrush = GetAdaptiveBrush(rxHex, isDark ? "#E7E7E7" : "#1F2328", isDark, darkDefaultHex: "#E7E7E7");
+        _rxHexBrush = GetCachedBrush(isDark ? "#4EC9B0" : "#0B7A75", "#4EC9B0");
+        _txBrush = GetAdaptiveBrush(txHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
+        _cursorOutlinePen = new Pen(_txBrush, 1.2);
+        _sysBrush = GetAdaptiveBrush(sysHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
+        _gutterBrush = GetCachedBrush(isDark ? "#5A5A5A" : "#6E7781", "#606060");
+        _timestampBrush = GetAdaptiveBrush(timestampHex, isDark ? "#6A9955" : "#2D7A31", isDark, darkDefaultHex: "#6A9955");
+        _rxMarkBrush = GetAdaptiveBrush(rxMarkHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
+        _txMarkBrush = GetAdaptiveBrush(txMarkHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
+
+        InvalidateVisual();
+    }
+
+    public void RefreshFromBuffer(bool force = false)
+    {
+        if (_ringBuffer is null && _terminalScreen is null) return;
+        if (_isPaused && !force) return;
+
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            var vtVer = _terminalScreen.Version;
+            if (!force && vtVer == _lastVtVersion) return;
+            _lastVtVersion = vtVer;
+        }
+        else if (_ringBuffer is not null)
+        {
+            var ver = _ringBuffer.Version;
+            if (!force && ver == _lastRenderedVersion) return;
+            _lastRenderedVersion = ver;
+        }
+
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        var maxOffset = Math.Max(0, total - visible);
+
+        if (_autoScroll) _scrollOffsetRow = maxOffset;
+        else if (_scrollOffsetRow > maxOffset) _scrollOffsetRow = maxOffset;
+
+        InvalidateVisual();
+        RaiseViewportChanged();
+    }
+
+    public void SetScrollOffset(int row)
+    {
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        var maxOffset = Math.Max(0, total - visible);
+        var clamped = Math.Clamp(row, 0, maxOffset);
+
+        _scrollOffsetRow = clamped;
+        _autoScroll = clamped >= maxOffset;
+        InvalidateVisual();
+        RaiseViewportChanged();
+    }
+
+    public void JumpToBottom()
+    {
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        _scrollOffsetRow = Math.Max(0, total - visible);
+        _autoScroll = true;
+        InvalidateVisual();
+        RaiseViewportChanged();
+    }
+
+    public void ResetFontSize(double defaultSize = 13.0)
+    {
+        _terminalFontSize = defaultSize;
+        _metricsDirty = true;
+        InvalidateVisual();
+        RaiseViewportChanged();
+        FontSizeZoomed?.Invoke(this, defaultSize);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        CancelAndDisposeSearchCts();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsFocusedProperty && _isInteractiveTerminalMode)
+        {
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        SyncVtScreenSize();
+        if (_autoScroll) JumpToBottom();
+        else RaiseViewportChanged();
+    }
+
+    private void SyncVtScreenSize()
+    {
+        if (_terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40) return;
+
+        EnsureFontMetrics();
+        var cols = Math.Max(20, (int)Math.Floor((Bounds.Width - LeftPadding * 2) / Math.Max(5.0, _charWidth)));
+        var rows = Math.Max(5, GetVisibleLineCount());
+        _terminalScreen.Resize(cols, rows);
+    }
+
+    private void ScrollToRowCentered(int targetRow)
+    {
+        var visible = GetVisibleLineCount();
+        SetScrollOffset(Math.Max(0, targetRow - visible / 2));
+    }
+
+    private int GetEffectiveTotalLines()
+    {
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            return _terminalScreen.GetTotalLineCount();
+        }
+
+        if (_ringBuffer is null) return 0;
+        return _isPaused ? _frozenLineCount : _ringBuffer.GetStats().Count;
+    }
+
+    private (int FirstRow, int LastRow, double StartY) ComputeViewportRows(int totalLines, int visibleLines, double viewportHeight)
+    {
+        var maxOffset = Math.Max(0, totalLines - visibleLines);
+        if (totalLines > visibleLines && (_autoScroll || _scrollOffsetRow >= maxOffset))
+        {
+            var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, viewportHeight - BottomPadding) / _lineHeight);
+            var firstRow = Math.Max(0, totalLines - rowsNeeded);
+            var lastRow = totalLines - 1;
+            var startY = viewportHeight - BottomPadding - (lastRow - firstRow + 1) * _lineHeight;
+            return (firstRow, lastRow, startY);
+        }
+
+        var topRow = Math.Clamp(_scrollOffsetRow, 0, Math.Max(0, totalLines - 1));
+        var bottomRow = Math.Min(totalLines - 1, topRow + visibleLines + 1);
+        return (topRow, bottomRow, TopPadding);
+    }
+
+    private int GetVisibleLineCount()
+    {
+        EnsureFontMetrics();
+        var usable = Math.Max(_lineHeight, Bounds.Height - TopPadding - BottomPadding);
+        return Math.Max(1, (int)Math.Floor(usable / _lineHeight));
+    }
+
+    private void EnsureFontMetrics()
+    {
+        if (!_metricsDirty) return;
+
+        var probe = new FormattedText(
+            "MMMMMMMMMM",
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            _cachedRegularTypeface,
+            _terminalFontSize,
+            Brushes.White);
+
+        _charWidth = Math.Max(5.0, probe.Width / 10.0);
+        _lineHeight = Math.Max(15.0, Math.Ceiling(probe.Height + 2.5));
+        _metricsDirty = false;
+    }
+
+    private SolidColorBrush GetAdaptiveBrush(string? hex, string themeFallbackHex, bool isDark, string darkDefaultHex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+        }
+
+        var trimmed = hex.Trim();
+        if (!isDark)
+        {
+            if (string.Equals(trimmed, darkDefaultHex, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+            }
+
+            if (Color.TryParse(trimmed, out var parsed))
+            {
+                var luma = (0.299 * parsed.R + 0.587 * parsed.G + 0.114 * parsed.B) / 255.0;
+                if (luma > 0.78)
+                {
+                    return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+                }
+            }
+        }
+
+        return GetCachedBrush(trimmed, themeFallbackHex);
+    }
+
+    private SolidColorBrush GetWholeLineTintBrush(string? hex)
+    {
+        var baseKey = string.IsNullOrWhiteSpace(hex) ? "#F14C4C" : hex.Trim();
+        var tintKey = "tint:" + baseKey;
+        if (_brushCache.TryGetValue(tintKey, out var cached)) return cached;
+
+        if (_brushCache.Count >= 512) _brushCache.Clear();
+
+        var c = Color.TryParse(baseKey, out var parsed) ? parsed : Color.Parse("#F14C4C");
+        var brush = new SolidColorBrush(Color.FromArgb(41, c.R, c.G, c.B));
+        _brushCache[tintKey] = brush;
+        return brush;
+    }
+
+    private SolidColorBrush GetCachedBrush(string? hex, string fallbackHex)
+    {
+        var key = string.IsNullOrWhiteSpace(hex) ? fallbackHex : hex.Trim();
+        if (_brushCache.TryGetValue(key, out var cached)) return cached;
+
+        if (_brushCache.Count >= 512) _brushCache.Clear();
+
+        var color = Color.TryParse(key, out var parsed) ? parsed : Color.Parse(fallbackHex);
+        var brush = new SolidColorBrush(color);
+        _brushCache[key] = brush;
+        return brush;
+    }
+
+    private void RaiseViewportChanged()
+    {
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        var maxOffset = Math.Max(0, total - visible);
+        ViewportChanged?.Invoke(this, new TerminalViewportMetrics(total, visible, _scrollOffsetRow, _scrollOffsetRow >= maxOffset));
+    }
+}

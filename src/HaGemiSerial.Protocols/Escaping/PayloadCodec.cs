@@ -56,6 +56,36 @@ public static class PayloadCodec
         return bytes;
     }
 
+    public static bool TryValidateHexTokens(string input, out int badIndex, out string badToken)
+    {
+        badIndex = 0;
+        badToken = string.Empty;
+        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var raw = tokens[i];
+            var tok = raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? raw[2..] : raw;
+            if (tok.Length == 0 || tok.Length % 2 != 0)
+            {
+                badIndex = i + 1;
+                badToken = raw;
+                return false;
+            }
+
+            for (var c = 0; c < tok.Length; c++)
+            {
+                if (!Uri.IsHexDigit(tok[c]))
+                {
+                    badIndex = i + 1;
+                    badToken = raw;
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     public static byte[] UnescapeToBytes(string input)
     {
         if (string.IsNullOrEmpty(input))

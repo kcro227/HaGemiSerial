@@ -2,17 +2,107 @@ using System.Buffers.Binary;
 
 namespace HaGemiSerial.Protocols.Checksums;
 
+public sealed class Crc16ModbusAlgorithm : IChecksumAlgorithm
+{
+    public string Name => "CRC16-Modbus";
+    public int OutputLength => 2;
+
+    public void Compute(ReadOnlySpan<byte> input, Span<byte> destination) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(destination, ChecksumCalculator.ComputeCrc16Modbus(input));
+}
+
+public sealed class Crc16CcittAlgorithm : IChecksumAlgorithm
+{
+    public string Name => "CRC16-CCITT";
+    public int OutputLength => 2;
+
+    public void Compute(ReadOnlySpan<byte> input, Span<byte> destination) =>
+        BinaryPrimitives.WriteUInt16BigEndian(destination, ChecksumCalculator.ComputeCrc16Ccitt(input));
+}
+
+public sealed class Crc32Algorithm : IChecksumAlgorithm
+{
+    public string Name => "CRC32";
+    public int OutputLength => 4;
+
+    public void Compute(ReadOnlySpan<byte> input, Span<byte> destination) =>
+        BinaryPrimitives.WriteUInt32LittleEndian(destination, ChecksumCalculator.ComputeCrc32(input));
+}
+
+public sealed class Sum8Algorithm : IChecksumAlgorithm
+{
+    public string Name => "Sum8";
+    public int OutputLength => 1;
+
+    public void Compute(ReadOnlySpan<byte> input, Span<byte> destination) =>
+        destination[0] = ChecksumCalculator.ComputeSum8(input);
+}
+
+public sealed class XorLrcAlgorithm : IChecksumAlgorithm
+{
+    public string Name => "XOR/LRC";
+    public int OutputLength => 1;
+
+    public void Compute(ReadOnlySpan<byte> input, Span<byte> destination) =>
+        destination[0] = ChecksumCalculator.ComputeXorLrc(input);
+}
+
 public static class ChecksumCalculator
 {
-    public static readonly string[] SupportedModes =
-    [
-        "None",
-        "CRC16-Modbus",
-        "CRC16-CCITT",
-        "CRC32",
-        "Sum8",
-        "XOR/LRC",
-    ];
+    private static readonly Lock RegistryLock = new();
+    private static readonly List<string> OrderedModeNames = ["None"];
+    private static readonly Dictionary<string, IChecksumAlgorithm> Algorithms = new(StringComparer.OrdinalIgnoreCase);
+    private static volatile string[] _supportedModesSnapshot = ["None"];
+
+    static ChecksumCalculator()
+    {
+        Register(new Crc16ModbusAlgorithm());
+        Register(new Crc16CcittAlgorithm());
+        Register(new Crc32Algorithm());
+        Register(new Sum8Algorithm());
+        Register(new XorLrcAlgorithm());
+    }
+
+    public static string[] SupportedModes => _supportedModesSnapshot;
+
+    /// <summary>
+    /// Registers or replaces a named <see cref="IChecksumAlgorithm"/> so it becomes available
+    /// across TX encoding, protocol verification, and UI mode selectors.
+    /// </summary>
+    public static void Register(IChecksumAlgorithm algorithm)
+    {
+        ArgumentNullException.ThrowIfNull(algorithm);
+        ArgumentException.ThrowIfNullOrWhiteSpace(algorithm.Name);
+        if (algorithm.OutputLength <= 0 || algorithm.OutputLength > 64)
+        {
+            throw new ArgumentOutOfRangeException(nameof(algorithm), "Checksum output length must be between 1 and 64 bytes.");
+        }
+
+        using (RegistryLock.EnterScope())
+        {
+            if (!Algorithms.ContainsKey(algorithm.Name))
+            {
+                OrderedModeNames.Add(algorithm.Name);
+            }
+
+            Algorithms[algorithm.Name] = algorithm;
+            _supportedModesSnapshot = [.. OrderedModeNames];
+        }
+    }
+
+    public static bool TryGetAlgorithm(string? mode, out IChecksumAlgorithm? algorithm)
+    {
+        if (string.IsNullOrWhiteSpace(mode) || mode.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            algorithm = null;
+            return false;
+        }
+
+        using (RegistryLock.EnterScope())
+        {
+            return Algorithms.TryGetValue(mode, out algorithm);
+        }
+    }
 
     public static ushort ComputeCrc16Modbus(ReadOnlySpan<byte> data)
     {
@@ -87,56 +177,30 @@ public static class ChecksumCalculator
         return acc;
     }
 
-    public static int GetChecksumByteLength(string? mode) => mode switch
-    {
-        "CRC16-Modbus" or "CRC16-CCITT" => 2,
-        "CRC32" => 4,
-        "Sum8" or "XOR/LRC" => 1,
-        _ => 0,
-    };
+    public static int GetChecksumByteLength(string? mode) =>
+        TryGetAlgorithm(mode, out var algo) && algo is not null ? algo.OutputLength : 0;
 
     public static byte[] AppendChecksum(ReadOnlySpan<byte> payload, string? mode)
     {
-        var checkLen = GetChecksumByteLength(mode);
-        if (checkLen == 0)
+        if (!TryGetAlgorithm(mode, out var algo) || algo is null)
         {
             return payload.ToArray();
         }
 
-        var result = new byte[payload.Length + checkLen];
+        var result = new byte[payload.Length + algo.OutputLength];
         payload.CopyTo(result);
-        var tail = result.AsSpan(payload.Length, checkLen);
-
-        switch (mode)
-        {
-            case "CRC16-Modbus":
-                BinaryPrimitives.WriteUInt16LittleEndian(tail, ComputeCrc16Modbus(payload));
-                break;
-            case "CRC16-CCITT":
-                BinaryPrimitives.WriteUInt16BigEndian(tail, ComputeCrc16Ccitt(payload));
-                break;
-            case "CRC32":
-                BinaryPrimitives.WriteUInt32LittleEndian(tail, ComputeCrc32(payload));
-                break;
-            case "Sum8":
-                tail[0] = ComputeSum8(payload);
-                break;
-            case "XOR/LRC":
-                tail[0] = ComputeXorLrc(payload);
-                break;
-        }
-
+        algo.Compute(payload, result.AsSpan(payload.Length, algo.OutputLength));
         return result;
     }
 
     public static bool VerifyChecksum(ReadOnlySpan<byte> fullFrame, string? mode)
     {
-        var checkLen = GetChecksumByteLength(mode);
-        if (checkLen == 0)
+        if (!TryGetAlgorithm(mode, out var algo) || algo is null)
         {
             return true;
         }
 
+        var checkLen = algo.OutputLength;
         if (fullFrame.Length <= checkLen)
         {
             return false;
@@ -144,15 +208,8 @@ public static class ChecksumCalculator
 
         var body = fullFrame[..^checkLen];
         var tail = fullFrame[^checkLen..];
-
-        return mode switch
-        {
-            "CRC16-Modbus" => BinaryPrimitives.ReadUInt16LittleEndian(tail) == ComputeCrc16Modbus(body),
-            "CRC16-CCITT" => BinaryPrimitives.ReadUInt16BigEndian(tail) == ComputeCrc16Ccitt(body),
-            "CRC32" => BinaryPrimitives.ReadUInt32LittleEndian(tail) == ComputeCrc32(body),
-            "Sum8" => tail[0] == ComputeSum8(body),
-            "XOR/LRC" => tail[0] == ComputeXorLrc(body),
-            _ => true,
-        };
+        Span<byte> expected = stackalloc byte[checkLen];
+        algo.Compute(body, expected);
+        return tail.SequenceEqual(expected);
     }
 }

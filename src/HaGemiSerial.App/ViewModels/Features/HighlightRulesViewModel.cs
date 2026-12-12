@@ -1,17 +1,69 @@
+using System.Collections.ObjectModel;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
-using HaGemiSerial.Protocols.Automation;
 
-namespace HaGemiSerial.App.ViewModels;
+namespace HaGemiSerial.App.ViewModels.Features;
 
-public sealed partial class MainWindowViewModel
+/// <summary>
+/// Owns keyword highlight & filter rule groups, inline rule editor state, JSON import/export,
+/// and synchronization with <see cref="HighlightEngine"/>.
+/// </summary>
+public sealed partial class HighlightRulesViewModel : ViewModelBase
 {
-    partial void OnHighlightRulesEnabledChanged(bool value)
+    private readonly HighlightEngine _highlightEngine;
+    private readonly IToastService _toastService;
+    private readonly Action _notifyVisualRefresh;
+    private readonly Action _saveSettings;
+    private bool _suppressSync;
+    private HighlightRuleItemViewModel? _editingRuleItem;
+
+    public static string[] PresetColors { get; } =
+        ["#F14C4C", "#FF8C42", "#FFD166", "#7AD17A", "#38D1C0", "#4DA3FF", "#A78BFA", "#FF7AB6", "#C9D1D9"];
+    public static string[] RuleKindOptions { get; } = ["高亮", "过滤（只看匹配行）"];
+    public static string[] WholeLineOptions { get; } = ["不整行", "整行底色", "整行字体"];
+
+    public HighlightRulesViewModel(
+        HighlightEngine highlightEngine,
+        IToastService toastService,
+        Action notifyVisualRefresh,
+        Action saveSettings)
     {
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
+        _highlightEngine = highlightEngine;
+        _toastService = toastService;
+        _notifyVisualRefresh = notifyVisualRefresh;
+        _saveSettings = saveSettings;
+        _editingRuleColorBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+    }
+
+    public ObservableCollection<HighlightRuleGroupViewModel> RuleGroups { get; } = [];
+    public ObservableCollection<HighlightRuleItemViewModel> FlatRules { get; } = [];
+
+    [ObservableProperty] private bool _rulesEnabled = true;
+    [ObservableProperty] private bool _isRuleEditorOpen;
+    [ObservableProperty] private HighlightRuleGroupViewModel? _editingRuleTargetGroup;
+    [ObservableProperty] private string _editingRulePattern = string.Empty;
+    [ObservableProperty] private int _editingRuleKindIndex;
+    [ObservableProperty] private string _editingRuleColorHex = "#F14C4C";
+    [ObservableProperty] private int _editingRuleWholeLineIndex;
+    [ObservableProperty] private bool _editingRuleIsRegex;
+    [ObservableProperty] private bool _editingRuleCaseSensitive;
+    [ObservableProperty] private string _jsonBuffer = string.Empty;
+    [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private IBrush _editingRuleColorBrush;
+
+    public bool IsEditingRuleHighlight => EditingRuleKindIndex == 0;
+    public bool HasRuleGroups => RuleGroups.Count > 0;
+    public bool HasNoRuleGroups => RuleGroups.Count == 0;
+
+    partial void OnRulesEnabledChanged(bool value)
+    {
+        if (_suppressSync) return;
+        ApplyToEngine();
+        _saveSettings();
     }
 
     partial void OnEditingRuleKindIndexChanged(int value)
@@ -23,42 +75,111 @@ public sealed partial class MainWindowViewModel
         }
     }
 
-    partial void OnEditingRuleColorHexChanged(string value) => OnPropertyChanged(nameof(EditingRuleColorBrush));
+    partial void OnEditingRuleColorHexChanged(string value)
+    {
+        EditingRuleColorBrush = new SolidColorBrush(ThemeService.TryParseColor(value, Color.Parse("#F14C4C")));
+    }
+
+    public void LoadFrom(AppSettings settings)
+    {
+        _suppressSync = true;
+        try
+        {
+            RuleGroups.Clear();
+            EditingRuleTargetGroup = null;
+            _editingRuleItem = null;
+            IsRuleEditorOpen = false;
+            RulesEnabled = settings.HighlightRulesEnabled;
+
+            if (settings.HighlightRuleGroups is { Count: > 0 })
+            {
+                foreach (var grp in settings.HighlightRuleGroups)
+                {
+                    AddGroupWithHook(new HighlightRuleGroupViewModel(grp));
+                }
+            }
+            else if (settings.HighlightRules is { Count: > 0 })
+            {
+                // Migrate legacy flat rules into groups seamlessly
+                foreach (var grp in settings.HighlightRules.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
+                {
+                    AddGroupWithHook(new HighlightRuleGroupViewModel(new HighlightRuleGroup
+                    {
+                        Name = grp.Key,
+                        IsEnabled = true,
+                        IsCollapsed = false,
+                        Rules = [.. grp],
+                    }));
+                }
+            }
+
+            OnPropertyChanged(nameof(HasRuleGroups));
+            OnPropertyChanged(nameof(HasNoRuleGroups));
+            SyncFlatRules();
+        }
+        finally
+        {
+            _suppressSync = false;
+        }
+
+        _highlightEngine.UpdateGroups(RuleGroups.Select(g => g.ToModel()), RulesEnabled);
+    }
+
+    public List<HighlightRuleGroup> ExportGroupModels() => [.. RuleGroups.Select(g => g.ToModel())];
+    public List<HighlightRule> ExportFlatModels() => [.. FlatRules.Select(r => r.ToModel())];
+
+    public void ApplyToEngine()
+    {
+        _highlightEngine.UpdateGroups(RuleGroups.Select(g => g.ToModel()), RulesEnabled);
+        _notifyVisualRefresh();
+    }
 
     private void AddGroupWithHook(HighlightRuleGroupViewModel groupVm)
     {
         groupVm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(HighlightRuleGroupViewModel.IsEnabled) or nameof(HighlightRuleGroupViewModel.IsCollapsed) or nameof(HighlightRuleGroupViewModel.Name))
+            if (!_suppressSync && e.PropertyName is nameof(HighlightRuleGroupViewModel.IsEnabled)
+                or nameof(HighlightRuleGroupViewModel.IsCollapsed)
+                or nameof(HighlightRuleGroupViewModel.Name))
             {
-                ApplyHighlightRulesToEngine();
-                SaveSettingsQuietly();
+                ApplyToEngine();
+                _saveSettings();
             }
         };
-        HighlightRuleGroups.Add(groupVm);
-        OnPropertyChanged(nameof(HasHighlightRuleGroups));
-        OnPropertyChanged(nameof(HasNoHighlightRuleGroups));
+        RuleGroups.Add(groupVm);
+        OnPropertyChanged(nameof(HasRuleGroups));
+        OnPropertyChanged(nameof(HasNoRuleGroups));
     }
 
-    private void SyncFlatHighlightRules()
+    private void SyncFlatRules()
     {
-        HighlightRules.Clear();
+        FlatRules.Clear();
         var priority = 10_000;
-        foreach (var grp in HighlightRuleGroups)
+        foreach (var grp in RuleGroups)
         {
             foreach (var r in grp.Rules)
             {
                 r.GroupName = grp.Name;
                 r.Priority = priority--;
-                HighlightRules.Add(r);
+                FlatRules.Add(r);
             }
+        }
+    }
+
+    private void RecomputePriorities()
+    {
+        var p = FlatRules.Count * 10;
+        foreach (var r in FlatRules)
+        {
+            r.Priority = p;
+            p -= 10;
         }
     }
 
     [RelayCommand]
     public void AddHighlightGroup()
     {
-        var n = HighlightRuleGroups.Count + 1;
+        var n = RuleGroups.Count + 1;
         var grp = new HighlightRuleGroupViewModel(new HighlightRuleGroup
         {
             Name = $"分组 {n}",
@@ -66,7 +187,7 @@ public sealed partial class MainWindowViewModel
             IsCollapsed = false,
         });
         AddGroupWithHook(grp);
-        SaveSettingsQuietly();
+        _saveSettings();
     }
 
     [RelayCommand]
@@ -80,7 +201,7 @@ public sealed partial class MainWindowViewModel
     public void BeginRenameHighlightGroup(HighlightRuleGroupViewModel? group)
     {
         if (group is null) return;
-        foreach (var g in HighlightRuleGroups) g.IsRenaming = false;
+        foreach (var g in RuleGroups) g.IsRenaming = false;
         group.RenameDraft = group.Name;
         group.IsRenaming = true;
     }
@@ -95,9 +216,9 @@ public sealed partial class MainWindowViewModel
             group.Name = next;
         }
         group.IsRenaming = false;
-        SyncFlatHighlightRules();
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
+        SyncFlatRules();
+        ApplyToEngine();
+        _saveSettings();
     }
 
     [RelayCommand]
@@ -110,28 +231,28 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public void DeleteHighlightGroup(HighlightRuleGroupViewModel? group)
     {
-        if (group is null || !HighlightRuleGroups.Remove(group)) return;
+        if (group is null || !RuleGroups.Remove(group)) return;
         if (EditingRuleTargetGroup == group)
         {
             IsRuleEditorOpen = false;
             _editingRuleItem = null;
         }
-        OnPropertyChanged(nameof(HasHighlightRuleGroups));
-        OnPropertyChanged(nameof(HasNoHighlightRuleGroups));
-        SyncFlatHighlightRules();
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
-        ShowToast($"已删除分组「{group.Name}」");
+        OnPropertyChanged(nameof(HasRuleGroups));
+        OnPropertyChanged(nameof(HasNoRuleGroups));
+        SyncFlatRules();
+        ApplyToEngine();
+        _saveSettings();
+        _toastService.Show($"已删除分组「{group.Name}」");
     }
 
     [RelayCommand]
     public void OpenNewRuleEditor(HighlightRuleGroupViewModel? group)
     {
-        if (HighlightRuleGroups.Count == 0)
+        if (RuleGroups.Count == 0)
         {
             AddHighlightGroup();
         }
-        var target = group ?? HighlightRuleGroups.First();
+        var target = group ?? RuleGroups.First();
         target.IsCollapsed = false;
         _editingRuleItem = null;
         EditingRuleTargetGroup = target;
@@ -148,7 +269,7 @@ public sealed partial class MainWindowViewModel
     public void OpenEditRuleEditor(HighlightRuleItemViewModel? rule)
     {
         if (rule is null) return;
-        var owner = HighlightRuleGroups.FirstOrDefault(g => g.Rules.Contains(rule)) ?? HighlightRuleGroups.FirstOrDefault();
+        var owner = RuleGroups.FirstOrDefault(g => g.Rules.Contains(rule)) ?? RuleGroups.FirstOrDefault();
         _editingRuleItem = rule;
         EditingRuleTargetGroup = owner;
         EditingRulePattern = rule.Pattern;
@@ -179,15 +300,15 @@ public sealed partial class MainWindowViewModel
     {
         if (string.IsNullOrEmpty(EditingRulePattern))
         {
-            ShowToast("请输入关键词或正则表达式");
+            _toastService.Show("请输入关键词或正则表达式");
             return;
         }
 
-        var targetGroup = EditingRuleTargetGroup ?? HighlightRuleGroups.FirstOrDefault();
+        var targetGroup = EditingRuleTargetGroup ?? RuleGroups.FirstOrDefault();
         if (targetGroup is null)
         {
             AddHighlightGroup();
-            targetGroup = HighlightRuleGroups[0];
+            targetGroup = RuleGroups[0];
         }
 
         var kind = EditingRuleKindIndex == 1 ? HighlightRuleKind.Filter : HighlightRuleKind.Highlight;
@@ -218,7 +339,7 @@ public sealed partial class MainWindowViewModel
 
         if (_editingRuleItem is not null)
         {
-            foreach (var g in HighlightRuleGroups)
+            foreach (var g in RuleGroups)
             {
                 var idx = g.Rules.IndexOf(_editingRuleItem);
                 if (idx >= 0)
@@ -243,10 +364,10 @@ public sealed partial class MainWindowViewModel
 
         _editingRuleItem = null;
         IsRuleEditorOpen = false;
-        SyncFlatHighlightRules();
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
-        ShowToast("规则已保存");
+        SyncFlatRules();
+        ApplyToEngine();
+        _saveSettings();
+        _toastService.Show("规则已保存");
     }
 
     [RelayCommand]
@@ -261,19 +382,18 @@ public sealed partial class MainWindowViewModel
     {
         if (item is null) return;
         item.IsEnabled = !item.IsEnabled;
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
+        ApplyToEngine();
+        _saveSettings();
     }
 
-    // Highlight Rules CRUD & Priority & JSON Import/Export
     [RelayCommand]
     public void AddHighlightRule()
     {
-        if (HighlightRuleGroups.Count == 0)
+        if (RuleGroups.Count == 0)
         {
             AddHighlightGroup();
         }
-        var target = HighlightRuleGroups[0];
+        var target = RuleGroups[0];
         var ruleVm = new HighlightRuleItemViewModel(new HighlightRule
         {
             Name = "TEMP=",
@@ -288,69 +408,61 @@ public sealed partial class MainWindowViewModel
             IsEnabled = true,
         });
         target.Rules.Insert(0, ruleVm);
-        SyncFlatHighlightRules();
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
+        SyncFlatRules();
+        ApplyToEngine();
+        _saveSettings();
     }
 
     [RelayCommand]
     public void DeleteHighlightRule(HighlightRuleItemViewModel? item)
     {
         if (item is null) return;
-        foreach (var g in HighlightRuleGroups)
+        foreach (var g in RuleGroups)
         {
             if (g.Rules.Remove(item))
             {
                 break;
             }
         }
-        SyncFlatHighlightRules();
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
+        SyncFlatRules();
+        ApplyToEngine();
+        _saveSettings();
     }
 
     [RelayCommand]
     public void MoveHighlightRuleUp(HighlightRuleItemViewModel? item)
     {
-        if (item is null)
-        {
-            return;
-        }
-
-        var idx = HighlightRules.IndexOf(item);
+        if (item is null) return;
+        var idx = FlatRules.IndexOf(item);
         if (idx > 0)
         {
-            HighlightRules.Move(idx, idx - 1);
-            RecomputeHighlightPriorities();
-            ApplyHighlightRulesToEngine();
-            SaveSettingsQuietly();
+            FlatRules.Move(idx, idx - 1);
+            RecomputePriorities();
+            ApplyToEngine();
+            _saveSettings();
         }
     }
 
     [RelayCommand]
     public void MoveHighlightRuleDown(HighlightRuleItemViewModel? item)
     {
-        if (item is null)
+        if (item is null) return;
+        var idx = FlatRules.IndexOf(item);
+        if (idx >= 0 && idx < FlatRules.Count - 1)
         {
-            return;
-        }
-
-        var idx = HighlightRules.IndexOf(item);
-        if (idx >= 0 && idx < HighlightRules.Count - 1)
-        {
-            HighlightRules.Move(idx, idx + 1);
-            RecomputeHighlightPriorities();
-            ApplyHighlightRulesToEngine();
-            SaveSettingsQuietly();
+            FlatRules.Move(idx, idx + 1);
+            RecomputePriorities();
+            ApplyToEngine();
+            _saveSettings();
         }
     }
 
     [RelayCommand]
     public void ApplyHighlightRules()
     {
-        ApplyHighlightRulesToEngine();
-        SaveSettingsQuietly();
-        HighlightStatusMessage = LocalizationService.IsChinese
+        ApplyToEngine();
+        _saveSettings();
+        StatusMessage = LocalizationService.IsChinese
             ? $"已热更新 {_highlightEngine.ActiveRuleCount} 条生效规则"
             : $"Applied {_highlightEngine.ActiveRuleCount} active rules";
     }
@@ -358,28 +470,28 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public void ExportHighlightRulesJson()
     {
-        HighlightJsonBuffer = AppConfigStore.ExportHighlightRules(HighlightRules.Select(r => r.ToModel()));
-        HighlightStatusMessage = LocalizationService.IsChinese ? "已导出至下方 JSON 文本框" : "Exported to JSON box below";
+        JsonBuffer = AppConfigStore.ExportHighlightRules(FlatRules.Select(r => r.ToModel()));
+        StatusMessage = LocalizationService.IsChinese ? "已导出至下方 JSON 文本框" : "Exported to JSON box below";
     }
 
     [RelayCommand]
     public void ImportHighlightRulesJson()
     {
-        if (string.IsNullOrWhiteSpace(HighlightJsonBuffer))
+        if (string.IsNullOrWhiteSpace(JsonBuffer))
         {
             return;
         }
 
         try
         {
-            var imported = AppConfigStore.ImportHighlightRules(HighlightJsonBuffer);
+            var imported = AppConfigStore.ImportHighlightRules(JsonBuffer);
             if (imported.Count == 0)
             {
-                HighlightStatusMessage = LocalizationService.IsChinese ? "未解析到有效规则" : "No valid rules found";
+                StatusMessage = LocalizationService.IsChinese ? "未解析到有效规则" : "No valid rules found";
                 return;
             }
 
-            HighlightRuleGroups.Clear();
+            RuleGroups.Clear();
             EditingRuleTargetGroup = null;
             _editingRuleItem = null;
             foreach (var grp in imported.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
@@ -393,58 +505,18 @@ public sealed partial class MainWindowViewModel
                 }));
             }
 
-            OnPropertyChanged(nameof(HasHighlightRuleGroups));
-            OnPropertyChanged(nameof(HasNoHighlightRuleGroups));
-            SyncFlatHighlightRules();
-            ApplyHighlightRulesToEngine();
-            SaveSettingsQuietly();
-            HighlightStatusMessage = LocalizationService.IsChinese
+            OnPropertyChanged(nameof(HasRuleGroups));
+            OnPropertyChanged(nameof(HasNoRuleGroups));
+            SyncFlatRules();
+            ApplyToEngine();
+            _saveSettings();
+            StatusMessage = LocalizationService.IsChinese
                 ? $"成功导入 {imported.Count} 条规则"
                 : $"Imported {imported.Count} rules";
         }
         catch (Exception ex)
         {
-            HighlightStatusMessage = $"JSON Error: {ex.Message}";
+            StatusMessage = $"JSON Error: {ex.Message}";
         }
     }
-
-    // Auto-Reply / Script CRUD
-    [RelayCommand]
-    public void AddAutoReplyRule()
-    {
-        AutoReplyRules.Add(new AutoReplyRuleItemViewModel(new AutoReplyRuleConfig
-        {
-            Name = "Script Echo Rule",
-            IsEnabled = true,
-            MatchMode = "PlainText",
-            MatchPattern = "STATUS",
-            DelayMs = 10,
-            UseScript = true,
-            ScriptCode = "return 'OK: ' + text.trim() + '\\r\\n';",
-            MaxTriggersPerSecond = 10,
-        }));
-
-        ApplyAutoReplyRulesToEngine();
-        SaveSettingsQuietly();
-    }
-
-    [RelayCommand]
-    public void DeleteAutoReplyRule(AutoReplyRuleItemViewModel? item)
-    {
-        if (item is not null && AutoReplyRules.Remove(item))
-        {
-            ApplyAutoReplyRulesToEngine();
-            SaveSettingsQuietly();
-        }
-    }
-
-    [RelayCommand]
-    public void ApplyAutoReplyRules()
-    {
-        ApplyAutoReplyRulesToEngine();
-        SaveSettingsQuietly();
-    }
-
-    [RelayCommand]
-    public void ClearParsedFields() => ParsedFields.Clear();
 }

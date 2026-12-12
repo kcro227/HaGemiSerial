@@ -15,20 +15,32 @@
 
 | 项目 | 拥有的数据或操作 | 修改入口 |
 | --- | --- | --- |
-| HaGemiSerial.App | 桌面窗口、键盘与指针输入、数据绑定、可视状态 | 壳层命令在 `ViewModels/MainWindowViewModel.cs`。鼠标捕获、窗口拖动、选择文本和焦点操作在对应的 `.axaml.cs`。 |
-| HaGemiSerial.Core | 串口参数模型、连接生命周期、帧、缓存、配置和磁盘记录 | `Abstractions/ISerialTransport.cs` 定义传输、枚举和热插拔接口。`Sessions/SerialSession.cs` 承担单会话收发与连接状态转换。 |
-| HaGemiSerial.Transports.Win32 | Windows 设备枚举、实际串口读写、引脚与热插拔 | `Win32DeviceEnumerator.cs`、`Win32SerialTransport.cs`、`Win32HotPlugMonitor.cs`。系统调用放在该工程的 `Interop/`。 |
+| HaGemiSerial.App | 桌面窗口、组合根、特征 ViewModel、交互控制器、数据绑定 | 组合根 `Services/AppServices.cs`；壳层协调 `ViewModels/MainWindowViewModel.cs` + `MainWindowViewModel.Workspace.cs`；侧栏特征 VM 位于 `ViewModels/Features/`；会话模块位于 `ViewModels/Session/`；交互控制器位于 `Views/Interactions/`。 |
+| HaGemiSerial.Core | 串口参数模型、连接生命周期、分帧、缓存、配置、格式化与扩展接口 | `Abstractions/ISerialTransport.cs` + `ISerialTransportFactory.cs` 定义传输与可插拔注册表；`Sessions/ISessionFrameProcessor.cs` 定义 RX 帧处理管线钩子；`Configuration/DisplaySettingCodec.cs` 统一显示选项编解码。 |
+| HaGemiSerial.Transports.Win32 | Windows 设备枚举、实际串口读写、引脚与热插拔 | `Win32DeviceEnumerator.cs`、`Win32SerialTransport.cs`、`Win32SerialTransportProvider.cs`、`Win32HotPlugMonitor.cs`。系统调用放在该工程的 `Interop/`。 |
 | HaGemiSerial.Protocols | 依据字节和规则运行的编解码、校验、解析、自动应答和文件传输 | `Escaping/PayloadCodec.cs`、`Checksums/ChecksumCalculator.cs`、`Parsing/ProtocolParserEngine.cs`、`Automation/AutoResponderService.cs`、`FileTransfer/SerialFileTransferEngine.cs`。 |
 
 App 引用其余三个项目。Protocols 和 Transports.Win32 分别引用 Core，Core 无需加载桌面或 Win32 组件。各工程路径为 `src/<项目名>/`。
 
 | 层级 | C# 所有者 | 修改时怎样保持一致 |
 | --- | --- | --- |
-| 窗口 | `MainWindowViewModel` | 持有可用端口、会话集合、主副编辑组、焦点组、活动会话、主题与设置。全局菜单和快捷键先解析焦点组。切换标签后，侧栏和状态栏应引用该组的活动对象。 |
+| 组合根与基础服务 | `Services/AppServices.cs`、`AvaloniaDialogService`、`ToastService` | 统一装配 `ConfigStore`、`ISerialDeviceEnumerator`、`SerialTransportRegistry`、`IDialogService`、`IToastService` 与 `ISessionFrameProcessor` 列表，避免在 ViewModel 或代码后置直接 `new` 平台类或 `Process.Start`。 |
+| 窗口壳层 | `MainWindowViewModel` + `MainWindowViewModel.Workspace.cs` | 仅负责导航（强类型 `SidebarActivity`）、主副编辑组协调、渲染节拍与配置保存编排；命令面板由 `CommandPaletteViewModel` 独立托管。 |
+| 特征侧页 VM | `ViewModels/Features/` (`AppearanceSettingsViewModel`、`DisplaySettingsViewModel`、`HighlightRulesViewModel`、`QuickCommandsViewModel`、`ProtocolsViewModel`) | 每个侧页领域独立持有自己的状态、命令与 `LoadFrom`/`ApplyTo` 映射，支持脱离窗口独立单元测试。 |
 | 编辑组 | `EditorGroupViewModel` | 持有本组 `Tabs`、`ActiveTab`。同一个会话从一组移到另一组时移动原对象，保留缓存、连接及输入。组的选择/关闭操作通过回调交给窗口协调。 |
-| 标签与连接表单 | `SessionDocumentViewModel` | 持有选中端口、波特率、分帧选项、输入、搜索和连接状态。草稿与侧栏使用同一个编辑对象。端口枚举结果、全部标签、已成功打开的连接是三种不同集合，各视图应选择其实际数据源。 |
+| 会话模块 | `ViewModels/Session/SessionDocumentViewModel.*.cs` + `SessionDependencies` | 按职责拆分为核心连接、发送（`Send`）、终端与管线（`Terminal`）、三流记录（`Logging`）与文件传输（`Transfer`）；依赖通过 `SessionDependencies` 聚合注入。 |
+| 交互控制器 | `Views/Interactions/` (`WorkspaceSplitController`、`SidebarSashController`、`TxSashController`、`TabDragSplitController`、`GlobalShortcutRouter`) | 分栏比例动画、侧栏/发送区 T 型交汇拖拽、4 向标签拖拽物理与全局快捷键路由全部从 `.axaml.cs` 抽离，保持视图代码后置简洁。 |
+| 虚拟终端控件 | `Controls/Terminal/VirtualTerminalControl.*.cs` + `Core/Terminal/TerminalSearchEngine.cs` | 拆分为核心/生命周期、Skia 绘制、指针键盘输入、搜索导出 4 个模块；搜索与 VT100 导出核心逻辑下沉至 `Core` 以便无头单元测试。 |
 | 传输 | `SerialSession` 与其 `ISerialTransport` | 打开成功后才发布已连接状态。打开失败、设备移除、重连、关闭分别有自己的后续操作。换标签只换视图，关闭标签通过会话的释放路径取消计时器、传输及记录。 |
-| 持久配置 | `Core/Configuration/AppSettings.cs` 中的 `AppSettings`、`AppConfigStore` | 用有默认值的字段承载新增选项，核对旧配置缺字段、显式设置的值和重新加载三种输入。保存沿用现有 JSON 源生成与临时文件替换流程。 |
+| 持久配置 | `Core/Configuration/AppSettings.cs`、`DisplaySettingCodec.cs` | 用有默认值的字段承载新增选项，核对旧配置缺字段、显式设置的值和重新加载三种输入；显示选项的文案与配置键映射统一走 `DisplaySettingCodec`。 |
+
+## 如何扩展新功能（Extension Guide）
+
+1. **新增传输方式（如 TCP/UDP、BLE、Named Pipe）**：在对应工程实现 `ISerialTransport` 与 `ISerialTransportProvider`，在 `AppServices.CreateDefault` 中调用 `transportRegistry.Register(...)` 即可，无需改动 `SessionDocumentViewModel`。
+2. **新增 RX 数据处理能力（如 Modbus/CAN/MAVLink 解码、自定义统计）**：实现 `ISessionFrameProcessor`，在 `AppServices.CustomFrameProcessors`（或 `MainWindowViewModel` 管线组装处）注册即可自动接入所有会话的后台 RX 消费链。
+3. **新增侧栏功能页**：在 `SidebarActivity` 添加枚举项，在 `ViewModels/Features/` 新建独立 Feature VM，在 `Views/Sidebar/` 新建绑定该 VM 的 `UserControl`，最后在 `MainWindow.axaml` 挂载即可。
+4. **新增命令面板动作**：通过 `MainWindowViewModel.CommandPalette.Register(...)`（`ICommandRegistry`）动态注册标题、快捷键与回调。
+5. **新增帧校验算法（如 CRC8、Fletcher16）**：实现 `IChecksumAlgorithm` 并调用 `ChecksumCalculator.Register(...)`，自动接入发送编码、协议校验与下拉列表。
 
 例如“草稿从 115200 切到 57600”应只更新当前表单。左侧参数和摘要随同一属性变化。“打开串口”才将此参数生成传输设置，调用该标签已有的连接命令；成功后更新标签、已打开列表和状态栏，失败时保留输入和错误信息。具体的控件取值与失败文案查参考端 `ui/core/tab-ui.js`、`ui/core/serial.js`。
 

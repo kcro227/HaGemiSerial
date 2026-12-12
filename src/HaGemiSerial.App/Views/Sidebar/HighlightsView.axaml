@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
@@ -8,69 +9,71 @@
     <StackPanel Spacing="7" Margin="12,10">
       <TextBlock Text="{DynamicResource Loc.Display.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <!-- FeiyuSerial Display: Encoding & ANSI -->
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.Encoding}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                  ItemsSource="{x:Static vm:MainWindowViewModel.DisplayEncodingOptions}"
-                  SelectedItem="{Binding DisplayEncoding}" />
-      </Grid>
-      <CheckBox IsChecked="{Binding EnableAnsiColors}" Content="{DynamicResource Loc.Display.AnsiColors}" />
+      <!-- Display Options bound cleanly to DisplaySettingsViewModel -->
+      <StackPanel Spacing="7" DataContext="{Binding Display}" x:DataType="features:DisplaySettingsViewModel">
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.Encoding}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{x:Static features:DisplaySettingsViewModel.DisplayEncodingOptions}"
+                    SelectedItem="{Binding DisplayEncoding}" />
+        </Grid>
+        <CheckBox IsChecked="{Binding EnableAnsiColors}" Content="{DynamicResource Loc.Display.AnsiColors}" />
 
-      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-      <TextBlock Text="{DynamicResource Loc.Display.RxSection}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+        <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+        <TextBlock Text="{DynamicResource Loc.Display.RxSection}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
 
-      <CheckBox IsChecked="{Binding ShowTimestamp}" Content="{DynamicResource Loc.Display.Timestamp}" />
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TimestampFormat}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                  ItemsSource="{x:Static vm:MainWindowViewModel.TimestampFormatOptions}"
-                  SelectedItem="{Binding TimestampFormat}" />
-      </Grid>
-      <Grid ColumnDefinitions="68,8,*" IsVisible="{Binding IsCustomTimestampSelected}">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TimestampTemplate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                 Text="{Binding TimestampCustomTemplate}"
-                 ToolTip.Tip="%h %m %s %f %Y %M %D" />
-      </Grid>
+        <CheckBox IsChecked="{Binding ShowTimestamp}" Content="{DynamicResource Loc.Display.Timestamp}" />
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TimestampFormat}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{x:Static features:DisplaySettingsViewModel.TimestampFormatOptions}"
+                    SelectedItem="{Binding TimestampFormat}" />
+        </Grid>
+        <Grid ColumnDefinitions="68,8,*" IsVisible="{Binding IsCustomTimestampSelected}">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TimestampTemplate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                   Text="{Binding TimestampCustomTemplate}"
+                   ToolTip.Tip="%h %m %s %f %Y %M %D" />
+        </Grid>
 
-      <CheckBox IsChecked="{Binding ShowGapMarker}" Content="{DynamicResource Loc.Display.GapMarker}" />
-      <CheckBox IsChecked="{Binding ShowDeltaTime}" Content="显示帧间隔时间差 (Δt)" />
-      <CheckBox IsChecked="{Binding WordWrap}" Content="接收区长行自动换行" />
-      <CheckBox IsChecked="{Binding ShowFramingReason}" Content="{DynamicResource Loc.Display.FramingReason}" />
-      <CheckBox IsChecked="{Binding ShowTxInRx}" Content="{DynamicResource Loc.Display.ShowTxInRx}" />
+        <CheckBox IsChecked="{Binding ShowGapMarker}" Content="{DynamicResource Loc.Display.GapMarker}" />
+        <CheckBox IsChecked="{Binding ShowDeltaTime}" Content="显示帧间隔时间差 (Δt)" />
+        <CheckBox IsChecked="{Binding WordWrap}" Content="接收区长行自动换行" />
+        <CheckBox IsChecked="{Binding ShowFramingReason}" Content="{DynamicResource Loc.Display.FramingReason}" />
+        <CheckBox IsChecked="{Binding ShowTxInRx}" Content="{DynamicResource Loc.Display.ShowTxInRx}" />
 
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TxMark}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding TxMark}" />
-      </Grid>
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.RxMark}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding RxMark}" />
-      </Grid>
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.BufferSize}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                 Text="{Binding RingBufferSizeMb}"
-                 ToolTip.Tip="1 ~ 256 MB" />
-      </Grid>
-      <Grid ColumnDefinitions="68,8,*">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.RefreshCap}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-        <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                  ItemsSource="{x:Static vm:MainWindowViewModel.RefreshCapOptions}"
-                  SelectedItem="{Binding RefreshCap}" />
-      </Grid>
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TxMark}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding TxMark}" />
+        </Grid>
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.RxMark}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" MaxLength="4" Text="{Binding RxMark}" />
+        </Grid>
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.BufferSize}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                   Text="{Binding RingBufferSizeMb}"
+                   ToolTip.Tip="1 ~ 256 MB" />
+        </Grid>
+        <Grid ColumnDefinitions="68,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.RefreshCap}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{x:Static features:DisplaySettingsViewModel.RefreshCapOptions}"
+                    SelectedItem="{Binding RefreshCap}" />
+        </Grid>
+      </StackPanel>
 
       <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
       <TextBlock Text="{DynamicResource Loc.Display.ContentSection}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
       <TextBlock Text="{DynamicResource Loc.Display.EncodingHint}"
                  FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
 
-      <!-- FeiyuSerial Keyword Rule Groups Panel -->
-      <StackPanel Spacing="7" Margin="0,4,0,0">
+      <!-- Keyword Rule Groups bound cleanly to HighlightRulesViewModel -->
+      <StackPanel Name="HighlightsRoot" Spacing="7" Margin="0,4,0,0" DataContext="{Binding Highlights}" x:DataType="features:HighlightRulesViewModel">
         <TextBlock Text="{DynamicResource Loc.Rules.Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-        <CheckBox IsChecked="{Binding HighlightRulesEnabled}" Content="{DynamicResource Loc.Rules.Enabled}" />
+        <CheckBox IsChecked="{Binding RulesEnabled}" Content="{DynamicResource Loc.Rules.Enabled}" />
 
         <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Height="25" Content="{DynamicResource Loc.Rules.AddGroup}" Command="{Binding AddHighlightGroupCommand}" />
@@ -84,7 +87,7 @@
             <Grid ColumnDefinitions="50,6,*">
               <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rules.Group}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                        ItemsSource="{Binding HighlightRuleGroups}"
+                        ItemsSource="{Binding RuleGroups}"
                         SelectedItem="{Binding EditingRuleTargetGroup}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:HighlightRuleGroupViewModel">
@@ -103,7 +106,7 @@
             <Grid ColumnDefinitions="50,6,*">
               <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rules.Kind}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Static vm:MainWindowViewModel.HighlightRuleKindOptions}"
+                        ItemsSource="{x:Static features:HighlightRulesViewModel.RuleKindOptions}"
                         SelectedIndex="{Binding EditingRuleKindIndex}" />
             </Grid>
 
@@ -114,10 +117,9 @@
                        Text="{Binding EditingRuleColorHex}" PlaceholderText="#F14C4C" />
             </Grid>
 
-            <!-- 9 Preset Swatches -->
             <Grid ColumnDefinitions="50,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
               <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rules.Presets}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ItemsControl Grid.Column="2" ItemsSource="{x:Static vm:MainWindowViewModel.HighlightPresetColors}">
+              <ItemsControl Grid.Column="2" ItemsSource="{x:Static features:HighlightRulesViewModel.PresetColors}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <WrapPanel Orientation="Horizontal" />
@@ -128,7 +130,7 @@
                     <Button Padding="0" Margin="0,0,5,3" Width="18" Height="18" CornerRadius="4"
                             Background="{Binding}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
                             ToolTip.Tip="{Binding}"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectPresetRuleColorCommand}"
+                            Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).SelectPresetRuleColorCommand}"
                             CommandParameter="{Binding}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -143,7 +145,7 @@
             <Grid ColumnDefinitions="56,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
               <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rules.WholeLine}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Static vm:MainWindowViewModel.HighlightWholeLineOptions}"
+                        ItemsSource="{x:Static features:HighlightRulesViewModel.WholeLineOptions}"
                         SelectedIndex="{Binding EditingRuleWholeLineIndex}" />
             </Grid>
 
@@ -157,7 +159,7 @@
         </Border>
 
         <!-- Rule Groups Accordion List -->
-        <ItemsControl ItemsSource="{Binding HighlightRuleGroups}">
+        <ItemsControl ItemsSource="{Binding RuleGroups}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:HighlightRuleGroupViewModel">
               <Border Background="{DynamicResource Brush.BgCardDark}"
@@ -167,7 +169,7 @@
                   <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsRenaming}">
                     <Button Grid.Column="0" Classes="ghost" Padding="0,2" HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleHighlightGroupCollapsedCommand}"
+                            Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).ToggleHighlightGroupCollapsedCommand}"
                             CommandParameter="{Binding}">
                       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <TextBlock Text="{Binding ChevronGlyph}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
@@ -181,10 +183,10 @@
                   <Grid ColumnDefinitions="*,4,Auto,4,Auto" IsVisible="{Binding IsRenaming}">
                     <TextBox Grid.Column="0" Classes="compact" Text="{Binding RenameDraft}" />
                     <Button Grid.Column="2" Classes="accent" Height="24" Padding="8,0" FontSize="11" Content="{DynamicResource Loc.Rules.Save}"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CommitRenameHighlightGroupCommand}"
+                            Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).CommitRenameHighlightGroupCommand}"
                             CommandParameter="{Binding}" />
                     <Button Grid.Column="4" Classes="compact" Height="24" Padding="7,0" FontSize="11" Content="{DynamicResource Loc.Rules.Cancel}"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CancelRenameHighlightGroupCommand}"
+                            Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).CancelRenameHighlightGroupCommand}"
                             CommandParameter="{Binding}" />
                   </Grid>
 
@@ -193,15 +195,15 @@
                       <Button Grid.Column="0" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                               Content="{DynamicResource Loc.Rules.AddRule}"
-                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenNewRuleEditorCommand}"
+                              Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).OpenNewRuleEditorCommand}"
                               CommandParameter="{Binding}" />
                       <Button Grid.Column="2" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
                               Content="{DynamicResource Loc.Rules.Rename}"
-                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).BeginRenameHighlightGroupCommand}"
+                              Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).BeginRenameHighlightGroupCommand}"
                               CommandParameter="{Binding}" />
                       <Button Grid.Column="4" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
                               Foreground="#F14C4C" Content="{DynamicResource Loc.Rules.DeleteGroup}"
-                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightGroupCommand}"
+                              Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).DeleteHighlightGroupCommand}"
                               CommandParameter="{Binding}" />
                     </Grid>
 
@@ -217,7 +219,7 @@
                                       Background="{Binding ForegroundSwatch}" VerticalAlignment="Center" />
                               <Button Grid.Column="2" Classes="ghost" Padding="0" HorizontalAlignment="Stretch"
                                       HorizontalContentAlignment="Left"
-                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenEditRuleEditorCommand}"
+                                      Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).OpenEditRuleEditorCommand}"
                                       CommandParameter="{Binding}">
                                 <StackPanel Spacing="1">
                                   <TextBlock Text="{Binding DisplayPattern}" FontFamily="{DynamicResource Font.Terminal}"
@@ -231,15 +233,15 @@
                               <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                 <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
                                         Content="{Binding ToggleGlyph}"
-                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleSingleRuleEnabledCommand}"
+                                        Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).ToggleSingleRuleEnabledCommand}"
                                         CommandParameter="{Binding}" />
                                 <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
                                         Content="✎"
-                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenEditRuleEditorCommand}"
+                                        Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).OpenEditRuleEditorCommand}"
                                         CommandParameter="{Binding}" />
                                 <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
                                         Content="✕"
-                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightRuleCommand}"
+                                        Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).DeleteHighlightRuleCommand}"
                                         CommandParameter="{Binding}" />
                               </StackPanel>
                             </Grid>

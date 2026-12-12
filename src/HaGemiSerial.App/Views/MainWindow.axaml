@@ -19,7 +19,15 @@
         ExtendClientAreaTitleBarHeightHint="0"
         KeyDown="OnWindowKeyDown">
 
-  <Panel>
+  <Border Background="{DynamicResource Brush.BgCanvasBase}"
+          Padding="{Binding $parent[Window].OffScreenMargin}">
+  <Panel Name="WindowContentHost" RenderTransformOrigin="50%,50%" RenderTransform="scale(1)" Opacity="1">
+    <Panel.Transitions>
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Panel.Transitions>
     <!-- ==================== LAYER 0: OPTIONAL CUSTOM BACKGROUND IMAGE ==================== -->
     <Border Background="{DynamicResource Brush.BgCanvasBase}" IsHitTestVisible="False">
       <Image Source="{Binding BackgroundImageBitmap}"
@@ -40,7 +48,7 @@
         <Border Name="TitleBarHost" Grid.Row="0" Height="{Binding TitleBarHeight}"
                 Background="{DynamicResource Brush.BgTitlebar}"
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                PointerPressed="OnTitleBarPointerPressed" DoubleTapped="OnTitleBarDoubleTapped">
+                PointerPressed="OnTitleBarPointerPressed">
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
               <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True">
@@ -50,15 +58,15 @@
                          Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
               <TextBlock Text="{Binding VersionBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}"
                          VerticalAlignment="Center" Margin="0,1,0,0" />
-              <Border IsVisible="{Binding IsFocusMode}"
+              <Border IsVisible="{Binding IsFocusMode}" MaxWidth="220"
                       Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                       BorderThickness="1" CornerRadius="5" Padding="8,1" VerticalAlignment="Center" Margin="4,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <Ellipse Width="6" Height="6" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
                   <Ellipse Width="6" Height="6" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="110" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                             Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -117,17 +125,16 @@
                   </Border>
                 </StackPanel>
 
-                <!-- Compact VT/ANSI Terminal Mode Status Chips -->
+                <!-- Compact VT/ANSI Terminal Mode Status Chips + Real Local-Echo Toggle -->
                 <StackPanel IsVisible="{Binding IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
                   <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
                     <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                   </Border>
-                  <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                      <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="#89D185" VerticalAlignment="Center" />
-                      <TextBlock Text="回显" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Border>
+                  <Button Classes="compact terminal-toggle" Classes.active="{Binding TerminalLocalEcho}"
+                          Height="22" Padding="6,0" FontSize="11"
+                          Command="{Binding ToggleTerminalLocalEchoCommand}"
+                          ToolTip.Tip="本地回显（默认关闭，仅在远端设备不回显时开启，避免字符重复）"
+                          Content="本地回显" />
                 </StackPanel>
 
                 <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterOpen}" Padding="7,0" Height="22" FontSize="11.5"
@@ -185,12 +192,21 @@
                 </Viewbox>
               </Button>
               <Button Classes="win-caption" Focusable="False" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
-                <Viewbox Width="15" Height="15" IsHitTestVisible="False">
-                  <Canvas Width="16" Height="16">
-                    <Rectangle Canvas.Left="3.5" Canvas.Top="3.5" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5"
-                               Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
-                  </Canvas>
-                </Viewbox>
+                <Panel IsHitTestVisible="False">
+                  <Viewbox Width="15" Height="15" IsVisible="{Binding !IsWindowMaximized}">
+                    <Canvas Width="16" Height="16">
+                      <Rectangle Canvas.Left="3.5" Canvas.Top="3.5" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5"
+                                 Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+                    </Canvas>
+                  </Viewbox>
+                  <Viewbox Width="15" Height="15" IsVisible="{Binding IsWindowMaximized}">
+                    <Canvas Width="16" Height="16">
+                      <Path Data="M5.5 3.5h6a1 1 0 0 1 1 1v6M3.5 5.5h7v7h-7z"
+                            Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
+                            StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Canvas>
+                  </Viewbox>
+                </Panel>
               </Button>
               <Button Classes="win-caption win-close" Focusable="False" ClickMode="Press" Click="OnCloseClick" ToolTip.Tip="关闭">
                 <Viewbox Width="15" Height="15" IsHitTestVisible="False">
@@ -231,8 +247,12 @@
                 </Transitions>
               </Panel.Transitions>
               <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
-              <sidebar:QuickCommandsView IsVisible="{Binding IsQuickCommandsTab}" />
-              <sidebar:ProtocolsView IsVisible="{Binding IsProtocolsTab}" />
+              <Panel IsVisible="{Binding IsQuickCommandsTab}">
+                <sidebar:QuickCommandsView DataContext="{Binding QuickCommandsPanel}" />
+              </Panel>
+              <Panel IsVisible="{Binding IsProtocolsTab}">
+                <sidebar:ProtocolsView DataContext="{Binding Protocols}" />
+              </Panel>
               <sidebar:FilesView IsVisible="{Binding IsFilesTab}" />
               <sidebar:HighlightsView IsVisible="{Binding IsHighlightsTab}" />
               <sidebar:SettingsView IsVisible="{Binding IsSettingsTab}" />
@@ -308,7 +328,7 @@
     </Border>
 
     <!-- ==================== OVERLAY 1: VS CODE COMMAND PALETTE (Ctrl+Shift+P) ==================== -->
-    <Border IsVisible="{Binding IsCommandPaletteOpen}" Background="#72000000"
+    <Border IsVisible="{Binding CommandPalette.IsOpen}" Background="#72000000"
             PointerPressed="OnPaletteBackdropPointerPressed">
       <Border Classes="anim-palette-card" Width="540" MaxHeight="420" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,68,0,0"
               Background="{DynamicResource Brush.BgPanelElevated}"
@@ -317,17 +337,17 @@
               BoxShadow="0 12 36 0 #70000000">
         <Grid RowDefinitions="Auto,*">
           <TextBox Name="CommandPaletteInput" Grid.Row="0" Classes="compact" Margin="0,0,0,8"
-                   Text="{Binding CommandPaletteQuery}"
+                   Text="{Binding CommandPalette.Query}"
                    PlaceholderText="输入命令名称（Enter 执行，Esc 关闭）..."
                    KeyDown="OnPaletteInputKeyDown" />
 
           <ScrollViewer Grid.Row="1" MaxHeight="340">
-            <ItemsControl ItemsSource="{Binding FilteredPaletteCommands}">
+            <ItemsControl ItemsSource="{Binding CommandPalette.FilteredCommands}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:CommandPaletteEntry">
                   <Button Classes="palette-row" Classes.selected="{Binding IsSelected}"
                           Margin="0,1"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ExecutePaletteCommandCommand}"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CommandPalette.ExecuteEntryCommand}"
                           CommandParameter="{Binding}">
                     <Grid ColumnDefinitions="*,Auto">
                       <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12.5" Foreground="{DynamicResource Brush.TextPrimary}" />
@@ -394,4 +414,5 @@
               Background="{DynamicResource Brush.FrameBottom}" />
     </Grid>
   </Panel>
+  </Border>
 </Window>
