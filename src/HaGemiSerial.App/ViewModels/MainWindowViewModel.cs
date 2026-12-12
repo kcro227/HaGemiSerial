@@ -2170,6 +2170,80 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ShowToast("已清除自定义背景图片");
     }
 
+    public async Task ExportAllSettingsToFileAsync(string filePath)
+    {
+        SaveSettingsQuietly();
+        var json = AppConfigStore.ExportSettingsJson(_settings);
+        await File.WriteAllTextAsync(filePath, json);
+        SettingsStatusMessage = $"已导出配置至 {Path.GetFileName(filePath)}";
+        ShowToast(SettingsStatusMessage, ToastKind.Success);
+    }
+
+    public async Task ImportAllSettingsFromFileAsync(string filePath)
+    {
+        var json = await File.ReadAllTextAsync(filePath);
+        var imported = AppConfigStore.ImportSettingsJson(json);
+        _configStore.Save(imported);
+        _settings = imported;
+
+        IsDarkTheme = imported.IsDarkTheme;
+        SelectedThemePreset = string.IsNullOrWhiteSpace(imported.ThemePreset)
+            ? (imported.IsDarkTheme ? "VS Code Dark+" : "VS Code Light+")
+            : imported.ThemePreset;
+        SelectedAccentPreset = imported.AccentPreset;
+        CustomAccentHex = imported.CustomAccentHex;
+        RxColorHex = imported.RxColorHex;
+        TxColorHex = imported.TxColorHex;
+        SysColorHex = imported.SysColorHex;
+        TimestampColorHex = imported.TimestampColorHex;
+        RxMarkColorHex = imported.RxMarkColorHex;
+        TxMarkColorHex = imported.TxMarkColorHex;
+        SelectedBackdropMode = imported.BackdropMode;
+        PanelGlassOpacity = Math.Clamp(imported.PanelGlassOpacity, 0.35, 1.0);
+        UiFontFamily = imported.UiFontFamily;
+        TerminalFontFamily = imported.TerminalFontFamily;
+        TerminalFontSize = imported.TerminalFontSize;
+        RingBufferSizeMb = Math.Clamp(imported.RingBufferSizeMb, 1, 256);
+
+        QuickCommands.Clear();
+        foreach (var qc in imported.QuickCommands) QuickCommands.Add(new QuickCommandItemViewModel(qc));
+        RefreshFilteredQuickCommands();
+
+        AutoReplyRules.Clear();
+        foreach (var ar in imported.AutoReplyRules) AutoReplyRules.Add(new AutoReplyRuleItemViewModel(ar));
+        ApplyAutoReplyRulesToEngine();
+
+        HighlightRuleGroups.Clear();
+        HighlightRulesEnabled = imported.HighlightRulesEnabled;
+        if (imported.HighlightRuleGroups is { Count: > 0 })
+        {
+            foreach (var grp in imported.HighlightRuleGroups)
+            {
+                AddGroupWithHook(new HighlightRuleGroupViewModel(grp));
+            }
+        }
+        else if (imported.HighlightRules is { Count: > 0 })
+        {
+            foreach (var grp in imported.HighlightRules.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
+            {
+                AddGroupWithHook(new HighlightRuleGroupViewModel(new HighlightRuleGroup
+                {
+                    Name = grp.Key,
+                    IsEnabled = true,
+                    IsCollapsed = false,
+                    Rules = [.. grp],
+                }));
+            }
+        }
+
+        SyncFlatHighlightRules();
+        ApplyHighlightRulesToEngine();
+        ApplyAndNotifyTheme();
+
+        SettingsStatusMessage = $"已导入配置：{Path.GetFileName(filePath)}";
+        ShowToast(SettingsStatusMessage, ToastKind.Success);
+    }
+
     private void ReloadBackgroundImage()
     {
         var old = BackgroundImageBitmap;

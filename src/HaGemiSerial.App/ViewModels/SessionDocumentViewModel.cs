@@ -332,9 +332,9 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private string _logErrorText = string.Empty;
     [ObservableProperty] private string _activeLogFilePath = string.Empty;
 
-    public string LogRawPathDisplay => LogWriteRaw ? DeriveLogPath(".raw") : "—";
-    public string LogTextPathDisplay => LogWriteText ? DeriveLogPath(string.Empty) : "—";
-    public string LogDisplayPathDisplay => LogWriteDisplay ? DeriveLogPath(".display.txt") : "—";
+    public string LogRawPathDisplay => LogPathDeriver.DerivePaths(EffectiveLogBasePath, LogWriteRaw, LogWriteText, LogWriteDisplay).RawPath ?? "—";
+    public string LogTextPathDisplay => LogPathDeriver.DerivePaths(EffectiveLogBasePath, LogWriteRaw, LogWriteText, LogWriteDisplay).TextPath ?? "—";
+    public string LogDisplayPathDisplay => LogPathDeriver.DerivePaths(EffectiveLogBasePath, LogWriteRaw, LogWriteText, LogWriteDisplay).DisplayPath ?? "—";
     public bool CanRevealRawLog => LogWriteRaw && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
     public bool CanRevealTextLog => LogWriteText && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
     public bool CanRevealDisplayLog => LogWriteDisplay && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
@@ -348,16 +348,6 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
                     : LogDirectory,
                 $"{(SelectedPort?.PortName ?? "session").Replace(" ", "_")}.log"));
-
-    private string DeriveLogPath(string suffix)
-    {
-        var basePath = EffectiveLogBasePath;
-        if (string.IsNullOrWhiteSpace(basePath)) return "—";
-        if (string.IsNullOrEmpty(suffix)) return basePath;
-        var ext = Path.GetExtension(basePath);
-        var stem = string.IsNullOrEmpty(ext) ? basePath : basePath[..^ext.Length];
-        return stem + suffix;
-    }
 
     partial void OnLogFilePathChanged(string value) => NotifyLogPathProperties();
     partial void OnLogDirectoryChanged(string value) => NotifyLogPathProperties();
@@ -830,22 +820,27 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             filePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial";
         }
 
-        var effectiveFormat = LogWriteText
-            ? (LogTextFormatIndex == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText)
-            : LogFileFormat.RawBinary;
+        var (rawPath, textPath, displayPath) = LogPathDeriver.DerivePaths(targetPath, LogWriteRaw, LogWriteText, LogWriteDisplay);
+        var textFormat = LogTextFormatIndex == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText;
 
         Session.StartDiskLogging(new LogWriterOptions
         {
             DirectoryPath = dir,
             FilePrefix = filePrefix,
-            Format = effectiveFormat,
+            Format = LogWriteText ? textFormat : LogFileFormat.RawBinary,
+            RawFilePath = rawPath,
+            TextFilePath = textPath,
+            DisplayFilePath = displayPath,
+            TextFormat = textFormat,
+            AppendMode = LogAppendMode,
             StreamBufferBytes = 128 * 1024,
-            FlushIntervalMs = 300,
+            FlushIntervalMs = 200,
             MaxFileSizeBytes = LogMaxFileSizeMb <= 0 ? long.MaxValue : LogMaxFileSizeMb * 1024L * 1024L,
         });
         ActiveLogFilePath = targetPath;
         IsLoggingToDisk = true;
         IsLoggingPaused = false;
+        NotifyLogPathProperties();
     }
 
     [RelayCommand]
@@ -853,9 +848,9 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     {
         var path = kind switch
         {
-            "raw" => LogRawPathDisplay,
-            "display" => LogDisplayPathDisplay,
-            _ => LogTextPathDisplay,
+            "raw" => !string.IsNullOrWhiteSpace(Session.CurrentLogRawPath) ? Session.CurrentLogRawPath : LogRawPathDisplay,
+            "display" => !string.IsNullOrWhiteSpace(Session.CurrentLogDisplayPath) ? Session.CurrentLogDisplayPath : LogDisplayPathDisplay,
+            _ => !string.IsNullOrWhiteSpace(Session.CurrentLogTextPath) ? Session.CurrentLogTextPath : LogTextPathDisplay,
         };
 
         if (string.IsNullOrWhiteSpace(path) || path == "—")

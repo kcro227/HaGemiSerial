@@ -165,6 +165,12 @@
         <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Content="{DynamicResource Loc.Settings.OpenConfigDir}" Command="{Binding OpenConfigDirectoryCommand}" />
       </Grid>
+      <Grid ColumnDefinitions="*,6,*">
+        <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="导出完整配置" Click="OnExportAllConfigClick" />
+        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="导入完整配置" Click="OnImportAllConfigClick" />
+      </Grid>
       <TextBlock Text="{Binding SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
                  IsVisible="{Binding SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>

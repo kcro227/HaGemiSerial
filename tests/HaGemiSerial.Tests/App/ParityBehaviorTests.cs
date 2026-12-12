@@ -2,6 +2,7 @@ using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Models;
 using Xunit;
 
@@ -413,6 +414,84 @@ public sealed class ParityBehaviorTests
         {
             Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
             profile.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ThreeStreamAsyncLogWriter_DerivesPaths_Appends_AllowsConcurrentRead_AndExportsConfig()
+    {
+        // 1. Path derivation parity with FeiyuSerial
+        var single = LogPathDeriver.DerivePaths(@"D:\logs\session.log", wantRaw: false, wantText: true, wantDisplay: false);
+        Assert.Null(single.RawPath);
+        Assert.Equal(@"D:\logs\session.log", single.TextPath);
+        Assert.Null(single.DisplayPath);
+
+        var triple = LogPathDeriver.DerivePaths(@"D:\logs\a.log.raw", wantRaw: true, wantText: true, wantDisplay: true);
+        Assert.Equal(@"D:\logs\a.raw", triple.RawPath);
+        Assert.Equal(@"D:\logs\a.log", triple.TextPath);
+        Assert.Equal(@"D:\logs\a.display.txt", triple.DisplayPath);
+
+        Assert.Equal(@"D:\logs\a.002.display.txt", LogPathDeriver.RotatedPath(@"D:\logs\a.display.txt", 2));
+        Assert.Equal(@"D:\logs\a.display.txt", LogPathDeriver.RotatedPath(@"D:\logs\a.display.txt", 1));
+
+        // 2. Concurrent 3-stream write + FileShare.ReadWrite + Append mode
+        var dir = Directory.CreateTempSubdirectory("hagemi-rec3-");
+        try
+        {
+            var basePath = Path.Combine(dir.FullName, "run.log");
+            var (rawPath, textPath, dispPath) = LogPathDeriver.DerivePaths(basePath, true, true, true);
+
+            await using (var writer = new AsyncLogWriter(new LogWriterOptions
+            {
+                DirectoryPath = dir.FullName,
+                RawFilePath = rawPath,
+                TextFilePath = textPath,
+                DisplayFilePath = dispPath,
+                TextFormat = LogFileFormat.FormattedText,
+                AppendMode = false,
+                FlushIntervalMs = 50,
+            }))
+            {
+                writer.TryEnqueue("FIRST\n"u8, FrameDirection.Rx);
+                await Task.Delay(120);
+                // Live concurrent reader must succeed without sharing violation
+                using var liveRead = new FileStream(textPath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                Assert.True(liveRead.CanRead);
+            }
+
+            // Second session with AppendMode=true must preserve FIRST and append SECOND
+            await using (var writer2 = new AsyncLogWriter(new LogWriterOptions
+            {
+                DirectoryPath = dir.FullName,
+                RawFilePath = rawPath,
+                TextFilePath = textPath,
+                DisplayFilePath = dispPath,
+                TextFormat = LogFileFormat.FormattedText,
+                AppendMode = true,
+                FlushIntervalMs = 50,
+            }))
+            {
+                writer2.TryEnqueue("SECOND\n"u8, FrameDirection.Rx);
+            }
+
+            Assert.True(File.Exists(rawPath!));
+            Assert.True(File.Exists(textPath!));
+            Assert.True(File.Exists(dispPath!));
+            Assert.Equal("FIRST\nSECOND\n", await File.ReadAllTextAsync(rawPath!));
+            Assert.Contains("FIRST", await File.ReadAllTextAsync(textPath!));
+            Assert.Contains("SECOND", await File.ReadAllTextAsync(textPath!));
+            Assert.Contains("[RX] SECOND", await File.ReadAllTextAsync(dispPath!));
+
+            // 3. Full config export / import round-trip & malformed JSON rejection
+            var exported = AppConfigStore.ExportSettingsJson(AppSettings.CreateDefault() with { ThemePreset = "Ocean Glass", RingBufferSizeMb = 128 });
+            var imported = AppConfigStore.ImportSettingsJson(exported);
+            Assert.Equal("Ocean Glass", imported.ThemePreset);
+            Assert.Equal(128, imported.RingBufferSizeMb);
+            Assert.ThrowsAny<Exception>(() => AppConfigStore.ImportSettingsJson("{bad json"));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
         }
     }
 }

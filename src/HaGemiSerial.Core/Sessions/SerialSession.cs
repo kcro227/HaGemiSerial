@@ -235,6 +235,39 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
+    public string CurrentLogRawPath
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.CurrentRawPath ?? string.Empty;
+            }
+        }
+    }
+
+    public string CurrentLogTextPath
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.CurrentTextPath ?? string.Empty;
+            }
+        }
+    }
+
+    public string CurrentLogDisplayPath
+    {
+        get
+        {
+            using (_logLock.EnterScope())
+            {
+                return _logWriter?.CurrentDisplayPath ?? string.Empty;
+            }
+        }
+    }
+
     public async Task StopDiskLoggingAsync()
     {
         AsyncLogWriter? writer;

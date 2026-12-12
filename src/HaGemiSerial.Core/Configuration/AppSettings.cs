@@ -285,6 +285,24 @@ public sealed class AppConfigStore
         }
     }
 
+    public static string ExportSettingsJson(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings);
+    }
+
+    public static AppSettings ImportSettingsJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new InvalidDataException("配置内容为空。");
+        }
+
+        var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings)
+                     ?? throw new InvalidDataException("无法解析配置 JSON。");
+        return loaded;
+    }
+
     public static string ExportHighlightRules(IEnumerable<HighlightRule> rules) =>
         JsonSerializer.Serialize(
             new HighlightRuleSetExport { Rules = [.. rules] },
