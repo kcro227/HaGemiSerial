@@ -61,6 +61,8 @@ public sealed class VirtualTerminalControl : Control
     private Encoding _encoding = Encoding.UTF8;
     private bool _enableAnsiColors = true;
     private bool _showGapMarker = true;
+    private bool _showDeltaTime;
+    private bool _wordWrap;
     private bool _filterOnlyMatching;
     private bool _showTxInRx = true;
     private string _txMark = "»";
@@ -116,6 +118,7 @@ public sealed class VirtualTerminalControl : Control
     public event EventHandler<double>? FontSizeZoomed;
     public event EventHandler<int>? TextCopied;
     public event EventHandler<byte[]>? TerminalInputBytes;
+    public event EventHandler<string?>? SelectionSummaryChanged;
 
     public bool IsInteractiveTerminalMode
     {
@@ -141,7 +144,9 @@ public sealed class VirtualTerminalControl : Control
         bool filterOnlyMatching,
         bool showTxInRx,
         string txMark,
-        string rxMark)
+        string rxMark,
+        bool showDeltaTime = false,
+        bool wordWrap = false)
     {
         _encodingName = encodingName ?? "utf8";
         _encoding = TimestampFormatter.ResolveEncoding(_encodingName);
@@ -150,6 +155,8 @@ public sealed class VirtualTerminalControl : Control
         _timestampFormat = timestampFormat ?? "hmsms";
         _timestampCustomTemplate = timestampCustomTemplate ?? "%h:%m:%s.%f";
         _showGapMarker = showGapMarker;
+        _showDeltaTime = showDeltaTime;
+        _wordWrap = wordWrap;
         _filterOnlyMatching = filterOnlyMatching;
         _showTxInRx = showTxInRx;
         _txMark = txMark ?? string.Empty;
@@ -540,6 +547,7 @@ public sealed class VirtualTerminalControl : Control
         _selAnchor = (-1, -1);
         _selActive = (-1, -1);
         _isSelecting = false;
+        SelectionSummaryChanged?.Invoke(this, null);
         InvalidateVisual();
     }
 
@@ -728,8 +736,14 @@ public sealed class VirtualTerminalControl : Control
             // Full visible line text (used for selection and search hit-testing)
             var fullPlainLine = string.Concat(tsText, markText, plainBody);
 
+            // Bookmark visual separator highlight (Ctrl+M)
+            if (record.Direction == FrameDirection.System && plainBody.StartsWith("────", StringComparison.Ordinal))
+            {
+                context.FillRectangle(_txRowTintBrush, new Rect(0, y, bounds.Width, _lineHeight));
+                context.FillRectangle(_txBrush, new Rect(0, y + _lineHeight - 1, bounds.Width, 1));
+            }
             // FeiyuSerial TX row left 2px vertical accent bar + subtle tint
-            if (record.Direction == FrameDirection.Tx)
+            else if (record.Direction == FrameDirection.Tx)
             {
                 context.FillRectangle(_txRowTintBrush, new Rect(0, y, bounds.Width, _lineHeight));
                 context.FillRectangle(_txBrush, new Rect(0, y, 2, _lineHeight));
@@ -869,6 +883,26 @@ public sealed class VirtualTerminalControl : Control
                         context, segText, bodyOffset, cx, y, maxX,
                         segFg, segBg, segTf, boldTypeface);
                     bodyOffset += segText.Length;
+                }
+            }
+            else if (_wordWrap && plainBody.Length > 0 && maxVisibleChars > 16)
+            {
+                var bodyCols = Math.Max(16, (int)Math.Floor((bounds.Width - cx - 8) / Math.Max(5.0, _charWidth)));
+                var fullCols = Math.Max(16, (int)Math.Floor((bounds.Width - textOriginX - 8) / Math.Max(5.0, _charWidth)));
+                var offset = 0;
+                var lineNum = 0;
+                while (offset < plainBody.Length && y <= bounds.Height)
+                {
+                    var take = Math.Min(plainBody.Length - offset, lineNum == 0 ? bodyCols : fullCols);
+                    var slice = plainBody.Substring(offset, take);
+                    var startX = lineNum == 0 ? cx : textOriginX + 12;
+                    cx = DrawBodySliceWithHighlights(context, slice, offset, startX, y, maxX, baseBrush, null, baseTypeface, boldTypeface);
+                    offset += take;
+                    lineNum++;
+                    if (offset < plainBody.Length)
+                    {
+                        y += _lineHeight;
+                    }
                 }
             }
             else
@@ -1220,6 +1254,7 @@ public sealed class VirtualTerminalControl : Control
         {
             _isSelecting = false;
             e.Pointer.Capture(null);
+            SelectionSummaryChanged?.Invoke(this, SelectionInspector.Inspect(GetSelectedText(), _isHexMode, _encoding));
         }
     }
 
@@ -1413,6 +1448,21 @@ public sealed class VirtualTerminalControl : Control
             if (!string.IsNullOrEmpty(ts))
             {
                 tsText = ts + " ";
+            }
+        }
+
+        if (_showDeltaTime && !_isInteractiveTerminalMode && logicalIndex > 0)
+        {
+            var prevOk = _isPaused
+                ? _ringBuffer.TryCopyFrameBySequence(_frozenFirstSeq + logicalIndex - 1, Span<byte>.Empty, out var prevRec, out _)
+                : _ringBuffer.TryCopyFrame(logicalIndex - 1, Span<byte>.Empty, out prevRec, out _);
+            if (prevOk && record.TimestampTicks >= prevRec.TimestampTicks)
+            {
+                var dtMs = (record.TimestampTicks - prevRec.TimestampTicks) * 1000.0 / Stopwatch.Frequency;
+                var dtStr = dtMs >= 1000.0
+                    ? $"+{dtMs / 1000.0:F2}s "
+                    : $"+{dtMs:F1}ms ";
+                tsText += dtStr;
             }
         }
 

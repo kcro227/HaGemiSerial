@@ -197,6 +197,20 @@ public sealed class SerialSession : IAsyncDisposable
         writer?.TryEnqueue(payload.Span, FrameDirection.Tx);
     }
 
+    public void InsertBookmark(string? note = null)
+    {
+        var stamp = DateTime.Now.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+        var label = string.IsNullOrWhiteSpace(note)
+            ? $"──── {stamp} 书签 ────"
+            : $"──── {stamp} {note.Trim()} ────";
+        var bytes = System.Text.Encoding.UTF8.GetBytes(label);
+        _ringBuffer.Append(bytes, FrameDirection.System, Stopwatch.GetTimestamp());
+        if (Volatile.Read(ref _terminalScreenEnabled) != 0)
+        {
+            TerminalScreen.FeedText($"\r\n\x1b[36m{label}\x1b[0m\r\n");
+        }
+    }
+
     public async Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
     {
         if (_transport is { IsOpen: true } transport)

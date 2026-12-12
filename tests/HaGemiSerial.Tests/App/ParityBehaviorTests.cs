@@ -1,6 +1,7 @@
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core;
 using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Models;
@@ -521,5 +522,31 @@ public sealed class ParityBehaviorTests
         vt.SnapshotViewport(0, 10, snap, out total, out curRow, out curCol);
         Assert.Equal(1, total);
         Assert.Equal("Ready", Vt100ScreenBuffer.RowToTrimmedString(snap[0]));
+    }
+
+    [Fact]
+    public void SelectionInspector_DecodesFloat32_AndPortAliasPersistsByHardwareKey()
+    {
+        // IEEE 754 float32 1.0f = 00 00 80 3F (LE)
+        var f32Summary = SelectionInspector.Inspect("00 00 80 3F", isHexDisplay: true);
+        Assert.NotNull(f32Summary);
+        Assert.Contains("4 B", f32Summary);
+        Assert.Contains("F32:1", f32Summary);
+
+        var u16Summary = SelectionInspector.Inspect("34 12", isHexDisplay: true);
+        Assert.NotNull(u16Summary);
+        Assert.Contains("U16:4660", u16Summary); // 0x1234
+
+        var port = new SerialPortInfo
+        {
+            PortName = "COM31",
+            FriendlyName = "USB Serial (COM31)",
+            Vid = "1A86",
+            Pid = "7523",
+            SerialNumber = "SN001",
+            Alias = "主控MCU",
+        };
+        Assert.Equal("1A86:7523:SN001", port.DeviceIdentityKey);
+        Assert.Equal("COM31 · 主控MCU", port.DisplayTitle);
     }
 }

@@ -208,6 +208,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _timestampCustomTemplate = _settings.TimestampCustomTemplate;
         _showGapMarker = _settings.ShowGapMarker;
         _showFramingReason = _settings.ShowFramingReason;
+        _showDeltaTime = _settings.ShowDeltaTime;
+        _wordWrap = _settings.WordWrap;
         _filterOnlyMatching = _settings.FilterOnlyMatching;
         _showTxInRx = _settings.ShowTxInRx;
         _txMark = _settings.TxMark;
@@ -453,6 +455,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnSidebarSelectedPortChanged(SerialPortInfo? value)
     {
+        SidebarPortAliasInput = value?.Alias ?? string.Empty;
         if (!_syncingSidebarPort && value is not null)
         {
             // Only mutate SidebarSession.SelectedPort when it is NOT already connected;
@@ -465,6 +468,52 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
         OnPropertyChanged(nameof(SidebarPortDetailsText));
+    }
+
+    [RelayCommand]
+    public void SavePortAlias()
+    {
+        var port = SidebarSelectedPort;
+        if (port is null) return;
+        var trimmed = SidebarPortAliasInput?.Trim() ?? string.Empty;
+        var map = new Dictionary<string, string>(_settings.PortAliases, StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            map.Remove(port.DeviceIdentityKey);
+            map.Remove(port.PortName);
+        }
+        else
+        {
+            map[port.DeviceIdentityKey] = trimmed;
+        }
+
+        _settings = _settings with { PortAliases = map };
+        SaveSettingsQuietly();
+        RefreshAvailablePorts();
+        foreach (var s in Sessions) s.UpdateTitleAndSummaries();
+        ShowToast(string.IsNullOrEmpty(trimmed) ? $"已清除 {port.PortName} 备注" : $"已保存备注：{port.PortName} · {trimmed}", ToastKind.Success);
+    }
+
+    [RelayCommand]
+    public void SyncClearAllPanes()
+    {
+        foreach (var s in Sessions) s.ClearTerminal();
+        ShowToast("已同步清空所有分栏接收区");
+    }
+
+    [RelayCommand]
+    public void SyncTogglePauseAllPanes()
+    {
+        var targetPaused = !(ActiveSession?.IsPaused ?? false);
+        foreach (var s in Sessions) s.IsPaused = targetPaused;
+        ShowToast(targetPaused ? "已同步暂停所有分栏" : "已同步继续所有分栏");
+    }
+
+    [RelayCommand]
+    public void SyncInsertBookmarkAllPanes()
+    {
+        foreach (var s in Sessions) s.InsertBookmark();
+        ShowToast("已在所有分栏插入同步书签");
     }
 
     private void SyncSidebarSelectedPortFromActive()
@@ -718,7 +767,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private string _timestampCustomTemplate = "%h:%m:%s.%f";
     [ObservableProperty] private bool _showGapMarker = true;
     [ObservableProperty] private bool _showFramingReason = true;
+    [ObservableProperty] private bool _showDeltaTime;
+    [ObservableProperty] private bool _wordWrap;
     [ObservableProperty] private bool _filterOnlyMatching;
+    [ObservableProperty] private string _sidebarPortAliasInput = string.Empty;
     [ObservableProperty] private bool _showTxInRx = true;
     [ObservableProperty] private string _txMark = "»";
     [ObservableProperty] private string _rxMark = "«";
@@ -997,6 +1049,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnTimestampCustomTemplateChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnShowGapMarkerChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnShowFramingReasonChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnShowDeltaTimeChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
+    partial void OnWordWrapChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnFilterOnlyMatchingChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnShowTxInRxChanged(bool value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
     partial void OnTxMarkChanged(string value) { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); }
@@ -1560,6 +1614,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             SerialNumber = "MOCK-LOOP-01",
             IsMock = true,
         });
+
+        // Apply saved device aliases by hardware identity (VID:PID:SN) or port name
+        if (_settings.PortAliases is { Count: > 0 } aliasMap)
+        {
+            for (var i = 0; i < updated.Count; i++)
+            {
+                var p = updated[i];
+                if (aliasMap.TryGetValue(p.DeviceIdentityKey, out var alias)
+                    || aliasMap.TryGetValue(p.PortName, out alias))
+                {
+                    updated[i] = p with { Alias = alias };
+                }
+            }
+        }
 
         if (AvailablePorts.SequenceEqual(updated)) return;
         for (var i = AvailablePorts.Count - 1; i >= 0; i--)
@@ -2592,6 +2660,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 TimestampCustomTemplate = TimestampCustomTemplate,
                 ShowGapMarker = ShowGapMarker,
                 ShowFramingReason = ShowFramingReason,
+                ShowDeltaTime = ShowDeltaTime,
+                WordWrap = WordWrap,
                 FilterOnlyMatching = FilterOnlyMatching,
                 ShowTxInRx = ShowTxInRx,
                 TxMark = TxMark,

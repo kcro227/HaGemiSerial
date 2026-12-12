@@ -106,11 +106,14 @@ public sealed record AppSettings
     public string TimestampCustomTemplate { get; init; } = "%h:%m:%s.%f";
     public bool ShowGapMarker { get; init; } = true;
     public bool ShowFramingReason { get; init; } = true;
+    public bool ShowDeltaTime { get; init; }
+    public bool WordWrap { get; init; }
     public bool FilterOnlyMatching { get; init; }
     public bool ShowTxInRx { get; init; } = true;
     public string TxMark { get; init; } = "»";
     public string RxMark { get; init; } = "«";
     public int RefreshFpsCap { get; init; } // 0 = uncapped, -1 = follow display VSync, >0 = explicit FPS cap
+    public Dictionary<string, string> PortAliases { get; init; } = [];
     public string? DockLayoutJson { get; init; }
     public SerialPortSettings DefaultPortSettings { get; init; } = new();
     public FramingOptions DefaultFramingOptions { get; init; } = new();

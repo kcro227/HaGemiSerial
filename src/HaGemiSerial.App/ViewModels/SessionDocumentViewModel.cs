@@ -271,6 +271,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private bool _isFindBarOpen;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchMatchBadge = "—";
+    [ObservableProperty] private string _selectionInspectorText = string.Empty;
+    private int _bookmarkCounter;
 
     // Enhanced Send Panel (FeiyuSerial collapsible TX card + inline quick-send + live byte preview + history popover)
     [ObservableProperty] private bool _isTxCollapsed;
@@ -382,7 +384,9 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public bool IsCustomBaudSelected => SelectedBaudPreset == "自定义…";
     public string TabDisplayLabel => IsDraft
         ? (LocalizationService.IsChinese ? "新建连接" : "New connection")
-        : $"{SelectedPort?.PortName} @ {BaudRate}" + (ConnectionState switch
+        : (SelectedPort is { Alias.Length: > 0 } aliased
+            ? $"{aliased.PortName} ({aliased.Alias}) @ {BaudRate}"
+            : $"{SelectedPort?.PortName} @ {BaudRate}") + (ConnectionState switch
         {
             SessionConnectionState.Disconnected => LocalizationService.IsChinese ? " · 已关闭" : " · closed",
             SessionConnectionState.Reconnecting => LocalizationService.IsChinese ? " · 等待重连" : " · reconnecting",
@@ -656,6 +660,15 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             TxPreviewText = ex.Message;
             TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
         }
+    }
+
+    [RelayCommand]
+    public void InsertBookmark()
+    {
+        if (!_session.IsValueCreated) return;
+        var idx = Interlocked.Increment(ref _bookmarkCounter);
+        Session.InsertBookmark($"书签 #{idx}");
+        RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]

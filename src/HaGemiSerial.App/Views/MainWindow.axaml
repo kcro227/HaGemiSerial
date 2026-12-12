@@ -65,6 +65,17 @@
               </StackPanel>
             </Border>
 
+            <!-- Dual-Pane Sync Strip (visible only when split mode is active) -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"
+                        Spacing="4" Margin="0,0,8,0" IsVisible="{Binding IsSplitActive}">
+              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步书签"
+                      Command="{Binding SyncInsertBookmarkAllPanesCommand}" ToolTip.Tip="在所有分栏同步插入时间戳书签" />
+              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步暂停"
+                      Command="{Binding SyncTogglePauseAllPanesCommand}" ToolTip.Tip="同步暂停 / 继续所有分栏" />
+              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步清空"
+                      Command="{Binding SyncClearAllPanesCommand}" ToolTip.Tip="同步清空所有分栏接收区" />
+            </StackPanel>
+
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
               <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
                 <TextBlock Text="中/EN" FontSize="12" FontWeight="Normal" />

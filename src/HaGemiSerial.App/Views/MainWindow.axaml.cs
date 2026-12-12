@@ -590,6 +590,10 @@ public partial class MainWindow : Window
                     vm.ActiveSession?.OpenFindBarCommand.Execute(null);
                     e.Handled = true;
                     return;
+                case Key.M:
+                    vm.ActiveSession?.InsertBookmarkCommand.Execute(null);
+                    e.Handled = true;
+                    return;
                 case Key.N:
                     vm.AddNewSessionCommand.Execute(null);
                     e.Handled = true;

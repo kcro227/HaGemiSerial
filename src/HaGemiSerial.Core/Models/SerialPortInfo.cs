@@ -11,6 +11,17 @@ public sealed record SerialPortInfo
     public string? SerialNumber { get; init; }
     public string? DeviceInstanceId { get; init; }
     public bool IsMock { get; init; }
+    public string Alias { get; init; } = string.Empty;
+
+    public string DeviceIdentityKey =>
+        !string.IsNullOrWhiteSpace(Vid) && !string.IsNullOrWhiteSpace(Pid) && !string.IsNullOrWhiteSpace(SerialNumber)
+            ? $"{Vid}:{Pid}:{SerialNumber}"
+            : PortName;
+
+    public string DisplayTitle =>
+        !string.IsNullOrWhiteSpace(Alias)
+            ? $"{PortName} · {Alias}"
+            : (string.IsNullOrWhiteSpace(FriendlyName) ? PortName : FriendlyName);
 
     public string VidPidDisplay =>
         !string.IsNullOrWhiteSpace(Vid) && !string.IsNullOrWhiteSpace(Pid)

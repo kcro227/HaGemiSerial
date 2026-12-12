@@ -162,7 +162,7 @@
                         SelectedItem="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarSelectedPort}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="models:SerialPortInfo">
-                    <TextBlock Text="{Binding FriendlyName}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DisplayTitle}" FontSize="12" TextTrimming="CharacterEllipsis" />
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
@@ -189,10 +189,19 @@
 
             <!-- Hardware details card -->
             <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="0,8,0,9">
+                    BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="0,8,0,6">
               <TextBlock Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarPortDetailsText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
                          LineHeight="17.6" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
             </Border>
+
+            <!-- Persistent Device Alias (remembered by VID:PID:SN) -->
+            <Grid ColumnDefinitions="*,5,Auto" Margin="0,0,0,8">
+              <TextBox Grid.Column="0" Classes="compact"
+                       Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarPortAliasInput}"
+                       PlaceholderText="设备备注（如：主控MCU）" />
+              <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="备注"
+                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SavePortAliasCommand}" />
+            </Grid>
 
             <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Height="26" Margin="0,2,0,7"

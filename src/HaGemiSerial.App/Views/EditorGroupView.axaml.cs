@@ -48,6 +48,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
         TerminalControl.TextCopied += OnTerminalTextCopied;
         TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
+        TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
     }
 
     public void ResetTerminalFontSize() => TerminalControl.ResetFontSize(13.0);
@@ -193,7 +194,9 @@ public partial class EditorGroupView : UserControl
                 s.FilterOnlyMatching,
                 s.ShowTxInRx,
                 s.TxMark,
-                s.RxMark);
+                s.RxMark,
+                s.ShowDeltaTime,
+                s.WordWrap);
         }
     }
 
@@ -317,6 +320,14 @@ public partial class EditorGroupView : UserControl
         {
             mainVm.TerminalFontSize = newFontSize;
             mainVm.ShowToast($"字号 {newFontSize:F0} px（Ctrl+0 复位）");
+        }
+    }
+
+    private void OnTerminalSelectionSummaryChanged(object? sender, string? summary)
+    {
+        if (_activeSession is not null)
+        {
+            _activeSession.SelectionInspectorText = summary ?? string.Empty;
         }
     }
 

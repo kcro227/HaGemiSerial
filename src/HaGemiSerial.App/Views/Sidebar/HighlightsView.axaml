@@ -34,6 +34,8 @@
       </Grid>
 
       <CheckBox IsChecked="{Binding ShowGapMarker}" Content="{DynamicResource Loc.Display.GapMarker}" />
+      <CheckBox IsChecked="{Binding ShowDeltaTime}" Content="显示帧间隔时间差 (Δt)" />
+      <CheckBox IsChecked="{Binding WordWrap}" Content="接收区长行自动换行" />
       <CheckBox IsChecked="{Binding ShowFramingReason}" Content="{DynamicResource Loc.Display.FramingReason}" />
       <CheckBox IsChecked="{Binding ShowTxInRx}" Content="{DynamicResource Loc.Display.ShowTxInRx}" />
 

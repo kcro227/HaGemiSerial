@@ -255,6 +255,7 @@
               <ctrl:VirtualTerminalControl.ContextMenu>
                 <ContextMenu>
                   <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
+                  <MenuItem Header="插入书签分割线 (Ctrl+M)" Command="{Binding InsertBookmarkCommand}" />
                   <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
                   <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
                   <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
@@ -270,6 +271,17 @@
                        Minimum="0" Maximum="0" Value="0" ViewportSize="20"
                        SmallChange="1" LargeChange="20" AllowAutoHide="False"
                        ValueChanged="OnScrollBarValueChanged" />
+
+            <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
+            <Border Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
+                    Background="{DynamicResource Brush.BgPanelElevated}"
+                    BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+                    IsVisible="{Binding SelectionInspectorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                    IsHitTestVisible="False">
+              <TextBlock Text="{Binding SelectionInspectorText}" FontFamily="{DynamicResource Font.Terminal}"
+                         FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+            </Border>
 
             <Button Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Margin="0,0,18,14" Classes="accent" CornerRadius="5" Padding="12,5"
