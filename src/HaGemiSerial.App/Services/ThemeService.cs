@@ -199,7 +199,9 @@ public static class ThemeService
             SetBrush(res, "Brush.BgStatus", WithAlpha(cDeep, chromeAlpha));
             SetBrush(res, "Brush.BgCardDark", WithAlpha(cCard, glassAlpha));
             SetBrush(res, "Brush.BgInput", isTranslucent ? WithAlpha(cInput, 212) : cInput);
-            SetBrush(res, "Brush.BgHover", Color.FromArgb(30, 255, 255, 255));
+            SetBrush(res, "Brush.ButtonHover", BlendToward(cInput, Colors.White, 0.16));
+            SetBrush(res, "Brush.ButtonPressed", BlendToward(cInput, focus, 0.34));
+            SetBrush(res, "Brush.BgHover", Color.FromArgb(36, 255, 255, 255));
             SetBrush(res, "Brush.BgActiveRow", Color.FromArgb(52, focus.R, focus.G, focus.B));
             SetBrush(res, "Brush.OverlayChip", Color.FromArgb(56, 0, 0, 0));
             SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(64, 0, 0, 0));
@@ -261,7 +263,9 @@ public static class ThemeService
             SetBrush(res, "Brush.BgStatus", WithAlpha(cActivity, chromeAlpha));
             SetBrush(res, "Brush.BgCardDark", WithAlpha(cCard, glassAlpha));
             SetBrush(res, "Brush.BgInput", cInput);
-            SetBrush(res, "Brush.BgHover", Color.FromArgb(18, 0, 0, 0));
+            SetBrush(res, "Brush.ButtonHover", BlendToward(cInput, focus, 0.14));
+            SetBrush(res, "Brush.ButtonPressed", BlendToward(cInput, focus, 0.28));
+            SetBrush(res, "Brush.BgHover", Color.FromArgb(22, 0, 0, 0));
             SetBrush(res, "Brush.BgActiveRow", Color.FromArgb(36, focus.R, focus.G, focus.B));
             SetBrush(res, "Brush.OverlayChip", Color.FromArgb(13, 0, 0, 0));
             SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(18, 0, 0, 0));
@@ -293,9 +297,13 @@ public static class ThemeService
                 : BoxShadows.Parse("0 8 24 0 #0D000000");
         }
 
+        var accentPressed = settings.IsDarkTheme
+            ? BlendToward(accent, Colors.Black, 0.24)
+            : BlendToward(accent, Colors.Black, 0.20);
         SetBrush(res, "Brush.Accent", accent);
         SetBrush(res, "Brush.AccentSoft", accentSoft);
         SetBrush(res, "Brush.AccentHover", accentHover);
+        SetBrush(res, "Brush.AccentPressed", accentPressed);
         SetBrush(res, "Brush.Focus", focus);
         SetBrush(res, "Brush.Selection", Color.FromArgb(90, focus.R, focus.G, focus.B));
         res["SystemAccentColor"] = accent;

@@ -6,7 +6,7 @@
     <Setter Property="FontSize" Value="13" />
   </Style>
 
-  <!-- Titlebar Action Buttons (stretch to titlebar height so Focus Mode 30px never clips) -->
+  <!-- ==================== TITLEBAR ACTION BUTTONS ==================== -->
   <Style Selector="Button.tb-btn">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -17,13 +17,35 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tb-btn /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.tb-btn:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.tb-btn:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.92)" />
+  </Style>
+  <Style Selector="Button.tb-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
 
-  <!-- Titlebar Window Caption Buttons (46px VS Code / Windows native cadence, full height hit area) -->
+  <!-- ==================== TITLEBAR WINDOW CAPTION BUTTONS ==================== -->
   <Style Selector="Button.win-caption">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -35,16 +57,31 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
+  <Style Selector="Button.win-caption /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
   <Style Selector="Button.win-caption:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.win-caption:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
   </Style>
   <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#E81123" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
+  <Style Selector="Button.win-close:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#B80D1B" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
 
-  <!-- Ghost Icon Button -->
+  <!-- ==================== GHOST ICON BUTTON ==================== -->
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -52,17 +89,43 @@
     <Setter Property="Padding" Value="5,2" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.ghost /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.ghost:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.05)" />
   </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.ghost:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.90)" />
+  </Style>
+  <Style Selector="Button.ghost:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
 
-  <!-- VS Code / iOS Primary Accent Button (iPhone spring press scale + smooth color transition) -->
+  <!-- ==================== PRIMARY ACCENT BUTTON (Spring Lift + Vivid Color Morph + Tactile Press) ==================== -->
   <Style Selector="Button.accent">
     <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
-    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="FontSize" Value="12" />
@@ -74,20 +137,35 @@
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="Button.accent /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.accent:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.03)" />
+  </Style>
   <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
   <Style Selector="Button.accent:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.965)" />
+    <Setter Property="RenderTransform" Value="scale(0.94)" />
+  </Style>
+  <Style Selector="Button.accent:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentPressed}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
-  <!-- FeiyuSerial / iOS Secondary Button (24px ctl-h, 6px radius, spring press) -->
+  <!-- ==================== SECONDARY COMPACT BUTTON (Vivid Hover Tint + Focus Rim + Spring Press) ==================== -->
   <Style Selector="Button.compact">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
@@ -103,21 +181,37 @@
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.17" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="Button.compact /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.compact:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.025)" />
+  </Style>
   <Style Selector="Button.compact:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="Button.compact:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.965)" />
+    <Setter Property="RenderTransform" Value="scale(0.945)" />
+  </Style>
+  <Style Selector="Button.compact:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonPressed}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- Square Icon Button (24x24, iOS spring press) -->
+  <!-- ==================== SQUARE ICON BUTTON (24x24, Crisp Pop + Rim Highlight) ==================== -->
   <Style Selector="Button.icon-btn">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -133,18 +227,33 @@
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Button.icon-btn:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.93)" />
+  <Style Selector="Button.icon-btn /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.icon-btn:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.07)" />
   </Style>
   <Style Selector="Button.icon-btn:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.icon-btn:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.90)" />
+  </Style>
+  <Style Selector="Button.icon-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonPressed}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
   <Style Selector="Button.icon-btn.gact">
@@ -156,16 +265,16 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextNormal}" />
   </Style>
   <Style Selector="Button.icon-btn.gact:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- VS Code Activity Bar (40x40 item centered inside 48px bar, 7px radius) -->
+  <!-- ==================== VS CODE ACTIVITY BAR BUTTONS (Pop + Glow + Sliding Pill Companion) ==================== -->
   <Style Selector="Button.activity">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Width" Value="40" />
     <Setter Property="Height" Value="40" />
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -173,23 +282,42 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.14" />
-        <BrushTransition Property="Foreground" Duration="0:0:0.14" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="Button.activity /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.activity:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.07)" />
+  </Style>
   <Style Selector="Button.activity:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.activity:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.90)" />
+  </Style>
   <Style Selector="Button.activity.active">
-    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.activity.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- FeiyuSerial Segmented Toggle (ASCII | HEX) -->
+  <!-- ==================== SEGMENTED TOGGLE (ASCII | HEX — Smooth Color Morph + Pop) ==================== -->
   <Style Selector="Button.seg">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -201,18 +329,46 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.seg /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.seg:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.03)" />
   </Style>
   <Style Selector="Button.seg:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.seg:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.93)" />
+  </Style>
   <Style Selector="Button.seg.active">
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.seg.active /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
-    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Button.seg.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
-  <!-- FeiyuSerial flat accordion: left chevron + section icon + title + meta (no heavy header boxes) -->
+  <!-- ==================== ACCORDION (Smooth Chevron Rotation + Content Fade-Slide) ==================== -->
   <Style Selector="Expander.accordion">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="Background" Value="Transparent" />
@@ -233,12 +389,19 @@
                     VerticalAlignment="Center" Stretch="Uniform"
                     Data="{StaticResource IconChevron}" Fill="Transparent"
                     Stroke="{DynamicResource Brush.TextSecondary}"
-                    StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+                    StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
+                    RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+                <Path.Transitions>
+                  <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
+                  </Transitions>
+                </Path.Transitions>
+              </Path>
               <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}"
                                 HorizontalAlignment="Stretch" VerticalAlignment="Center" />
             </Grid>
           </ToggleButton>
-          <Border Padding="10,2,10,12" IsVisible="{TemplateBinding IsExpanded}">
+          <Border Name="PART_AccordionBody" Padding="10,2,10,12" IsVisible="{TemplateBinding IsExpanded}">
             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
           </Border>
         </StackPanel>
@@ -247,18 +410,37 @@
   </Style>
   <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header /template/ ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
   </Style>
+  <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+  </Style>
   <Style Selector="Expander.accordion /template/ ToggleButton#PART_Header:checked Path#Chev">
-    <Setter Property="RenderTransform">
-      <RotateTransform Angle="90" />
-    </Setter>
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="rotate(90deg)" />
+  </Style>
+  <Style Selector="Expander.accordion[IsExpanded=True] /template/ Border#PART_AccordionBody">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="-6" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
 
-  <!-- Compact FeiyuSerial CheckBox (14x14 box, centered text, compact height) -->
+  <!-- ==================== COMPACT CHECKBOX (Smooth Fill + Tactile Press) ==================== -->
   <Style Selector="CheckBox">
     <Setter Property="MinHeight" Value="22" />
     <Setter Property="Padding" Value="6,0,0,0" />
@@ -270,20 +452,31 @@
     <Setter Property="Height" Value="14" />
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:pressed /template/ Border#NormalRectangle">
+    <Setter Property="RenderTransform" Value="scale(0.88)" />
   </Style>
   <Style Selector="CheckBox /template/ Path#CheckGlyph">
     <Setter Property="Width" Value="9" />
     <Setter Property="Height" Value="9" />
   </Style>
 
-  <!-- Global TextBox caret & selection clarity (prevents caret from obscuring characters) -->
+  <!-- ==================== GLOBAL TEXTBOX & COMPACT INPUTS (True Animated Focus Border) ==================== -->
   <Style Selector="TextBox">
     <Setter Property="CaretBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Selection}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
-  <!-- Uniform 25px Input & ComboBox Controls (vertically centered text, non-occluding caret, smooth focus) -->
   <Style Selector="TextBox.compact">
     <Setter Property="MinHeight" Value="25" />
     <Setter Property="Padding" Value="8,3,8,3" />
@@ -292,11 +485,14 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
     <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="TextBox.compact /template/ Border#PART_BorderElement">
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
@@ -306,6 +502,7 @@
   <Style Selector="TextBox.compact:focus /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
+
   <Style Selector="ComboBox.compact">
     <Setter Property="MinHeight" Value="25" />
     <Setter Property="Height" Value="25" />
@@ -315,22 +512,26 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
     <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ComboBox.compact /template/ Border#Background">
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="ComboBox.compact:pointerover /template/ Border#Background">
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
   </Style>
   <Style Selector="ComboBox.compact:focus /template/ Border#Background">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
-  <!-- VS Code Sash Splitter (8px invisible hit zone, crisp 2px centered focus line on hover) -->
+  <!-- ==================== VS CODE SASH SPLITTER (Smooth Focus Glow) ==================== -->
   <Style Selector="GridSplitter.vs-splitter">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Template">
@@ -338,7 +539,13 @@
         <Border Background="Transparent">
           <Border Name="PART_SashLine" Width="2" CornerRadius="1"
                   HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                  Background="Transparent" />
+                  Background="Transparent">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
         </Border>
       </ControlTemplate>
     </Setter>
@@ -347,7 +554,7 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
-  <!-- FeiyuSerial Unified Full-Rounded Tab Pill Styles (.tab / .tab.active) -->
+  <!-- ==================== SESSION TAB PILLS (Hover Lift + Active Glow + Smooth Transitions) ==================== -->
   <Style Selector="Border.feiyu-tab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -357,22 +564,28 @@
     <Setter Property="Padding" Value="8,0,6,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.14" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.feiyu-tab:pointerover">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="RenderTransform" Value="translateY(-1px) scale(1.01)" />
   </Style>
   <Style Selector="Border.feiyu-tab.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
-  <!-- FeiyuSerial Command Palette Row Active State -->
+  <!-- ==================== COMMAND PALETTE ROW & POP-IN CARD ==================== -->
   <Style Selector="Button.palette-row">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -380,6 +593,23 @@
     <Setter Property="Padding" Value="10,7" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="translateX(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.palette-row /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.palette-row:pointerover">
+    <Setter Property="RenderTransform" Value="translateX(3px)" />
   </Style>
   <Style Selector="Button.palette-row:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
@@ -388,7 +618,7 @@
     <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
   </Style>
 
-  <!-- FeiyuSerial Tree Row (Open Connections List — full rounded rectangle) -->
+  <!-- ==================== TREE ROW (Open Connections List — Hover Glide + Active Accent) ==================== -->
   <Style Selector="Border.tree-row">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="1" />
@@ -396,22 +626,26 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="7,4" />
     <Setter Property="Margin" Value="0,1" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="translateX(0px)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.14" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.tree-row:pointerover">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="RenderTransform" Value="translateX(3px)" />
   </Style>
   <Style Selector="Border.tree-row.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
-  <!-- Visual Theme Preview Card (iPhone glass card with spring press) -->
+  <!-- ==================== VISUAL THEME PREVIEW CARD (Float on Hover + Spring Press) ==================== -->
   <Style Selector="Button.theme-card">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
@@ -421,28 +655,99 @@
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="Button.theme-card /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.theme-card:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-2px) scale(1.02)" />
+  </Style>
   <Style Selector="Button.theme-card:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHover}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
   <Style Selector="Button.theme-card:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.96)" />
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(0.955)" />
   </Style>
 
-  <!-- iOS-style Smooth Spring-In Toast Card -->
+  <!-- ==================== MOTION ENTRANCE CLASSES (Popovers, Panels, Floating Pills, Toasts) ==================== -->
   <Style Selector="Border.ios-toast">
     <Style.Animations>
-      <Animation Duration="0:0:0.26" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.28" Easing="0.22,1,0.36,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="16" />
+          <Setter Property="TranslateTransform.Y" Value="20" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.anim-slide-down[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="-12" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.anim-pop-up[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="14" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Button.anim-pop-up[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="12" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.anim-palette-card">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="-16" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />

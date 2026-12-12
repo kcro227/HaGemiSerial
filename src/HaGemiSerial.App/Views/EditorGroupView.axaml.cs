@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -6,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -39,6 +41,14 @@ public partial class EditorGroupView : UserControl
     private Point _tabDragStart;
     private bool _tabDragActive;
     private SplitDropDirection _tabDropDirection;
+
+    // Spring-damper physics state for smooth moving/morphing split drop preview box
+    private DispatcherTimer? _dropAnimTimer;
+    private DateTime _dropLastTickUtc;
+    private bool _dropHasRect;
+    private double _dropCurX, _dropCurY, _dropCurW, _dropCurH, _dropCurOpacity, _dropCurScale = 0.92;
+    private double _dropVelX, _dropVelY, _dropVelW, _dropVelH, _dropVelOpacity, _dropVelScale;
+    private double _dropTargetX, _dropTargetY, _dropTargetW, _dropTargetH, _dropTargetOpacity, _dropTargetScale = 0.92;
 
     public EditorGroupView()
     {
@@ -156,6 +166,7 @@ public partial class EditorGroupView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        StopDropPreviewAnimation();
         ThemeService.ThemeUpdated -= OnThemeUpdated;
         base.OnDetachedFromVisualTree(e);
     }
@@ -484,12 +495,18 @@ public partial class EditorGroupView : UserControl
             }
 
             _tabDragActive = true;
-            tabBorder.Opacity = 0.65;
+            tabBorder.Opacity = 0.45;
+            DragTabGhostLabel.Text = _dragTab.TabDisplayLabel;
+            DragTabGhostDot.Fill = _dragTab.StatusDotBrush;
+            DragTabGhost.IsVisible = true;
             e.Pointer.Capture(tabBorder);
         }
 
         var w = Math.Max(1, Bounds.Width);
         var h = Math.Max(1, Bounds.Height);
+        Canvas.SetLeft(DragTabGhost, Math.Clamp(pos.X + 12, 4, Math.Max(4, w - 120)));
+        Canvas.SetTop(DragTabGhost, Math.Clamp(pos.Y - 14, 4, Math.Max(4, h - 32)));
+
         var isSecondary = _groupVm?.IsSecondaryPane == true;
         var mainVm = TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
         var isSplit = mainVm?.IsSplitActive == true;
@@ -538,52 +555,200 @@ public partial class EditorGroupView : UserControl
         }
 
         _tabDropDirection = dir;
+        UpdateSplitDropPreviewTarget(dir, pos, w, h, isSecondary, isSplit);
+    }
+
+    internal void ShowSplitDropPreviewForVerification(SplitDropDirection dir, string tabLabel)
+    {
+        var w = Math.Max(320, Bounds.Width);
+        var h = Math.Max(260, Bounds.Height);
+        var (tx, ty, tw, th, arrow, hint) = ComputeSplitDropTargetRect(dir, w, h, isSecondary: false, isSplit: false);
+        StopDropPreviewAnimation();
+        _dropCurX = _dropTargetX = tx;
+        _dropCurY = _dropTargetY = ty;
+        _dropCurW = _dropTargetW = tw;
+        _dropCurH = _dropTargetH = th;
+        _dropCurOpacity = _dropTargetOpacity = 1.0;
+        _dropCurScale = _dropTargetScale = 1.0;
+        _dropHasRect = true;
+        SplitDropArrowGlyph.Text = arrow;
+        SplitDropHintText.Text = hint;
+        ApplySplitDropRectToVisual();
+        SplitDropOverlay.IsVisible = true;
+
+        DragTabGhostLabel.Text = tabLabel;
+        Canvas.SetLeft(DragTabGhost, Math.Max(16, tx + tw * 0.35));
+        Canvas.SetTop(DragTabGhost, Math.Max(48, ty + th * 0.25));
+        DragTabGhost.IsVisible = true;
+    }
+
+    private static (double X, double Y, double W, double H, string Arrow, string Hint) ComputeSplitDropTargetRect(
+        SplitDropDirection dir, double w, double h, bool isSecondary, bool isSplit)
+    {
+        const double pad = 8.0;
+        const double topY = 46.0;
+        const double bottomPad = 12.0;
+        var usableW = Math.Max(160.0, w - pad * 2.0);
+        var usableH = Math.Max(120.0, h - topY - bottomPad);
+        var halfW = Math.Max(150.0, usableW * 0.485);
+        var halfH = Math.Max(120.0, usableH * 0.485);
+        var zh = LocalizationService.IsChinese;
+
+        return dir switch
+        {
+            SplitDropDirection.Left => (
+                pad, topY, halfW, usableH, "←",
+                isSecondary ? (zh ? "松开移回左栏" : "Drop to Move Left") : (zh ? "松开向左分栏" : "Drop to Split Left")),
+            SplitDropDirection.Right => (
+                w - pad - halfW, topY, halfW, usableH, "→",
+                isSplit ? (zh ? "松开移入右栏" : "Drop to Move Right") : (zh ? "松开向右分栏" : "Drop to Split Right")),
+            SplitDropDirection.Top => (
+                pad, topY, usableW, halfH, "↑",
+                isSecondary ? (zh ? "松开移回上栏" : "Drop to Move Up") : (zh ? "松开向上分栏" : "Drop to Split Top")),
+            SplitDropDirection.Bottom => (
+                pad, topY + usableH - halfH, usableW, halfH, "↓",
+                isSplit ? (zh ? "松开移入下栏" : "Drop to Move Down") : (zh ? "松开向下分栏" : "Drop to Split Bottom")),
+            _ => (pad, topY, halfW, usableH, "", ""),
+        };
+    }
+
+    private void UpdateSplitDropPreviewTarget(
+        SplitDropDirection dir, Point pointerPos, double w, double h, bool isSecondary, bool isSplit)
+    {
         if (dir == SplitDropDirection.None)
         {
-            SplitDropOverlay.Opacity = 0;
-            SplitDropOverlay.IsVisible = false;
+            if (_dropHasRect)
+            {
+                _dropTargetOpacity = 0.0;
+                _dropTargetScale = 0.92;
+                EnsureDropPreviewTimerRunning();
+            }
             return;
         }
 
-        var zh = LocalizationService.IsChinese;
-        switch (dir)
+        var (tx, ty, tw, th, arrow, hint) = ComputeSplitDropTargetRect(dir, w, h, isSecondary, isSplit);
+        SplitDropArrowGlyph.Text = arrow;
+        SplitDropHintText.Text = hint;
+
+        _dropTargetX = tx;
+        _dropTargetY = ty;
+        _dropTargetW = tw;
+        _dropTargetH = th;
+        _dropTargetOpacity = 1.0;
+        _dropTargetScale = 1.0;
+
+        if (!_dropHasRect)
         {
-            case SplitDropDirection.Left:
-                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-                SplitDropOverlay.Width = Math.Max(150, w * 0.48);
-                SplitDropOverlay.Height = double.NaN;
-                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
-                SplitDropHintText.Text = isSecondary ? (zh ? "松开移回左栏" : "Drop to Move Left") : (zh ? "松开向左分栏" : "Drop to Split Left");
-                break;
-            case SplitDropDirection.Right:
-                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
-                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
-                SplitDropOverlay.Width = Math.Max(150, w * 0.48);
-                SplitDropOverlay.Height = double.NaN;
-                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
-                SplitDropHintText.Text = isSplit ? (zh ? "松开移入右栏" : "Drop to Move Right") : (zh ? "松开向右分栏" : "Drop to Split Right");
-                break;
-            case SplitDropDirection.Top:
-                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-                SplitDropOverlay.Width = double.NaN;
-                SplitDropOverlay.Height = Math.Max(120, (h - 56) * 0.48);
-                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
-                SplitDropHintText.Text = isSecondary ? (zh ? "松开移回上栏" : "Drop to Move Up") : (zh ? "松开向上分栏" : "Drop to Split Top");
-                break;
-            case SplitDropDirection.Bottom:
-                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
-                SplitDropOverlay.Width = double.NaN;
-                SplitDropOverlay.Height = Math.Max(120, (h - 56) * 0.48);
-                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
-                SplitDropHintText.Text = isSplit ? (zh ? "松开移入下栏" : "Drop to Move Down") : (zh ? "松开向下分栏" : "Drop to Split Bottom");
-                break;
+            // Bloom smoothly outward from a pointer-biased inset rect on first appearance
+            var initW = Math.Max(90.0, tw * 0.62);
+            var initH = Math.Max(70.0, th * 0.62);
+            var centerX = tx + tw * 0.5;
+            var centerY = ty + th * 0.5;
+            var startCx = centerX + (pointerPos.X - centerX) * 0.35;
+            var startCy = centerY + (pointerPos.Y - centerY) * 0.35;
+            _dropCurX = startCx - initW * 0.5;
+            _dropCurY = startCy - initH * 0.5;
+            _dropCurW = initW;
+            _dropCurH = initH;
+            _dropCurOpacity = 0.0;
+            _dropCurScale = 0.90;
+            _dropVelX = _dropVelY = _dropVelW = _dropVelH = _dropVelOpacity = _dropVelScale = 0.0;
+            _dropHasRect = true;
+            ApplySplitDropRectToVisual();
+            SplitDropOverlay.IsVisible = true;
         }
 
-        SplitDropOverlay.IsVisible = true;
-        SplitDropOverlay.Opacity = 1.0;
+        EnsureDropPreviewTimerRunning();
+    }
+
+    private void EnsureDropPreviewTimerRunning()
+    {
+        if (_dropAnimTimer is not null)
+        {
+            return;
+        }
+
+        _dropLastTickUtc = DateTime.UtcNow;
+        _dropAnimTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(8), DispatcherPriority.Render, OnDropPreviewAnimTick);
+        _dropAnimTimer.Start();
+    }
+
+    private void OnDropPreviewAnimTick(object? sender, EventArgs e)
+    {
+        var now = DateTime.UtcNow;
+        var dt = Math.Clamp((now - _dropLastTickUtc).TotalSeconds, 0.001, 0.04);
+        _dropLastTickUtc = now;
+
+        // Slightly underdamped iOS-like spring (omega = 20 rad/s, zeta = 0.84) for silky glide + organic settle
+        const double omega = 20.0;
+        const double zeta = 0.84;
+        StepSpring(ref _dropCurX, ref _dropVelX, _dropTargetX, omega, zeta, dt);
+        StepSpring(ref _dropCurY, ref _dropVelY, _dropTargetY, omega, zeta, dt);
+        StepSpring(ref _dropCurW, ref _dropVelW, _dropTargetW, omega, zeta, dt);
+        StepSpring(ref _dropCurH, ref _dropVelH, _dropTargetH, omega, zeta, dt);
+        StepSpring(ref _dropCurScale, ref _dropVelScale, _dropTargetScale, 22.0, 0.82, dt);
+        StepSpring(ref _dropCurOpacity, ref _dropVelOpacity, _dropTargetOpacity, 24.0, 0.95, dt);
+
+        _dropCurOpacity = Math.Clamp(_dropCurOpacity, 0.0, 1.0);
+        _dropCurW = Math.Max(40.0, _dropCurW);
+        _dropCurH = Math.Max(40.0, _dropCurH);
+        _dropCurScale = Math.Clamp(_dropCurScale, 0.82, 1.06);
+
+        ApplySplitDropRectToVisual();
+
+        var settled =
+            Math.Abs(_dropCurX - _dropTargetX) < 0.4 && Math.Abs(_dropVelX) < 1.5 &&
+            Math.Abs(_dropCurY - _dropTargetY) < 0.4 && Math.Abs(_dropVelY) < 1.5 &&
+            Math.Abs(_dropCurW - _dropTargetW) < 0.4 && Math.Abs(_dropVelW) < 1.5 &&
+            Math.Abs(_dropCurH - _dropTargetH) < 0.4 && Math.Abs(_dropVelH) < 1.5 &&
+            Math.Abs(_dropCurOpacity - _dropTargetOpacity) < 0.01 && Math.Abs(_dropVelOpacity) < 0.05 &&
+            Math.Abs(_dropCurScale - _dropTargetScale) < 0.002 && Math.Abs(_dropVelScale) < 0.02;
+
+        if (settled)
+        {
+            _dropCurX = _dropTargetX;
+            _dropCurY = _dropTargetY;
+            _dropCurW = _dropTargetW;
+            _dropCurH = _dropTargetH;
+            _dropCurOpacity = _dropTargetOpacity;
+            _dropCurScale = _dropTargetScale;
+            ApplySplitDropRectToVisual();
+
+            if (_dropTargetOpacity <= 0.01)
+            {
+                SplitDropOverlay.IsVisible = false;
+                _dropHasRect = false;
+            }
+
+            StopDropPreviewAnimation();
+        }
+    }
+
+    private static void StepSpring(ref double value, ref double velocity, double target, double omega, double zeta, double dt)
+    {
+        var accel = (omega * omega) * (target - value) - 2.0 * zeta * omega * velocity;
+        velocity += accel * dt;
+        value += velocity * dt;
+    }
+
+    private void ApplySplitDropRectToVisual()
+    {
+        Canvas.SetLeft(SplitDropOverlay, _dropCurX);
+        Canvas.SetTop(SplitDropOverlay, _dropCurY);
+        SplitDropOverlay.Width = _dropCurW;
+        SplitDropOverlay.Height = _dropCurH;
+        SplitDropOverlay.Opacity = _dropCurOpacity;
+        SplitDropOverlay.RenderTransform = TransformOperations.Parse(
+            string.Create(CultureInfo.InvariantCulture, $"scale({_dropCurScale:0.###})"));
+    }
+
+    private void StopDropPreviewAnimation()
+    {
+        if (_dropAnimTimer is not null)
+        {
+            _dropAnimTimer.Stop();
+            _dropAnimTimer = null;
+        }
     }
 
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -625,8 +790,20 @@ public partial class EditorGroupView : UserControl
         _dragTab = null;
         _tabDragActive = false;
         _tabDropDirection = SplitDropDirection.None;
-        SplitDropOverlay.Opacity = 0;
-        SplitDropOverlay.IsVisible = false;
+        DragTabGhost.IsVisible = false;
+        if (_dropHasRect && App.VisualVerification is null)
+        {
+            _dropTargetOpacity = 0.0;
+            _dropTargetScale = 0.92;
+            EnsureDropPreviewTimerRunning();
+        }
+        else
+        {
+            StopDropPreviewAnimation();
+            _dropHasRect = false;
+            SplitDropOverlay.Opacity = 0;
+            SplitDropOverlay.IsVisible = false;
+        }
     }
 
     private bool IsNearLeftSidebarJunction(Point splitterLocalPoint) =>

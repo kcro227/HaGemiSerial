@@ -66,15 +66,17 @@
             </Border>
 
             <!-- Dual-Pane Sync Strip (visible only when split mode is active) -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"
-                        Spacing="4" Margin="0,0,8,0" IsVisible="{Binding IsSplitActive}">
-              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步书签"
-                      Command="{Binding SyncInsertBookmarkAllPanesCommand}" ToolTip.Tip="在所有分栏同步插入时间戳书签" />
-              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步暂停"
-                      Command="{Binding SyncTogglePauseAllPanesCommand}" ToolTip.Tip="同步暂停 / 继续所有分栏" />
-              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步清空"
-                      Command="{Binding SyncClearAllPanesCommand}" ToolTip.Tip="同步清空所有分栏接收区" />
-            </StackPanel>
+            <Border Grid.Column="1" Classes="anim-slide-down" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Margin="0,0,8,0" IsVisible="{Binding IsSplitActive}">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步书签"
+                        Command="{Binding SyncInsertBookmarkAllPanesCommand}" ToolTip.Tip="在所有分栏同步插入时间戳书签" />
+                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步暂停"
+                        Command="{Binding SyncTogglePauseAllPanesCommand}" ToolTip.Tip="同步暂停 / 继续所有分栏" />
+                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11" Content="同步清空"
+                        Command="{Binding SyncClearAllPanesCommand}" ToolTip.Tip="同步清空所有分栏接收区" />
+              </StackPanel>
+            </Border>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
               <Button Classes="tb-btn" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
@@ -141,14 +143,27 @@
           <!-- 1. Left VS Code Activity Bar (48px, #333333, hidden in Focus Mode) -->
           <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
 
-          <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow) -->
+          <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow + fluid reveal) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
                   Margin="8,8,0,8" CornerRadius="10"
                   IsVisible="{Binding ShowSidebar}"
                   Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
-                  BoxShadow="{DynamicResource Shadow.Sidebar}" Padding="0,1,0,0">
-            <Panel>
+                  BoxShadow="{DynamicResource Shadow.Sidebar}" Padding="0,1,0,0"
+                  RenderTransformOrigin="0%,50%" RenderTransform="translateX(0px)">
+            <Border.Transitions>
+              <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
+              </Transitions>
+            </Border.Transitions>
+            <Panel Name="SidebarContentHost" RenderTransformOrigin="50%,0%" RenderTransform="translateY(0px)">
+              <Panel.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+                </Transitions>
+              </Panel.Transitions>
               <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
               <sidebar:QuickCommandsView IsVisible="{Binding IsQuickCommandsTab}" />
               <sidebar:ProtocolsView IsVisible="{Binding IsProtocolsTab}" />
@@ -173,7 +188,13 @@
                   ToolTip.Tip="拖动调整侧栏宽度（交汇处可同时调整发送区高度，小于 120px 自动收起）">
             <Border Name="SidebarSashLine" Width="2" CornerRadius="1"
                     HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                    Background="Transparent" />
+                    Background="Transparent">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
           </Border>
 
           <!-- 4. FeiyuSerial Unified Editor Groups Workspace (1-Pane or Dynamic 2-Pane Horizontal/Vertical Split) -->
@@ -192,7 +213,13 @@
                     ToolTip.Tip="拖动调整分栏比例（双击恢复 50/50）">
               <Border Name="SplitSashLine" Width="2" CornerRadius="1"
                       HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                      Background="Transparent" />
+                      Background="Transparent">
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
             </Border>
 
             <Panel Name="SecondaryGroupHost" Grid.Column="2" Grid.Row="0" IsVisible="False" MinWidth="160" MinHeight="140"
@@ -216,7 +243,7 @@
     <!-- ==================== OVERLAY 1: VS CODE COMMAND PALETTE (Ctrl+Shift+P) ==================== -->
     <Border IsVisible="{Binding IsCommandPaletteOpen}" Background="#72000000"
             PointerPressed="OnPaletteBackdropPointerPressed">
-      <Border Width="540" MaxHeight="420" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,68,0,0"
+      <Border Classes="anim-palette-card" Width="540" MaxHeight="420" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,68,0,0"
               Background="{DynamicResource Brush.BgPanelElevated}"
               BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
               CornerRadius="8" Padding="10"

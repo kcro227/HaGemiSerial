@@ -27,6 +27,7 @@ internal enum VisualVerificationScene
     VsCodeDarkGlass,
     RoseQuartzGlass,
     PlotterShowcase,
+    SplitDropPreview,
 }
 
 internal sealed class VisualVerificationOptions
@@ -233,6 +234,13 @@ internal sealed class VisualVerificationOptions
                     active.Session.InsertBookmark("PID 调参基准 #1");
                     active.SelectionInspectorText = "已选 4 B | HEX: 00 00 80 3F | LE U32:1065353216 I32:1065353216 F32:1";
                     active.RefreshTerminalFrame();
+                    window.UpdateLayout();
+                }
+
+                if (Scene == VisualVerificationScene.SplitDropPreview && window is MainWindow dropMw)
+                {
+                    dropMw.FindControl<EditorGroupView>("PrimaryGroupView")
+                        ?.ShowSplitDropPreviewForVerification(SplitDropDirection.Right, "COM31");
                     window.UpdateLayout();
                 }
 

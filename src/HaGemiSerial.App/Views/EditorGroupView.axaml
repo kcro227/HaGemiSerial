@@ -51,8 +51,13 @@
     <Style Selector="UserControl.terminal-mode StackPanel.terminal-status-strip">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Button.terminal-toggle.active">
+    <Style Selector="Button.terminal-toggle.active /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.terminal-toggle.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
       <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
@@ -231,7 +236,7 @@
               CornerRadius="10" ClipToBounds="True" MinHeight="96">
         <Grid RowDefinitions="Auto,Auto,*">
           <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
-          <Border Grid.Row="0" IsVisible="{Binding IsFindBarOpen}"
+          <Border Grid.Row="0" Classes="anim-slide-down" IsVisible="{Binding IsFindBarOpen}"
                   Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                   Padding="10,6">
@@ -255,7 +260,7 @@
           </Border>
 
           <!-- Native Skia Real-Time Multi-Channel Waveform Plotter -->
-          <Border Grid.Row="1" IsVisible="{Binding IsPlotterOpen}" Height="168"
+          <Border Grid.Row="1" Classes="anim-slide-down" IsVisible="{Binding IsPlotterOpen}" Height="168"
                   Background="{DynamicResource Brush.BgCardDark}"
                   BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
             <Grid>
@@ -289,7 +294,7 @@
                        ValueChanged="OnScrollBarValueChanged" />
 
             <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
-            <Border Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+            <Border Grid.Column="0" Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                     Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
                     Background="{DynamicResource Brush.BgPanelElevated}"
                     BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
@@ -300,7 +305,7 @@
             </Border>
 
             <Button Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Margin="0,0,18,14" Classes="accent" CornerRadius="5" Padding="12,5"
+                    Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
                     IsVisible="{Binding !IsAtBottom}" Command="{Binding JumpToBottomCommand}">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
@@ -324,7 +329,13 @@
               ToolTip.Tip="拖动调整发送区高度（左侧交汇处可同时调整侧栏宽度，拖到底自动折叠）">
         <Border Name="TxSashLine" Classes.primary-junction="{Binding !IsSecondaryPane}" Height="2" CornerRadius="1"
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                Background="Transparent" />
+                Background="Transparent">
+          <Border.Transitions>
+            <Transitions>
+              <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+            </Transitions>
+          </Border.Transitions>
+        </Border>
       </Border>
 
       <!-- ==================== 4. FLOATING 10px ROUNDED COLLAPSIBLE TX SEND CARD ==================== -->
@@ -447,7 +458,7 @@
     </Grid>
 
     <!-- ==================== FLOATING FEIYU HISTORY POPOVER (.history-pop) ==================== -->
-    <Border DataContext="{Binding ActiveTab}"
+    <Border DataContext="{Binding ActiveTab}" Classes="anim-pop-up"
             IsVisible="{Binding IsHistoryPopoverOpen, FallbackValue=False}"
             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,54"
             Width="330" MaxHeight="260"
@@ -486,21 +497,43 @@
       </Grid>
     </Border>
 
-    <!-- Dynamic 4-Way Tab Drag-to-Split Animated Drop Hint Overlay -->
-    <Border Name="SplitDropOverlay" IsVisible="False" IsHitTestVisible="False"
-            HorizontalAlignment="Right" VerticalAlignment="Stretch"
-            Width="280" Margin="8,44,8,12" Opacity="0"
-            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Focus}"
-            BorderThickness="2" CornerRadius="10" ZIndex="50">
-      <Border.Transitions>
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
-          <ThicknessTransition Property="Margin" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
-        </Transitions>
-      </Border.Transitions>
-      <TextBlock Name="SplitDropHintText" Text="松开向右分栏"
-                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                 FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-    </Border>
+    <!-- Dynamic 4-Way Tab Drag-to-Split Spring-Moving Drop Preview & Floating Drag Ghost -->
+    <Canvas Name="SplitDropCanvas" IsHitTestVisible="False" ZIndex="50">
+      <Border Name="SplitDropOverlay" IsVisible="False" IsHitTestVisible="False"
+              Canvas.Left="8" Canvas.Top="44" Width="260" Height="300" Opacity="0"
+              Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Focus}"
+              BorderThickness="2" CornerRadius="10"
+              BoxShadow="0 10 28 0 #55000000"
+              RenderTransformOrigin="50%,50%" RenderTransform="scale(0.94)">
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource Brush.BgPanelElevated}"
+                BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
+                CornerRadius="8" Padding="14,7"
+                BoxShadow="0 6 18 0 #55000000">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Name="SplitDropArrowGlyph" Text="→" FontSize="15" FontWeight="Bold"
+                       Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" />
+            <TextBlock Name="SplitDropHintText" Text="松开向右分栏"
+                       FontSize="13" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </Border>
+
+      <!-- Floating Dragged Tab Ghost Pill following cursor -->
+      <Border Name="DragTabGhost" IsVisible="False" IsHitTestVisible="False"
+              Canvas.Left="0" Canvas.Top="0" Opacity="0.94"
+              Background="{DynamicResource Brush.BgPanelElevated}"
+              BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
+              CornerRadius="7" Padding="10,4"
+              BoxShadow="0 8 22 0 #66000000"
+              RenderTransformOrigin="50%,50%" RenderTransform="rotate(-2deg) scale(1.03)">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Ellipse Name="DragTabGhostDot" Width="7" Height="7" Fill="#89D185" VerticalAlignment="Center" />
+          <TextBlock Name="DragTabGhostLabel" Text="COM" FontSize="12" FontWeight="SemiBold"
+                     Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+    </Canvas>
   </Panel>
 </UserControl>

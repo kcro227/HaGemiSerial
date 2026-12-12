@@ -75,6 +75,27 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainWindowViewModel.ShowSidebar) && _boundVm?.ShowSidebar == true && App.VisualVerification is null)
+        {
+            SidebarCard.Opacity = 0.0;
+            SidebarCard.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(-14px)");
+            Dispatcher.UIThread.Post(() =>
+            {
+                SidebarCard.Opacity = 1.0;
+                SidebarCard.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(0px)");
+            }, DispatcherPriority.Render);
+        }
+        else if (e.PropertyName is nameof(MainWindowViewModel.ActiveActivityIndex) && _boundVm?.ShowSidebar == true && App.VisualVerification is null)
+        {
+            SidebarContentHost.Opacity = 0.35;
+            SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(10px)");
+            Dispatcher.UIThread.Post(() =>
+            {
+                SidebarContentHost.Opacity = 1.0;
+                SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
+            }, DispatcherPriority.Render);
+        }
+
         if (e.PropertyName is nameof(MainWindowViewModel.IsSplitActive) or nameof(MainWindowViewModel.IsVerticalSplit))
         {
             var isSplit = _boundVm?.IsSplitActive == true;

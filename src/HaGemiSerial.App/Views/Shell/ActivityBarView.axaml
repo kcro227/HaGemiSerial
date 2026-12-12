@@ -21,68 +21,84 @@
       <Setter Property="StrokeJoin" Value="Round" />
     </Style>
   </UserControl.Styles>
-  <Border Background="{DynamicResource Brush.BgActivity}"
+  <Border Name="ActivityBarRoot" Background="{DynamicResource Brush.BgActivity}"
           BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,1,0">
-    <Grid RowDefinitions="*,Auto" Margin="0,5">
-      <StackPanel Grid.Row="0" Spacing="3">
-        <Button Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="连接">
-          <Viewbox Width="23" Height="23">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.Connection}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-        <Button Classes="activity" Classes.active="{Binding IsFilesTab}" Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="记录到文件">
-          <Panel Width="40" Height="40">
+    <Panel>
+      <!-- Smoothly gliding vertical accent indicator pill (GPU RenderTransform) -->
+      <Border Name="ActiveIndicatorPill" Width="3" Height="22" CornerRadius="2"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,0,0,0"
+              Background="{DynamicResource Brush.Focus}"
+              IsHitTestVisible="False" Opacity="0"
+              RenderTransformOrigin="50%,50%" RenderTransform="translateY(14px) scaleY(1)">
+        <Border.Transitions>
+          <Transitions>
+            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.26" Easing="0.22,1,0.36,1" />
+            <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+          </Transitions>
+        </Border.Transitions>
+      </Border>
+
+      <Grid RowDefinitions="*,Auto" Margin="0,5">
+        <StackPanel Grid.Row="0" Spacing="3">
+          <Button Name="BtnConnections" Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="连接">
             <Viewbox Width="23" Height="23">
               <Canvas Width="24" Height="24">
-                <Path Classes="activity-icon" Data="{StaticResource Activity.Recording}" Stroke="{Binding $parent[Button].Foreground}" />
+                <Path Classes="activity-icon" Data="{StaticResource Activity.Connection}" Stroke="{Binding $parent[Button].Foreground}" />
               </Canvas>
             </Viewbox>
-            <Ellipse Width="7" Height="7" Fill="#F14C4C" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                     Margin="0,0,5,5" IsVisible="{Binding StatusIsLoggingToDisk}" />
-          </Panel>
-        </Button>
-        <Button Classes="activity" Classes.active="{Binding IsHighlightsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="4" ToolTip.Tip="显示：编码与关键词">
-          <Viewbox Width="23" Height="23">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.Display}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-        <Button Classes="activity" Classes.active="{Binding IsPluginsTab}" Command="{Binding OpenPluginsCommand}" ToolTip.Tip="插件">
-          <Viewbox Width="23" Height="23">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.Plugins}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-        <Button Classes="activity" Classes.active="{Binding IsQuickCommandsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="1" ToolTip.Tip="快捷指令">
-          <Viewbox Width="23" Height="23">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.Commands}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-        <Button Classes="activity" Classes.active="{Binding IsAboutTab}" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
-          <Viewbox Width="23" Height="23">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.About}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-      </StackPanel>
+          </Button>
+          <Button Name="BtnFiles" Classes="activity" Classes.active="{Binding IsFilesTab}" Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="记录到文件">
+            <Panel Width="40" Height="40">
+              <Viewbox Width="23" Height="23">
+                <Canvas Width="24" Height="24">
+                  <Path Classes="activity-icon" Data="{StaticResource Activity.Recording}" Stroke="{Binding $parent[Button].Foreground}" />
+                </Canvas>
+              </Viewbox>
+              <Ellipse Width="7" Height="7" Fill="#F14C4C" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       Margin="0,0,5,5" IsVisible="{Binding StatusIsLoggingToDisk}" />
+            </Panel>
+          </Button>
+          <Button Name="BtnHighlights" Classes="activity" Classes.active="{Binding IsHighlightsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="4" ToolTip.Tip="显示：编码与关键词">
+            <Viewbox Width="23" Height="23">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="{StaticResource Activity.Display}" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Name="BtnPlugins" Classes="activity" Classes.active="{Binding IsPluginsTab}" Command="{Binding OpenPluginsCommand}" ToolTip.Tip="插件">
+            <Viewbox Width="23" Height="23">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="{StaticResource Activity.Plugins}" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Name="BtnCommands" Classes="activity" Classes.active="{Binding IsQuickCommandsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="1" ToolTip.Tip="快捷指令">
+            <Viewbox Width="23" Height="23">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="{StaticResource Activity.Commands}" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Name="BtnAbout" Classes="activity" Classes.active="{Binding IsAboutTab}" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
+            <Viewbox Width="23" Height="23">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="{StaticResource Activity.About}" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+        </StackPanel>
 
-      <!-- Bottom-pinned VS Code Settings & Theme Gear Icon -->
-      <StackPanel Grid.Row="1" Spacing="3">
-        <Button Classes="activity" Classes.active="{Binding IsSettingsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="设置与主题">
-          <Viewbox Width="22" Height="22">
-            <Canvas Width="24" Height="24">
-              <Path Classes="activity-icon" Data="{StaticResource Activity.Settings}" Stroke="{Binding $parent[Button].Foreground}" />
-            </Canvas>
-          </Viewbox>
-        </Button>
-      </StackPanel>
-    </Grid>
+        <!-- Bottom-pinned VS Code Settings & Theme Gear Icon -->
+        <StackPanel Grid.Row="1" Spacing="3">
+          <Button Name="BtnSettings" Classes="activity" Classes.active="{Binding IsSettingsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="设置与主题">
+            <Viewbox Width="22" Height="22">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="{StaticResource Activity.Settings}" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Panel>
   </Border>
 </UserControl>
