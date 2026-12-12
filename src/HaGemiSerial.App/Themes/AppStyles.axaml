@@ -279,7 +279,7 @@
   <!-- Global TextBox caret & selection clarity (prevents caret from obscuring characters) -->
   <Style Selector="TextBox">
     <Setter Property="CaretBrush" Value="{DynamicResource Brush.Focus}" />
-    <Setter Property="SelectionBrush" Value="#55007ACC" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Selection}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 

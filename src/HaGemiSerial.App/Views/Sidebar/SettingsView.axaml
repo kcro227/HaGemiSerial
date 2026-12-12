@@ -140,13 +140,16 @@
         <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-          <TextBox Classes="compact" Text="{Binding UiFontFamily}" />
+          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding AvailableUiFonts}" SelectedItem="{Binding UiFontFamily}" />
           <TextBlock Text="{DynamicResource Loc.Settings.TerminalFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-          <TextBox Classes="compact" Text="{Binding TerminalFontFamily}" />
+          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding AvailableTerminalFonts}" SelectedItem="{Binding TerminalFontFamily}" />
           <Grid ColumnDefinitions="*,8,*">
             <StackPanel Grid.Column="0" Spacing="2">
               <TextBlock Text="{DynamicResource Loc.Settings.TerminalFontSize}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding TerminalFontSize}" />
+              <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:MainWindowViewModel.AvailableFontSizes}" SelectedItem="{Binding TerminalFontSize}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="2">
               <TextBlock Text="{DynamicResource Loc.Settings.RingBuffer}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />

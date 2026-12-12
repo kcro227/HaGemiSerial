@@ -23,6 +23,7 @@ internal enum VisualVerificationScene
     SplitVertical,
     FilesEmpty,
     SettingsTheme,
+    OceanGlassSettings,
 }
 
 internal sealed class VisualVerificationOptions
@@ -143,7 +144,7 @@ internal sealed class VisualVerificationOptions
         MainWindowViewModel viewModel,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme))
+        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme or VisualVerificationScene.OceanGlassSettings))
         {
             viewModel.AddNewSession();
         }
@@ -155,6 +156,11 @@ internal sealed class VisualVerificationOptions
         else if (Scene == VisualVerificationScene.SettingsTheme)
         {
             viewModel.SelectActivityCommand.Execute("5");
+        }
+        else if (Scene == VisualVerificationScene.OceanGlassSettings)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
+            viewModel.SelectThemePreset("Ocean Glass");
         }
 
         if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)

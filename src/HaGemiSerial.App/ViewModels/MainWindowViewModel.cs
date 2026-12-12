@@ -103,6 +103,48 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ["#F14C4C", "#FF8C42", "#FFD166", "#7AD17A", "#38D1C0", "#4DA3FF", "#A78BFA", "#FF7AB6", "#C9D1D9"];
     public static string[] HighlightRuleKindOptions { get; } = ["高亮", "过滤（只看匹配行）"];
     public static string[] HighlightWholeLineOptions { get; } = ["不整行", "整行底色", "整行字体"];
+    public static double[] AvailableFontSizes { get; } = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
+
+    public IReadOnlyList<string> AvailableUiFonts { get; }
+    public IReadOnlyList<string> AvailableTerminalFonts { get; }
+
+    private static List<string> BuildFontList(string currentValue, string[] preferredFonts)
+    {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfNew(string? name)
+        {
+            if (!string.IsNullOrWhiteSpace(name) && seen.Add(name.Trim()))
+            {
+                list.Add(name.Trim());
+            }
+        }
+
+        AddIfNew(currentValue);
+        foreach (var p in preferredFonts)
+        {
+            AddIfNew(p);
+        }
+
+        try
+        {
+            var systemFonts = FontManager.Current?.SystemFonts;
+            if (systemFonts is not null)
+            {
+                foreach (var fontName in systemFonts.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                {
+                    AddIfNew(fontName);
+                }
+            }
+        }
+        catch
+        {
+            // Headless unit test environment without Avalonia FontManager initialized
+        }
+
+        return list;
+    }
 
     // Supplying a port list creates a deterministic UI-validation instance that never starts
     // physical-device enumeration or the Windows hot-plug watcher.
@@ -135,6 +177,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _uiFontFamily = _settings.UiFontFamily;
         _terminalFontFamily = _settings.TerminalFontFamily;
         _terminalFontSize = _settings.TerminalFontSize;
+        AvailableUiFonts = BuildFontList(_uiFontFamily,
+            ["Segoe UI, Microsoft YaHei UI, Inter", "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "SimHei", "Arial"]);
+        AvailableTerminalFonts = BuildFontList(_terminalFontFamily,
+            ["Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "JetBrains Mono", "Consolas", "Sarasa Mono SC", "Fira Code", "Source Code Pro", "Courier New", "SimSun"]);
         _ringBufferCapacity = _settings.RingBufferCapacity;
         _ringBufferSizeMb = Math.Clamp(_settings.RingBufferSizeMb, 1, 256);
         _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;

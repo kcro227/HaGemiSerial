@@ -175,7 +175,7 @@ public partial class EditorGroupView : UserControl
             TerminalControl.ApplyStyle(
                 s.TerminalFontFamily,
                 s.TerminalFontSize,
-                s.IsDarkTheme ? "#1E1E1E" : "#FFFFFF",
+                ThemeService.ResolveEditorBackgroundHex(s),
                 s.RxColorHex,
                 s.TxColorHex,
                 s.SysColorHex,

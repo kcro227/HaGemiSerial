@@ -458,7 +458,7 @@
     <Border Name="SplitDropOverlay" IsVisible="False" IsHitTestVisible="False"
             HorizontalAlignment="Right" VerticalAlignment="Stretch"
             Width="280" Margin="8,44,8,12" Opacity="0"
-            Background="#2A007ACC" BorderBrush="{DynamicResource Brush.Focus}"
+            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Focus}"
             BorderThickness="2" CornerRadius="10" ZIndex="50">
       <Border.Transitions>
         <Transitions>
