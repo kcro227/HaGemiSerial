@@ -179,8 +179,8 @@ internal sealed class VisualVerificationOptions
         else if (Scene == VisualVerificationScene.PlotterShowcase)
         {
             viewModel.SelectThemePreset("VS Code Dark+ Glass");
-            var mock = viewModel.AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-LB");
-            if (mock is not null && viewModel.ActiveSession is not null)
+            var mock = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+            if (viewModel.ActiveSession is not null)
             {
                 viewModel.ActiveSession.SelectedPort = mock;
                 _ = viewModel.ActiveSession.ToggleConnectionCommand.ExecuteAsync(null);

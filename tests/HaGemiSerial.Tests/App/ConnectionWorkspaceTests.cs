@@ -20,7 +20,10 @@ public sealed class ConnectionWorkspaceTests
         Environment.SetEnvironmentVariable(profileVariable, profile.FullName);
         try
         {
-            await using (var workspace = new MainWindowViewModel())
+            await using (var workspace = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]))
             {
                 Assert.Equal(Path.Combine(profile.FullName, "settings.json"), workspace.SettingsFilePath);
                 Assert.Null(workspace.ActiveSession);
@@ -88,6 +91,25 @@ public sealed class ConnectionWorkspaceTests
             var saved = new AppConfigStore();
             Assert.True(File.Exists(saved.SettingsFilePath));
             Assert.Equal("MOCK-LB", saved.Load().DefaultPortSettings.PortName);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(profileVariable, savedProfile);
+            profile.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DefaultWorkspace_DoesNotExposeBuiltInMockPorts()
+    {
+        const string profileVariable = "HAGEMISERIAL_DATA_DIR";
+        var savedProfile = Environment.GetEnvironmentVariable(profileVariable);
+        var profile = Directory.CreateTempSubdirectory("hagemi-nomock-tests-");
+        Environment.SetEnvironmentVariable(profileVariable, profile.FullName);
+        try
+        {
+            await using var workspace = new MainWindowViewModel();
+            Assert.DoesNotContain(workspace.AvailablePorts, p => p.IsMock);
         }
         finally
         {

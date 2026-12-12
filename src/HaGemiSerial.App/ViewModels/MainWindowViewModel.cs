@@ -78,7 +78,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private Window? _hostWindow;
     private AppSettings _settings;
-    private int _mockCounter = 1;
     private readonly List<CommandPaletteEntry> _allPaletteCommands = [];
     private int _paletteSelectedIndex;
     private EditorGroupViewModel _focusedGroup;
@@ -660,9 +659,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             if (PrimaryGroup.Tabs.Count <= 1)
             {
                 // Keep dragged tab in Left/Top, open a new session in Right/Bottom
-                var port = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.FirstOrDefault();
+                var port = AvailablePorts.FirstOrDefault();
                 IsSplitActive = true;
-                var newDoc = CreateDraft(port, MockThroughputPreset.Extreme10MBps);
+                var newDoc = CreateDraft(port);
                 Sessions.Add(newDoc);
                 SecondaryGroup.Tabs.Add(newDoc);
                 SecondaryGroup.ActiveTab = newDoc;
@@ -1527,7 +1526,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarSession.ToggleConnectionCommand.Execute(null)),
             new("连接：刷新端口列表 (Refresh Ports)", "", RefreshAvailablePorts),
             new("连接：新建串口标签页 (New Session)", "Ctrl+N", AddNewSession),
-            new("压测：新建 2 MB/s 模拟压测会话 (New Mock 2 MB/s)", "", AddMockStressSession),
             new("布局：向右分栏 (Split Right)", "", SplitNewSessionRight),
             new("布局：收起分栏并合并 (Merge Split Pane)", "", MergeSecondaryPaneAway),
             new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
@@ -1585,41 +1583,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         var previousSelections = drafts.Select(doc => (doc, port: doc.SelectedPort)).ToArray();
         var updated = physical.ToList();
 
-        // Always append built-in high-speed Mock stress ports so users can test 2–10 MB/s without hardware
-        updated.Add(new SerialPortInfo
-        {
-            PortName = "MOCK-2M",
-            FriendlyName = "HaGemi Stress Engine (2 MB/s)",
-            Vid = "CAFE",
-            Pid = "2000",
-            Manufacturer = "HaGemiSerial Virtual",
-            ProductName = "High-Throughput Mock UART (2 MB/s)",
-            SerialNumber = "MOCK-2MBPS-01",
-            IsMock = true,
-        });
-        updated.Add(new SerialPortInfo
-        {
-            PortName = "MOCK-10M",
-            FriendlyName = "HaGemi Extreme Engine (10 MB/s)",
-            Vid = "CAFE",
-            Pid = "9999",
-            Manufacturer = "HaGemiSerial Virtual",
-            ProductName = "Extreme Mock UART (10 MB/s)",
-            SerialNumber = "MOCK-10MBPS-01",
-            IsMock = true,
-        });
-        updated.Add(new SerialPortInfo
-        {
-            PortName = "MOCK-LB",
-            FriendlyName = "HaGemi Loopback Port",
-            Vid = "CAFE",
-            Pid = "0001",
-            Manufacturer = "HaGemiSerial Virtual",
-            ProductName = "Full-Duplex Loopback UART",
-            SerialNumber = "MOCK-LOOP-01",
-            IsMock = true,
-        });
-
         // Apply saved device aliases by hardware identity (VID:PID:SN) or port name
         if (_settings.PortAliases is { Count: > 0 } aliasMap)
         {
@@ -1676,35 +1639,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     }
 
     [RelayCommand]
-    public void AddMockStressSession()
-    {
-        var mockPort = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-2M")
-                       ?? new SerialPortInfo
-                       {
-                           PortName = $"MOCK-{_mockCounter++}",
-                           FriendlyName = "HaGemi Mock Stress Port",
-                           Vid = "CAFE",
-                           Pid = "2000",
-                           Manufacturer = "HaGemiSerial Virtual",
-                           ProductName = "High-Throughput Mock UART",
-                           SerialNumber = $"MOCK-{_mockCounter:D4}",
-                           IsMock = true,
-                       };
-
-        AddToGroup(CreateDraft(mockPort, MockThroughputPreset.High2MBps), _focusedGroup);
-    }
-
-    [RelayCommand]
     public void SplitNewSessionRight()
     {
-        var port = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.FirstOrDefault();
+        var port = AvailablePorts.FirstOrDefault();
         if (PrimaryGroup.Tabs.Count == 0)
         {
-            AddToGroup(CreateDraft(AvailablePorts.FirstOrDefault()), PrimaryGroup);
+            AddToGroup(CreateDraft(port), PrimaryGroup);
         }
 
         IsSplitActive = true;
-        AddToGroup(CreateDraft(port, MockThroughputPreset.Extreme10MBps), SecondaryGroup);
+        AddToGroup(CreateDraft(port), SecondaryGroup);
     }
 
     [RelayCommand]

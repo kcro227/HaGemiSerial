@@ -83,7 +83,10 @@ public sealed class ParityBehaviorTests
         Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
         try
         {
-            await using var ws = new MainWindowViewModel();
+            await using var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]);
             ws.AddNewSession();
             var draft = ws.ActiveSession!;
             ws.AddNewSession();
@@ -112,7 +115,10 @@ public sealed class ParityBehaviorTests
         Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
         try
         {
-            await using var ws = new MainWindowViewModel();
+            await using var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]);
             ws.AddNewSession();
             var left = ws.ActiveSession!;
             left.SelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
@@ -200,7 +206,10 @@ public sealed class ParityBehaviorTests
         Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
         try
         {
-            await using var ws = new MainWindowViewModel();
+            await using var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock Loopback", IsMock = true },
+            ]);
             ws.QuickCommandSearchQuery = "Modbus";
             Assert.All(ws.FilteredQuickCommands, c =>
                 Assert.True(
