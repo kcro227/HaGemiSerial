@@ -97,24 +97,24 @@
                 </Viewbox>
               </Button>
               <Border Width="1" Height="18" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
-              <Button Classes="win-caption" Click="OnMinimizeClick" ToolTip.Tip="最小化">
-                <Viewbox Width="15" Height="15">
+              <Button Classes="win-caption" Focusable="False" Click="OnMinimizeClick" ToolTip.Tip="最小化">
+                <Viewbox Width="15" Height="15" IsHitTestVisible="False">
                   <Canvas Width="16" Height="16">
                     <Path Data="M3 8h10" Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
                           StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
                   </Canvas>
                 </Viewbox>
               </Button>
-              <Button Classes="win-caption" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
-                <Viewbox Width="15" Height="15">
+              <Button Classes="win-caption" Focusable="False" Click="OnMaximizeRestoreClick" ToolTip.Tip="最大化 / 还原">
+                <Viewbox Width="15" Height="15" IsHitTestVisible="False">
                   <Canvas Width="16" Height="16">
                     <Rectangle Canvas.Left="3.5" Canvas.Top="3.5" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5"
                                Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
                   </Canvas>
                 </Viewbox>
               </Button>
-              <Button Classes="win-caption win-close" Click="OnCloseClick" ToolTip.Tip="关闭">
-                <Viewbox Width="15" Height="15">
+              <Button Classes="win-caption win-close" Focusable="False" ClickMode="Press" Click="OnCloseClick" ToolTip.Tip="关闭">
+                <Viewbox Width="15" Height="15" IsHitTestVisible="False">
                   <Canvas Width="16" Height="16">
                     <Path Data="M4 4l8 8M12 4l-8 8" Fill="Transparent" Stretch="None" Stroke="{Binding $parent[Button].Foreground}"
                           StrokeThickness="1.35" StrokeLineCap="Round" StrokeJoin="Round" />
@@ -264,7 +264,8 @@
               <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12"
                          Foreground="{DynamicResource Brush.TextPrimary}"
                          TextWrapping="Wrap" VerticalAlignment="Center" />
-              <Button Grid.Column="4" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
+              <Button Grid.Column="4" Classes="ghost" Width="20" Height="20" Padding="0" CornerRadius="4"
+                      Focusable="False" ClickMode="Press"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       VerticalAlignment="Center"
                       Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DismissToastCommand}"

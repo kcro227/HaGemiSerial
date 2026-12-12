@@ -123,7 +123,8 @@
                         <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
                                    Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
                                    IsHitTestVisible="False" />
-                        <Button Name="TabCloseBtn" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
+                        <Button Name="TabCloseBtn" Classes="ghost" Width="20" Height="20" Padding="0" CornerRadius="4"
+                                Focusable="False" ClickMode="Press"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                 VerticalAlignment="Center"
                                 Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"

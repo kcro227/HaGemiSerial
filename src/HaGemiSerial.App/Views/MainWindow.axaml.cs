@@ -365,7 +365,11 @@ public partial class MainWindow : Window
             : WindowState.Maximized;
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        Close();
+    }
 
     public void SetSidebarSashHighlighted(bool highlighted)
     {
