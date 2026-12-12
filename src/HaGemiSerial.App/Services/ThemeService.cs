@@ -43,6 +43,14 @@ public static class ThemeService
             "#1E1E1E", "#252526", "#0E639C"),
         new("VS Code Light+", "经典浅色", false, "TechBlue", AppBackdropMode.Solid, 0.96,
             "#FFFFFF", "#F3F3F3", "#007ACC"),
+        new("VS Code Dark+ Glass", "VS Code 深色毛玻璃", true, "TechBlue", AppBackdropMode.Acrylic, 0.80,
+            "#1E1E1E", "#252526", "#0E639C",
+            DeepOverrideHex: "#181818", SidebarOverrideHex: "#252526", EditorOverrideHex: "#1E1E1E",
+            TitlebarOverrideHex: "#323233", CardOverrideHex: "#1E1E1E"),
+        new("VS Code Light+ Glass", "VS Code 浅色毛玻璃", false, "TechBlue", AppBackdropMode.Acrylic, 0.82,
+            "#FFFFFF", "#F3F3F3", "#007ACC",
+            DeepOverrideHex: "#F3F3F3", SidebarOverrideHex: "#F5F5F5", EditorOverrideHex: "#FFFFFF",
+            TitlebarOverrideHex: "#E4E4E4", CardOverrideHex: "#FFFFFF"),
         new("iOS Liquid Glass (Dark)", "iPhone 深色毛玻璃", true, "iOSBlue", AppBackdropMode.Acrylic, 0.78,
             "#151922", "#1C212D", "#0A84FF",
             DeepOverrideHex: "#10131A", SidebarOverrideHex: "#1B202C", EditorOverrideHex: "#141821",
@@ -76,6 +84,14 @@ public static class ThemeService
 
     public static string ResolveEditorBackgroundHex(AppSettings settings)
     {
+        var hasBgImage = !string.IsNullOrWhiteSpace(settings.BackgroundImagePath)
+                         && File.Exists(settings.BackgroundImagePath);
+        if (settings.BackdropMode != AppBackdropMode.Solid || hasBgImage)
+        {
+            // Parent Border already paints translucent Brush.BgEditor; avoid double-alpha muddiness
+            return "#00000000";
+        }
+
         var preset = FindThemePreset(settings.ThemePreset);
         if (!string.IsNullOrWhiteSpace(preset?.EditorOverrideHex))
         {

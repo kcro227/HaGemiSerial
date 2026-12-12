@@ -24,6 +24,8 @@ internal enum VisualVerificationScene
     FilesEmpty,
     SettingsTheme,
     OceanGlassSettings,
+    VsCodeDarkGlass,
+    RoseQuartzGlass,
 }
 
 internal sealed class VisualVerificationOptions
@@ -144,7 +146,7 @@ internal sealed class VisualVerificationOptions
         MainWindowViewModel viewModel,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme or VisualVerificationScene.OceanGlassSettings))
+        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme or VisualVerificationScene.OceanGlassSettings or VisualVerificationScene.VsCodeDarkGlass or VisualVerificationScene.RoseQuartzGlass))
         {
             viewModel.AddNewSession();
         }
@@ -161,6 +163,16 @@ internal sealed class VisualVerificationOptions
         {
             viewModel.SelectActivityCommand.Execute("5");
             viewModel.SelectThemePreset("Ocean Glass");
+        }
+        else if (Scene == VisualVerificationScene.VsCodeDarkGlass)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
+            viewModel.SelectThemePreset("VS Code Dark+ Glass");
+        }
+        else if (Scene == VisualVerificationScene.RoseQuartzGlass)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
+            viewModel.SelectThemePreset("Rose Quartz Glass");
         }
 
         if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
