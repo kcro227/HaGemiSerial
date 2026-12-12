@@ -20,6 +20,7 @@ internal sealed class TabDragSplitController
     private Border? _dragTabBorder;
     private Point _tabDragStart;
     private bool _tabDragActive;
+    private bool _releasingOwnCapture;
 
     public TabDragSplitController(
         Control hostView,
@@ -58,6 +59,8 @@ internal sealed class TabDragSplitController
         _dragTabBorder = tabBorder;
         _tabDragStart = e.GetPosition(_hostView);
         _tabDragActive = false;
+        // Capture immediately on press so fast downward flicks off the 22px tab pill never miss PointerMoved
+        e.Pointer.Capture(tabBorder);
         e.Handled = true;
     }
 
@@ -70,6 +73,7 @@ internal sealed class TabDragSplitController
 
         if (!e.GetCurrentPoint(_hostView).Properties.IsLeftButtonPressed)
         {
+            ReleaseOwnCapture(e.Pointer);
             ResetDragState();
             return;
         }
@@ -77,14 +81,13 @@ internal sealed class TabDragSplitController
         var localPos = e.GetPosition(_hostView);
         if (!_tabDragActive)
         {
-            if (Math.Abs(localPos.X - _tabDragStart.X) < 10 && Math.Abs(localPos.Y - _tabDragStart.Y) < 10)
+            if (Math.Abs(localPos.X - _tabDragStart.X) < 8 && Math.Abs(localPos.Y - _tabDragStart.Y) < 8)
             {
                 return;
             }
 
             _tabDragActive = true;
             tabBorder.Opacity = 0.45;
-            e.Pointer.Capture(tabBorder);
         }
 
         var splitHost = FindWorkspaceSplitHost();
@@ -106,19 +109,40 @@ internal sealed class TabDragSplitController
         var splitHost = FindWorkspaceSplitHost();
 
         RestoreTabVisual();
-        if (wasDragging)
+        // Release capture under _releasingOwnCapture guard so synchronous PointerCaptureLost
+        // NEVER wipes WorkspaceSplitHost's pending drop target before CommitCrossPaneTabDrag() runs!
+        ReleaseOwnCapture(e.Pointer);
+
+        if (wasDragging && splitHost is not null && splitHost.CommitCrossPaneTabDrag())
         {
-            e.Pointer.Capture(null);
-            if (splitHost is not null && splitHost.CommitCrossPaneTabDrag())
-            {
-                e.Handled = true;
-            }
+            e.Handled = true;
         }
     }
 
-    public void OnTabPointerCaptureLost() => ResetDragState();
+    public void OnTabPointerCaptureLost()
+    {
+        if (_releasingOwnCapture)
+        {
+            return;
+        }
+
+        ResetDragState();
+    }
 
     public void StopAnimation() => FindWorkspaceSplitHost()?.CancelCrossPaneTabDrag();
+
+    private void ReleaseOwnCapture(IPointer pointer)
+    {
+        _releasingOwnCapture = true;
+        try
+        {
+            pointer.Capture(null);
+        }
+        finally
+        {
+            _releasingOwnCapture = false;
+        }
+    }
 
     private void ResetDragState()
     {
