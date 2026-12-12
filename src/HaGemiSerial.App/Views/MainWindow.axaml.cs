@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using HaGemiSerial.App.ViewModels;
 
 namespace HaGemiSerial.App.Views;
@@ -36,9 +37,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private static bool IsInsideButton(object? source)
+    {
+        for (var visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
+        {
+            if (visual is Button)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && e.Source is not Button)
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && !IsInsideButton(e.Source))
         {
             BeginMoveDrag(e);
         }
@@ -46,7 +60,7 @@ public partial class MainWindow : Window
 
     private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is Button)
+        if (IsInsideButton(e.Source))
         {
             return;
         }

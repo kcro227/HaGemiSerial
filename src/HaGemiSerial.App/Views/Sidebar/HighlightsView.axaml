@@ -48,8 +48,8 @@
       <Grid ColumnDefinitions="68,8,*">
         <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.BufferSize}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
         <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                 Text="{Binding RingBufferCapacity}"
-                 ToolTip.Tip="10,000 ~ 500,000" />
+                 Text="{Binding RingBufferSizeMb}"
+                 ToolTip.Tip="1 ~ 256 MB" />
       </Grid>
       <Grid ColumnDefinitions="68,8,*">
         <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.RefreshCap}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />

@@ -92,7 +92,11 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:SessionDocumentViewModel">
-                    <Border Classes="feiyu-tab" Classes.active="{Binding IsActiveTab}">
+                    <Border Classes="feiyu-tab" Classes.active="{Binding IsActiveTab}"
+                            PointerPressed="OnTabPointerPressed"
+                            PointerMoved="OnTabPointerMoved"
+                            PointerReleased="OnTabPointerReleased"
+                            PointerCaptureLost="OnTabPointerCaptureLost">
                       <Border.ContextMenu>
                         <ContextMenu>
                           <MenuItem Header="{Binding OpenCloseButtonLabel}" Command="{Binding ToggleConnectionCommand}" />
@@ -442,6 +446,16 @@
           </ItemsControl>
         </ScrollViewer>
       </Grid>
+    </Border>
+
+    <!-- Tab Drag-to-Split Visual Drop Hint Overlay -->
+    <Border Name="SplitDropOverlay" IsVisible="False" IsHitTestVisible="False"
+            HorizontalAlignment="Right" Width="280" Margin="0,48,8,12"
+            Background="#24007ACC" BorderBrush="{DynamicResource Brush.Focus}"
+            BorderThickness="2" CornerRadius="10" ZIndex="50">
+      <TextBlock Name="SplitDropHintText" Text="松开向右分栏"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
     </Border>
   </Panel>
 </UserControl>

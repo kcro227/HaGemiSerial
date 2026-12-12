@@ -87,8 +87,15 @@ public sealed record AppSettings
     public string TerminalFontFamily { get; init; } = "Cascadia Mono, Consolas, Courier New";
     public double TerminalFontSize { get; init; } = 13.0;
     public int RingBufferCapacity { get; init; } = 200_000;
+    public int RingBufferSizeMb { get; init; } = 64;
     public double LeftDrawerWidth { get; init; } = 300.0;
     public bool? SidebarWidthUser { get; init; }
+    public bool IsLeftDrawerOpen { get; init; } = true;
+    public double TxPaneHeight { get; init; } = 124.0;
+    public bool IsTxPaneCollapsed { get; init; }
+    public double WindowWidth { get; init; } = 1280.0;
+    public double WindowHeight { get; init; } = 800.0;
+    public bool IsWindowMaximized { get; init; }
     public bool IsFocusMode { get; init; }
 
     // FeiyuSerial Display view settings

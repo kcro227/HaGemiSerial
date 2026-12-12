@@ -91,8 +91,14 @@
   <sys:String x:Key="Loc.Draft.Hardware">硬件 RTS/CTS</sys:String>
 
   <!-- Merged Parameters & Signals -->
-  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">参数与信号线</sys:String>
+  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">参数</sys:String>
   <sys:String x:Key="Loc.Connections.DtrHint">DTR 拉高可能复位目标板。</sys:String>
+  <sys:String x:Key="Loc.Framing.NewLine">按换行断帧</sys:String>
+  <sys:String x:Key="Loc.Framing.Timeout">按空闲断帧</sys:String>
+  <sys:String x:Key="Loc.Framing.FixedLength">定长分帧</sys:String>
+  <sys:String x:Key="Loc.Framing.Delimiter">帧头/帧尾分帧</sys:String>
+  <sys:String x:Key="Loc.Framing.None">原始流</sys:String>
+  <sys:String x:Key="Loc.Framing.Hint">无换行且无空闲间隔时，按 100ms / 16KiB 断帧。</sys:String>
 
   <!-- Display & Keyword Rules -->
   <sys:String x:Key="Loc.Display.Title">显示</sys:String>
@@ -107,7 +113,7 @@
   <sys:String x:Key="Loc.Display.ShowTxInRx">收发都显示</sys:String>
   <sys:String x:Key="Loc.Display.TxMark">发送标记</sys:String>
   <sys:String x:Key="Loc.Display.RxMark">接收标记</sys:String>
-  <sys:String x:Key="Loc.Display.BufferSize">缓冲区(行)</sys:String>
+  <sys:String x:Key="Loc.Display.BufferSize">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Display.RefreshCap">刷新上限</sys:String>
   <sys:String x:Key="Loc.Display.ContentSection">接收区显示内容</sys:String>
   <sys:String x:Key="Loc.Display.EncodingHint">编码改动只对新数据生效；按新编码重看需先清空接收区。</sys:String>
@@ -179,6 +185,6 @@
   <sys:String x:Key="Loc.Settings.UiFont">UI 字体</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFont">终端等宽字体</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFontSize">终端字号</sys:String>
-  <sys:String x:Key="Loc.Settings.RingBuffer">缓冲区大小(行)</sys:String>
+  <sys:String x:Key="Loc.Settings.RingBuffer">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
 </ResourceDictionary>

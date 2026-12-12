@@ -116,7 +116,7 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="2">
               <TextBlock Text="{DynamicResource Loc.Settings.RingBuffer}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding RingBufferCapacity}" />
+              <TextBox Classes="compact" Text="{Binding RingBufferSizeMb}" ToolTip.Tip="1 ~ 256 MB" />
             </StackPanel>
           </Grid>
         </StackPanel>

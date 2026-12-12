@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
+using HaGemiSerial.Core.Framing;
 using HaGemiSerial.Core.Models;
 
 namespace HaGemiSerial.App.Views;
@@ -54,6 +55,11 @@ public sealed class DraftChoiceTemplate : IDataTemplate
             SerialParity.Even => "Loc.Draft.Even",
             SerialFlowControl.XOnXOff => "Loc.Draft.Software",
             SerialFlowControl.RtsCts => "Loc.Draft.Hardware",
+            FramingMode.NewLine => "Loc.Framing.NewLine",
+            FramingMode.Timeout => "Loc.Framing.Timeout",
+            FramingMode.FixedLength => "Loc.Framing.FixedLength",
+            FramingMode.Delimiter => "Loc.Framing.Delimiter",
+            FramingMode.None => "Loc.Framing.None",
             "自定义…" => "Loc.Draft.CustomOption",
             _ => null
         };

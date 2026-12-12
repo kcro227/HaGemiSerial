@@ -74,7 +74,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         SerialPortInfo? initialPort,
         SerialPortSettings initialSettings,
         FramingOptions initialFraming,
-        int ringBufferCapacity,
+        int ringBufferSizeMb,
         HighlightEngine highlightEngine,
         ProtocolParserEngine protocolParser,
         AutoResponderService autoResponder,
@@ -123,7 +123,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
         _session = new Lazy<SerialSession>(() =>
         {
-            var buffer = new SlabRingBuffer(Math.Clamp(ringBufferCapacity, 10_000, 500_000), 1024 * 1024, 32);
+            var mb = Math.Clamp(ringBufferSizeMb, 1, 256);
+            var slabSize = mb == 1 ? 512 * 1024 : 1024 * 1024;
+            var slabCount = mb == 1 ? 2 : mb;
+            var maxFrames = Math.Clamp(mb * 4096, 16_384, 500_000);
+            var buffer = new SlabRingBuffer(maxFrames, slabSize, slabCount);
             var session = new SerialSession(CreateTransport, buffer, BuildFramingOptions(), hotPlugMonitor);
             session.StateChanged += (_, _) => Dispatcher.UIThread.Post(() => UpdateConnectionState(session.State));
             session.PinStatesChanged += (_, pins) => Dispatcher.UIThread.Post(() => ApplyPinStates(pins));
@@ -185,28 +189,27 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             _ => SerialStopBits.One,
         };
     }
-    public string PortDetailsText
-    {
-        get
-        {
-            if (SelectedPort is not { } port)
-            {
-                return "未检测到串口";
-            }
+    public string PortDetailsText => FormatPortDetails(SelectedPort);
 
-            var kind = !string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid)
-                ? "USB"
-                : "串口";
-            var details = new List<string> { $"{port.PortName} [{kind}]" };
-            if (!string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid))
-            {
-                details.Add($"VID:PID {port.VidPidDisplay}");
-            }
-            if (!string.IsNullOrWhiteSpace(port.Manufacturer)) details.Add($"厂商 {port.Manufacturer}");
-            if (!string.IsNullOrWhiteSpace(port.ProductName)) details.Add($"产品 {port.ProductName}");
-            if (!string.IsNullOrWhiteSpace(port.SerialNumber)) details.Add($"序列号 {port.SerialNumber}");
-            return string.Join(' ', details);
+    public static string FormatPortDetails(SerialPortInfo? port)
+    {
+        if (port is null)
+        {
+            return LocalizationService.IsChinese ? "未检测到串口" : "No serial ports detected";
         }
+
+        var kind = !string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid)
+            ? "USB"
+            : (LocalizationService.IsChinese ? "串口" : "Serial");
+        var details = new List<string> { $"{port.PortName} [{kind}]" };
+        if (!string.IsNullOrWhiteSpace(port.Vid) && !string.IsNullOrWhiteSpace(port.Pid))
+        {
+            details.Add($"VID:PID {port.VidPidDisplay}");
+        }
+        if (!string.IsNullOrWhiteSpace(port.Manufacturer)) details.Add($"{(LocalizationService.IsChinese ? "厂商" : "Vendor")} {port.Manufacturer}");
+        if (!string.IsNullOrWhiteSpace(port.ProductName)) details.Add($"{(LocalizationService.IsChinese ? "产品" : "Product")} {port.ProductName}");
+        if (!string.IsNullOrWhiteSpace(port.SerialNumber)) details.Add($"{(LocalizationService.IsChinese ? "序列号" : "SN")} {port.SerialNumber}");
+        return string.Join(' ', details);
     }
     [ObservableProperty] private string _selectedBaudPreset = "115200";
     [ObservableProperty] private string _customBaudText = "115200";

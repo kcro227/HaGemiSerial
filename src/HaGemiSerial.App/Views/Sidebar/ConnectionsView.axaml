@@ -159,7 +159,7 @@
             <Grid ColumnDefinitions="*,6,Auto">
               <ComboBox Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch"
                         ItemsSource="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).AvailablePorts}"
-                        SelectedItem="{Binding SelectedPort}">
+                        SelectedItem="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarSelectedPort}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="models:SerialPortInfo">
                     <TextBlock Text="{Binding FriendlyName}" FontSize="12" TextTrimming="CharacterEllipsis" />
@@ -190,13 +190,14 @@
             <!-- Hardware details card -->
             <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                     BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="0,8,0,9">
-              <TextBlock Text="{Binding PortDetailsText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+              <TextBlock Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarPortDetailsText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
                          LineHeight="17.6" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
             </Border>
 
             <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Height="26" Margin="0,2,0,7" Command="{Binding ToggleConnectionCommand}"
-                    Content="{Binding OpenCloseButtonLabel}" />
+                    Height="26" Margin="0,2,0,7"
+                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarToggleConnectionCommand}"
+                    Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarOpenCloseButtonLabel}" />
 
             <TextBlock Text="{Binding ConnectionErrorText}" FontSize="11" Foreground="#F14C4C" TextWrapping="Wrap"
                        IsVisible="{Binding ConnectionErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -309,6 +310,7 @@
             <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,*">
               <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Connections.FramingMode}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,3"
+                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.FramingModes}" SelectedItem="{Binding FramingMode}" />
 
               <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Connections.TimeoutMs}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -323,7 +325,7 @@
               <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Connections.FooterHex}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" Margin="0,3" Text="{Binding FramingFooterHex}" />
             </Grid>
-            <TextBlock Text="无换行且无空闲间隔时，按 100ms / 16KiB 断帧。" FontSize="11" TextWrapping="Wrap"
+            <TextBlock Text="{DynamicResource Loc.Framing.Hint}" FontSize="11" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.TextMuted}" Margin="0,4,0,0" />
           </StackPanel>
         </Expander>

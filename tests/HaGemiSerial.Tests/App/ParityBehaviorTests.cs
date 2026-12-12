@@ -322,4 +322,63 @@ public sealed class ParityBehaviorTests
         Assert.Null(whole4);
         Assert.Empty(spans);
     }
+
+    [Fact]
+    public async Task SidebarSwitchPort_OpensNewTabWithoutClosingPrevious_AndPersistsLayoutAndBufferMb()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-v015-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+
+        try
+        {
+            await using (var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock LB", IsMock = true },
+                new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2M", IsMock = true },
+            ]))
+            {
+                ws.RingBufferSizeMb = 96;
+                ws.UpdateTxLayout(188, isCollapsed: false);
+                Assert.Equal(96, ws.CurrentSettings.RingBufferSizeMb);
+
+                // Open first port (MOCK-LB)
+                ws.SidebarSelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-LB");
+                await ws.SidebarToggleConnectionAsync();
+                Assert.Single(ws.Sessions);
+                var first = ws.ActiveSession!;
+                Assert.True(first.IsConnected);
+                Assert.Equal("MOCK-LB", first.SelectedPort?.PortName);
+
+                // Switch sidebar port to MOCK-2M and open: must open a NEW tab without closing MOCK-LB!
+                ws.SidebarSelectedPort = ws.AvailablePorts.First(p => p.PortName == "MOCK-2M");
+                Assert.Equal("MOCK-LB", first.SelectedPort?.PortName); // Old session untouched
+                await ws.SidebarToggleConnectionAsync();
+
+                Assert.Equal(2, ws.Sessions.Count);
+                Assert.True(first.IsConnected); // Old port stays open!
+                Assert.True(ws.ActiveSession!.IsConnected);
+                Assert.Equal("MOCK-2M", ws.ActiveSession.SelectedPort?.PortName);
+
+                // Drag-to-split right moves active tab into secondary pane
+                ws.MoveOrSplitTabToPane(ws.ActiveSession, toSecondaryPane: true);
+                Assert.True(ws.IsSplitActive);
+                Assert.Contains(ws.ActiveSession, ws.SecondaryGroup.Tabs);
+            }
+
+            await using (var reloaded = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock LB", IsMock = true },
+            ]))
+            {
+                Assert.Equal(96, reloaded.RingBufferSizeMb);
+                Assert.Equal(188, reloaded.TxPaneHeight);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
 }

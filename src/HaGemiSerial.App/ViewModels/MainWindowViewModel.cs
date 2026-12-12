@@ -14,6 +14,7 @@ using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Mock;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Sessions;
 using HaGemiSerial.Protocols.Automation;
 using HaGemiSerial.Protocols.Parsing;
 using HaGemiSerial.Transports.Win32;
@@ -104,6 +105,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _terminalFontFamily = _settings.TerminalFontFamily;
         _terminalFontSize = _settings.TerminalFontSize;
         _ringBufferCapacity = _settings.RingBufferCapacity;
+        _ringBufferSizeMb = Math.Clamp(_settings.RingBufferSizeMb, 1, 256);
+        _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;
+        _txPaneHeight = Math.Clamp(_settings.TxPaneHeight, 64.0, 480.0);
+        _isTxPaneCollapsed = _settings.IsTxPaneCollapsed;
+        _savedWindowWidth = Math.Clamp(_settings.WindowWidth, 720.0, 3840.0);
+        _savedWindowHeight = Math.Clamp(_settings.WindowHeight, 480.0, 2160.0);
+        _savedWindowMaximized = _settings.IsWindowMaximized;
         _displayEncoding = _settings.EncodingName switch
         {
             "gbk" => "GBK / GB18030",
@@ -214,6 +222,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         // Enumerate real Win32 COM ports + Mock stress ports
         RefreshAvailablePorts();
+        SyncSidebarSelectedPortFromActive();
 
         // Start WM_DEVICECHANGE hot-plug monitoring
         if (_hotPlugMonitor is not null)
@@ -327,9 +336,192 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         "None" => Stretch.None,
         _ => Stretch.UniformToFill,
     };
+    // Layout persistence state
+    [ObservableProperty] private double _txPaneHeight = 124.0;
+    [ObservableProperty] private bool _isTxPaneCollapsed;
+    private double _savedWindowWidth = 1280.0;
+    private double _savedWindowHeight = 800.0;
+    private bool _savedWindowMaximized;
+
+    // Sidebar independent port selector (FeiyuSerial behavior: switching port opens a new tab without closing the active port)
+    private bool _syncingSidebarPort;
+    [ObservableProperty] private SerialPortInfo? _sidebarSelectedPort;
+
+    public string SidebarOpenCloseButtonLabel
+    {
+        get
+        {
+            var picked = SidebarSelectedPort?.PortName;
+            if (!string.IsNullOrWhiteSpace(picked))
+            {
+                var existing = Sessions.FirstOrDefault(s =>
+                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                if (existing is not null && existing.IsConnected)
+                {
+                    return existing == ActiveSession
+                        ? (LocalizationService.IsChinese ? "关闭串口" : "Close Port")
+                        : (LocalizationService.IsChinese ? $"切到 {picked}" : $"Focus {picked}");
+                }
+
+                return LocalizationService.IsChinese ? "打开串口" : "Open Port";
+            }
+
+            return SidebarSession.OpenCloseButtonLabel;
+        }
+    }
+
+    public string SidebarPortDetailsText => SessionDocumentViewModel.FormatPortDetails(SidebarSelectedPort ?? SidebarSession.SelectedPort);
+
+    partial void OnSidebarSelectedPortChanged(SerialPortInfo? value)
+    {
+        if (!_syncingSidebarPort && value is not null)
+        {
+            // Only mutate SidebarSession.SelectedPort when it is NOT already connected;
+            // if the current tab is already open, keep it untouched so opening the new port creates a new tab!
+            if (!SidebarSession.IsConnected && SidebarSession.ConnectionState != SessionConnectionState.Reconnecting)
+            {
+                SidebarSession.SelectedPort = value;
+            }
+        }
+
+        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        OnPropertyChanged(nameof(SidebarPortDetailsText));
+    }
+
+    private void SyncSidebarSelectedPortFromActive()
+    {
+        _syncingSidebarPort = true;
+        try
+        {
+            var target = (ActiveSession ?? _idleDraft)?.SelectedPort ?? AvailablePorts.FirstOrDefault(p => !p.IsMock) ?? AvailablePorts.FirstOrDefault();
+            SidebarSelectedPort = target;
+        }
+        finally
+        {
+            _syncingSidebarPort = false;
+        }
+        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+        OnPropertyChanged(nameof(SidebarPortDetailsText));
+    }
+
+    [RelayCommand]
+    public async Task SidebarToggleConnectionAsync()
+    {
+        var picked = SidebarSelectedPort ?? SidebarSession.SelectedPort;
+        if (picked is null)
+        {
+            return;
+        }
+
+        // 1. Check if this port already has a session tab
+        var existing = Sessions.FirstOrDefault(s =>
+            string.Equals(s.SelectedPort?.PortName, picked.PortName, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            if (existing == ActiveSession)
+            {
+                await existing.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                // Activate existing tab; if closed, reopen it
+                if (PrimaryGroup.Tabs.Contains(existing))
+                {
+                    PrimaryGroup.ActiveTab = existing;
+                    _focusedGroup = PrimaryGroup;
+                }
+                else if (SecondaryGroup.Tabs.Contains(existing))
+                {
+                    SecondaryGroup.ActiveTab = existing;
+                    _focusedGroup = SecondaryGroup;
+                }
+                ActiveSession = existing;
+                if (!existing.IsConnected)
+                {
+                    await existing.ToggleConnectionCommand.ExecuteAsync(null);
+                }
+            }
+
+            OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+            return;
+        }
+
+        // 2. If current SidebarSession is already connected to a DIFFERENT port,
+        //    create a brand-new session for the newly picked port and open it WITHOUT closing the old one!
+        if (SidebarSession.IsConnected || SidebarSession.ConnectionState == SessionConnectionState.Reconnecting)
+        {
+            var newDoc = CreateDraft(picked, settingsSource: SidebarSession);
+            AddToGroup(newDoc, _focusedGroup);
+            await newDoc.ToggleConnectionCommand.ExecuteAsync(null);
+            OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+            return;
+        }
+
+        // 3. Otherwise open in place on the current draft/closed session
+        SidebarSession.SelectedPort = picked;
+        await SidebarSession.ToggleConnectionCommand.ExecuteAsync(null);
+        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
+    }
+
+    public void MoveOrSplitTabToPane(SessionDocumentViewModel tab, bool toSecondaryPane)
+    {
+        if (toSecondaryPane)
+        {
+            if (!IsSplitActive)
+            {
+                OnGroupSplitTabRight(PrimaryGroup, tab);
+                return;
+            }
+
+            if (PrimaryGroup.Tabs.Remove(tab))
+            {
+                if (PrimaryGroup.ActiveTab == tab)
+                {
+                    PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
+                }
+                SecondaryGroup.Tabs.Add(tab);
+                SecondaryGroup.ActiveTab = tab;
+                _focusedGroup = SecondaryGroup;
+                ActiveSession = tab;
+            }
+        }
+        else if (SecondaryGroup.Tabs.Remove(tab))
+        {
+            if (SecondaryGroup.ActiveTab == tab)
+            {
+                SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
+            }
+            PrimaryGroup.Tabs.Add(tab);
+            PrimaryGroup.ActiveTab = tab;
+            _focusedGroup = PrimaryGroup;
+            ActiveSession = tab;
+            if (SecondaryGroup.Tabs.Count == 0)
+            {
+                IsSplitActive = false;
+            }
+        }
+    }
+
+    public void UpdateTxLayout(double height, bool isCollapsed)
+    {
+        var clamped = Math.Clamp(height, 64.0, 480.0);
+        if (Math.Abs(TxPaneHeight - clamped) > 0.5)
+        {
+            TxPaneHeight = clamped;
+        }
+        if (IsTxPaneCollapsed != isCollapsed)
+        {
+            IsTxPaneCollapsed = isCollapsed;
+        }
+        _sidebarSettingsSaveTimer.Stop();
+        _sidebarSettingsSaveTimer.Start();
+    }
+
     [ObservableProperty] private string _terminalFontFamily;
     [ObservableProperty] private double _terminalFontSize;
     [ObservableProperty] private int _ringBufferCapacity;
+    [ObservableProperty] private int _ringBufferSizeMb = 64;
     [ObservableProperty] private string _settingsStatusMessage = string.Empty;
 
     // Display View Settings (FeiyuSerial Display Panel)
@@ -441,11 +633,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
 
         _hostWindow = window;
+        if (App.VisualVerification is null)
+        {
+            if (_savedWindowWidth >= 720 && _savedWindowHeight >= 480)
+            {
+                window.Width = _savedWindowWidth;
+                window.Height = _savedWindowHeight;
+            }
+
+            if (_savedWindowMaximized)
+            {
+                window.WindowState = WindowState.Maximized;
+            }
+        }
+
         _hostWindowSizeChanged = (_, e) =>
         {
             if (_settings.SidebarWidthUser != true)
             {
                 ApplyAdaptiveSidebarWidth(e.NewSize.Width);
+            }
+
+            if (App.VisualVerification is null && window.WindowState == WindowState.Normal
+                && e.NewSize.Width >= 720 && e.NewSize.Height >= 480)
+            {
+                _savedWindowWidth = Math.Round(e.NewSize.Width);
+                _savedWindowHeight = Math.Round(e.NewSize.Height);
+                _sidebarSettingsSaveTimer.Stop();
+                _sidebarSettingsSaveTimer.Start();
             }
         };
         window.SizeChanged += _hostWindowSizeChanged;
@@ -496,6 +711,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
 
         NotifyStatusBarProperties();
+        SyncSidebarSelectedPortFromActive();
     }
 
     partial void OnSelectedThemePresetChanged(string value)
@@ -544,12 +760,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ApplyAndNotifyTheme();
         SaveSettingsQuietly();
     }
-    partial void OnRingBufferCapacityChanged(int value)
+    partial void OnRingBufferSizeMbChanged(int value)
     {
-        var clamped = Math.Clamp(value, 10_000, 500_000);
+        var clamped = Math.Clamp(value, 1, 256);
         if (clamped != value)
         {
-            RingBufferCapacity = clamped;
+            RingBufferSizeMb = clamped;
             return;
         }
         SaveSettingsQuietly();
@@ -739,6 +955,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(StatusIsConnected));
         OnPropertyChanged(nameof(StatusIsLoggingToDisk));
         OnPropertyChanged(nameof(StatusLoggedBytesText));
+        OnPropertyChanged(nameof(SidebarOpenCloseButtonLabel));
     }
 
     [RelayCommand]
@@ -799,8 +1016,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     // versus the reference (golden titlebar occupies rows 0..37 and the body begins at y=38).
     public Avalonia.Thickness WindowFrameBorderThickness => IsWindowMaximized ? default : new Avalonia.Thickness(0);
 
-    partial void OnIsLeftDrawerOpenChanged(bool value) => OnPropertyChanged(nameof(ShowSidebar));
-    partial void OnIsWindowMaximizedChanged(bool value) => OnPropertyChanged(nameof(WindowFrameBorderThickness));
+    partial void OnIsLeftDrawerOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSidebar));
+        _sidebarSettingsSaveTimer.Stop();
+        _sidebarSettingsSaveTimer.Start();
+    }
+    partial void OnIsWindowMaximizedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WindowFrameBorderThickness));
+        if (App.VisualVerification is null)
+        {
+            _savedWindowMaximized = value;
+            _sidebarSettingsSaveTimer.Stop();
+            _sidebarSettingsSaveTimer.Start();
+        }
+    }
     partial void OnCommandPaletteQueryChanged(string value) => RefreshFilteredPaletteCommands();
     partial void OnQuickCommandSearchQueryChanged(string value) => RefreshFilteredQuickCommands();
 
@@ -1790,7 +2021,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             port,
             settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
             settingsSource?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
-            RingBufferCapacity,
+            RingBufferSizeMb,
             _highlightEngine,
             _protocolParser,
             _autoResponder,
@@ -1800,6 +2031,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             OnCloseSessionRequested,
             preset);
 
+        sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.ImmediateRenderEnabled = IsUnlimitedRefreshCap;
         sessionVm.FirstOpened += OnFirstOpened;
         return sessionVm;
@@ -2038,6 +2270,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 TerminalFontFamily = TerminalFontFamily,
                 TerminalFontSize = TerminalFontSize,
                 RingBufferCapacity = RingBufferCapacity,
+                RingBufferSizeMb = RingBufferSizeMb,
                 EncodingName = DisplayEncoding switch
                 {
                     "GBK / GB18030" => "gbk",
@@ -2072,6 +2305,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 },
                 LeftDrawerWidth = SidebarWidth,
                 SidebarWidthUser = _settings.SidebarWidthUser ?? false,
+                IsLeftDrawerOpen = IsLeftDrawerOpen,
+                TxPaneHeight = TxPaneHeight,
+                IsTxPaneCollapsed = IsTxPaneCollapsed,
+                WindowWidth = _savedWindowWidth,
+                WindowHeight = _savedWindowHeight,
+                IsWindowMaximized = _savedWindowMaximized,
                 IsFocusMode = IsFocusMode,
                 DefaultPortSettings = (ActiveSession ?? _idleDraft)?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
                 DefaultFramingOptions = (ActiveSession ?? _idleDraft)?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,

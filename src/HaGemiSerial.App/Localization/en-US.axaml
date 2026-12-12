@@ -91,8 +91,14 @@
   <sys:String x:Key="Loc.Draft.Hardware">Hardware RTS/CTS</sys:String>
 
   <!-- Merged Parameters & Signals -->
-  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">Parameters &amp; Signals</sys:String>
+  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">Parameters</sys:String>
   <sys:String x:Key="Loc.Connections.DtrHint">Asserting DTR may reset the target board.</sys:String>
+  <sys:String x:Key="Loc.Framing.NewLine">Newline</sys:String>
+  <sys:String x:Key="Loc.Framing.Timeout">Idle timeout</sys:String>
+  <sys:String x:Key="Loc.Framing.FixedLength">Fixed length</sys:String>
+  <sys:String x:Key="Loc.Framing.Delimiter">Header / Footer</sys:String>
+  <sys:String x:Key="Loc.Framing.None">Raw stream</sys:String>
+  <sys:String x:Key="Loc.Framing.Hint">When neither newline nor idle gap occurs, splits at 100ms / 16KiB.</sys:String>
 
   <!-- Display & Keyword Rules -->
   <sys:String x:Key="Loc.Display.Title">Display</sys:String>
@@ -107,7 +113,7 @@
   <sys:String x:Key="Loc.Display.ShowTxInRx">Echo TX in RX</sys:String>
   <sys:String x:Key="Loc.Display.TxMark">TX Mark</sys:String>
   <sys:String x:Key="Loc.Display.RxMark">RX Mark</sys:String>
-  <sys:String x:Key="Loc.Display.BufferSize">Buffer (lines)</sys:String>
+  <sys:String x:Key="Loc.Display.BufferSize">Buffer (MB)</sys:String>
   <sys:String x:Key="Loc.Display.RefreshCap">FPS Limit</sys:String>
   <sys:String x:Key="Loc.Display.ContentSection">Receive Content</sys:String>
   <sys:String x:Key="Loc.Display.EncodingHint">Encoding changes apply to new data only; clear RX to re-decode.</sys:String>
@@ -179,6 +185,6 @@
   <sys:String x:Key="Loc.Settings.UiFont">UI Font</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFont">Terminal Mono Font</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFontSize">Font Size</sys:String>
-  <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (lines)</sys:String>
+  <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
 </ResourceDictionary>

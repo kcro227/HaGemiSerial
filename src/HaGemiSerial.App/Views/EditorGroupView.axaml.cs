@@ -31,6 +31,12 @@ public partial class EditorGroupView : UserControl
     private double _dragStartHeight;
     private double _dragStartSidebarWidth;
 
+    // Tab drag-to-split / cross-pane move state
+    private SessionDocumentViewModel? _dragTab;
+    private Point _tabDragStart;
+    private bool _tabDragActive;
+    private bool? _tabDropToSecondary;
+
     public EditorGroupView()
     {
         InitializeComponent();
@@ -136,6 +142,10 @@ public partial class EditorGroupView : UserControl
         ThemeService.ThemeUpdated += OnThemeUpdated;
         BindHistoryList();
         ApplyTerminalTheme();
+        if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+        {
+            TxBodyGrid.Height = Math.Clamp(mainVm.TxPaneHeight, 64, 480);
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -228,6 +238,12 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
+                break;
+            case nameof(SessionDocumentViewModel.IsTxCollapsed):
+                if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel vm)
+                {
+                    vm.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed);
+                }
                 break;
         }
     }
@@ -372,7 +388,106 @@ public partial class EditorGroupView : UserControl
             _activeSession.IsTxCollapsed = false;
             var maxH = Math.Max(100, Bounds.Height - 240);
             TxBodyGrid.Height = Math.Clamp(want, 64, maxH);
+            if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.UpdateTxLayout(TxBodyGrid.Height, isCollapsed: false);
+            }
         }
+    }
+
+    // Tab Drag-to-Split / Cross-Pane Move
+    private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || sender is not Border { DataContext: SessionDocumentViewModel tab })
+        {
+            return;
+        }
+
+        // Ignore clicks on the close button inside the tab
+        if (e.Source is Avalonia.Controls.PathIcon)
+        {
+            return;
+        }
+
+        _dragTab = tab;
+        _tabDragStart = e.GetPosition(this);
+        _tabDragActive = false;
+        _tabDropToSecondary = null;
+    }
+
+    private void OnTabPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragTab is null || sender is not Border tabBorder)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(this);
+        if (!_tabDragActive)
+        {
+            if (Math.Abs(pos.X - _tabDragStart.X) < 14 && Math.Abs(pos.Y - _tabDragStart.Y) < 14)
+            {
+                return;
+            }
+
+            _tabDragActive = true;
+            e.Pointer.Capture(tabBorder);
+        }
+
+        var isSecondary = _groupVm?.IsSecondaryPane == true;
+        var w = Math.Max(1, Bounds.Width);
+        if (!isSecondary)
+        {
+            var wantSplitRight = pos.X >= w * 0.55 || pos.Y >= 46;
+            _tabDropToSecondary = wantSplitRight ? true : null;
+            SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+            SplitDropOverlay.Width = Math.Max(160, w * 0.48);
+            SplitDropHintText.Text = LocalizationService.IsChinese ? "松开向右分栏" : "Drop to Split Right";
+            SplitDropOverlay.IsVisible = wantSplitRight;
+        }
+        else
+        {
+            var wantMoveLeft = pos.X < 24;
+            _tabDropToSecondary = wantMoveLeft ? false : null;
+            SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+            SplitDropOverlay.Width = Math.Max(160, w * 0.48);
+            SplitDropHintText.Text = LocalizationService.IsChinese ? "松开移回主栏" : "Drop to Move Left";
+            SplitDropOverlay.IsVisible = wantMoveLeft;
+        }
+    }
+
+    private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_dragTab is null)
+        {
+            return;
+        }
+
+        var tab = _dragTab;
+        var dropTarget = _tabDropToSecondary;
+        var wasDragging = _tabDragActive;
+
+        _dragTab = null;
+        _tabDragActive = false;
+        _tabDropToSecondary = null;
+        SplitDropOverlay.IsVisible = false;
+        if (wasDragging)
+        {
+            e.Pointer.Capture(null);
+            if (dropTarget.HasValue && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            {
+                mainVm.MoveOrSplitTabToPane(tab, dropTarget.Value);
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _dragTab = null;
+        _tabDragActive = false;
+        _tabDropToSecondary = null;
+        SplitDropOverlay.IsVisible = false;
     }
 
     private bool IsNearLeftSidebarJunction(Point splitterLocalPoint) =>
