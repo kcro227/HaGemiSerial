@@ -13,6 +13,16 @@ public sealed class HighlightEngine
     private sealed record CompiledRule(HighlightRule Rule, Regex? CompiledRegex, StringComparison Comparison);
 
     private volatile CompiledRule[] _compiledRules = [];
+    private volatile CompiledRule[] _filterRules = [];
+    private volatile bool _isEnabled = true;
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set => _isEnabled = value;
+    }
+
+    public bool HasActiveFilters => _isEnabled && _filterRules.Length > 0;
 
     public static IReadOnlyList<HighlightRule> CreateDefaultRules() =>
     [
@@ -74,17 +84,20 @@ public sealed class HighlightEngine
         },
     ];
 
-    public int ActiveRuleCount => _compiledRules.Length;
+    public int ActiveRuleCount => _isEnabled ? _compiledRules.Length + _filterRules.Length : 0;
 
-    public void UpdateRules(IEnumerable<HighlightRule> rules)
+    public void UpdateRules(IEnumerable<HighlightRule> rules, bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(rules);
+        _isEnabled = enabled;
 
-        var compiled = new List<CompiledRule>();
+        var compiledHighlights = new List<CompiledRule>();
+        var compiledFilters = new List<CompiledRule>();
         foreach (var rule in rules
             .Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern))
             .OrderByDescending(r => r.Priority))
         {
+            CompiledRule? entry = null;
             if (rule.MatchMode == HighlightMatchMode.Regex)
             {
                 try
@@ -96,7 +109,7 @@ public sealed class HighlightEngine
                     }
 
                     var rx = new Regex(rule.Pattern, opts, RegexTimeout);
-                    compiled.Add(new CompiledRule(rule, rx, StringComparison.Ordinal));
+                    entry = new CompiledRule(rule, rx, StringComparison.Ordinal);
                 }
                 catch (ArgumentException)
                 {
@@ -106,24 +119,87 @@ public sealed class HighlightEngine
             else
             {
                 var cmp = rule.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-                compiled.Add(new CompiledRule(rule, null, cmp));
+                entry = new CompiledRule(rule, null, cmp);
+            }
+
+            if (entry is null)
+            {
+                continue;
+            }
+
+            if (rule.Kind == HighlightRuleKind.Filter)
+            {
+                compiledFilters.Add(entry);
+            }
+            else
+            {
+                compiledHighlights.Add(entry);
             }
         }
 
-        _compiledRules = [.. compiled];
+        _compiledRules = [.. compiledHighlights];
+        _filterRules = [.. compiledFilters];
+    }
+
+    public void UpdateGroups(IEnumerable<HighlightRuleGroup> groups, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        var flat = new List<HighlightRule>();
+        var priority = 10_000;
+        foreach (var g in groups)
+        {
+            if (!g.IsEnabled)
+            {
+                continue;
+            }
+
+            foreach (var r in g.Rules)
+            {
+                if (r.IsEnabled)
+                {
+                    flat.Add(r with { GroupName = g.Name, Priority = priority-- });
+                }
+            }
+        }
+
+        UpdateRules(flat, enabled);
     }
 
     /// <summary>
     /// Evaluates active highlight rules against a single visible line string, writing spans into <paramref name="output"/>.
     /// </summary>
     public void EvaluateLine(string lineText, List<HighlightSpan> output, out HighlightRule? wholeLineRule)
+        => EvaluateLine(lineText, output, out wholeLineRule, out _);
+
+    public void EvaluateLine(string lineText, List<HighlightSpan> output, out HighlightRule? wholeLineRule, out bool isFilteredOut)
     {
         output.Clear();
         wholeLineRule = null;
+        isFilteredOut = false;
 
-        if (string.IsNullOrEmpty(lineText))
+        if (!_isEnabled || string.IsNullOrEmpty(lineText))
         {
             return;
+        }
+
+        var filters = _filterRules;
+        if (filters.Length > 0)
+        {
+            var matchedFilter = false;
+            for (var f = 0; f < filters.Length; f++)
+            {
+                if (MatchesRule(filters[f], lineText))
+                {
+                    matchedFilter = true;
+                    break;
+                }
+            }
+
+            if (!matchedFilter)
+            {
+                isFilteredOut = true;
+                return;
+            }
         }
 
         var rules = _compiledRules;
@@ -147,7 +223,7 @@ public sealed class HighlightEngine
                         continue;
                     }
 
-                    if (rule.Scope == HighlightScope.WholeLine)
+                    if (rule.Scope is HighlightScope.WholeLine or HighlightScope.WholeLineText)
                     {
                         wholeLineRule ??= rule;
                         continue;
@@ -185,7 +261,7 @@ public sealed class HighlightEngine
                     continue;
                 }
 
-                if (rule.Scope == HighlightScope.WholeLine)
+                if (rule.Scope is HighlightScope.WholeLine or HighlightScope.WholeLineText)
                 {
                     wholeLineRule ??= rule;
                     continue;
@@ -206,5 +282,22 @@ public sealed class HighlightEngine
                 }
             }
         }
+    }
+
+    private static bool MatchesRule(CompiledRule entry, string lineText)
+    {
+        if (entry.CompiledRegex is not null)
+        {
+            try
+            {
+                return entry.CompiledRegex.IsMatch(lineText);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
+        }
+
+        return lineText.IndexOf(entry.Rule.Pattern, 0, entry.Comparison) >= 0;
     }
 }

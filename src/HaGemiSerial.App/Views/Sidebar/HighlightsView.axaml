@@ -29,7 +29,8 @@
       <Grid ColumnDefinitions="64,8,*" IsVisible="{Binding IsCustomTimestampSelected}">
         <TextBlock Grid.Column="0" Text="模板" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
         <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                 Text="{Binding TimestampCustomTemplate}" />
+                 Text="{Binding TimestampCustomTemplate}"
+                 ToolTip.Tip="支持 %h %m %s %f %Y %M %D（直接按模板输出，不自动加中括号）" />
       </Grid>
 
       <CheckBox IsChecked="{Binding ShowGapMarker}" Content="间隔标记" FontSize="12.5" />
@@ -51,82 +52,216 @@
                   SelectedItem="{Binding RefreshCap}" />
       </Grid>
 
+      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+      <TextBlock Text="接收区显示内容" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
       <TextBlock Text="编码改动只对新数据生效；按新编码重看需先清空接收区。"
                  FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
 
-      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+      <!-- FeiyuSerial Keyword Rule Groups Panel (matches keyword-groups.png 1:1) -->
+      <StackPanel Spacing="8" Margin="0,4,0,0">
+        <TextBlock Text="关键词规则" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <!-- Keyword Highlight Rules (existing engine & CRUD) -->
-      <TextBlock Text="{DynamicResource Loc.Highlight.Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
-      <CheckBox IsChecked="{Binding FilterOnlyMatching}" Content="关键词过滤（仅显示命中规则的行）" FontSize="12" ToolTip.Tip="字节照常接收与计数，仅隐藏未命中规则的行" />
+        <CheckBox IsChecked="{Binding HighlightRulesEnabled}" Content="启用规则" FontSize="12.5" />
 
-      <WrapPanel Orientation="Horizontal">
-        <Button Classes="accent" Padding="9,4" Margin="0,0,5,5" FontSize="11.5"
-                Content="{DynamicResource Loc.Highlight.Add}" Command="{Binding AddHighlightRuleCommand}" />
-        <Button Classes="compact" Padding="9,4" Margin="0,0,5,5"
-                Content="应用" Command="{Binding ApplyHighlightRulesCommand}" />
-        <Button Classes="compact" Padding="8,4" Margin="0,0,5,5"
-                Content="{DynamicResource Loc.Highlight.Export}" Command="{Binding ExportHighlightRulesJsonCommand}" />
-        <Button Classes="compact" Padding="8,4" Margin="0,0,0,5"
-                Content="{DynamicResource Loc.Highlight.Import}" Command="{Binding ImportHighlightRulesJsonCommand}" />
-      </WrapPanel>
+        <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Height="28" Content="+ 新建分组" Command="{Binding AddHighlightGroupCommand}" />
 
-      <TextBlock Text="{Binding HighlightStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
-                 IsVisible="{Binding HighlightStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <!-- Inline Rule Editor (FeiyuSerial .editor-box) -->
+        <Border IsVisible="{Binding IsRuleEditorOpen}"
+                Background="{DynamicResource Brush.BgCardDark}"
+                BorderBrush="{DynamicResource Brush.BorderStrong}"
+                BorderThickness="1" CornerRadius="8" Padding="10">
+          <StackPanel Spacing="7">
+            <Grid ColumnDefinitions="46,6,*">
+              <TextBlock Grid.Column="0" Text="分组" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding HighlightRuleGroups}"
+                        SelectedItem="{Binding EditingRuleTargetGroup}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:HighlightRuleGroupViewModel">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </Grid>
 
-      <ItemsControl ItemsSource="{Binding HighlightRules}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:HighlightRuleItemViewModel">
-            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,7">
-              <StackPanel Spacing="5">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" Margin="0,0,4,0" />
-                  <TextBox Grid.Column="1" Classes="compact" Text="{Binding Name}" />
-                  <Button Grid.Column="2" Classes="ghost" Padding="4,1" ToolTip.Tip="提高优先级"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleUpCommand}" CommandParameter="{Binding}">
-                    <TextBlock Text="▲" FontSize="9" />
-                  </Button>
-                  <Button Grid.Column="3" Classes="ghost" Padding="4,1" ToolTip.Tip="降低优先级"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveHighlightRuleDownCommand}" CommandParameter="{Binding}">
-                    <TextBlock Text="▼" FontSize="9" />
-                  </Button>
-                  <Button Grid.Column="4" Classes="ghost" Padding="4,1"
-                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightRuleCommand}" CommandParameter="{Binding}">
-                    <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
-                  </Button>
-                </Grid>
+            <Grid ColumnDefinitions="46,6,*">
+              <TextBlock Grid.Column="0" Text="内容" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                       Text="{Binding EditingRulePattern}" PlaceholderText="ERROR 或 正则表达式" />
+            </Grid>
 
-                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding Pattern}" PlaceholderText="关键词或正则表达式" />
+            <Grid ColumnDefinitions="46,6,*">
+              <TextBlock Grid.Column="0" Text="类型" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:MainWindowViewModel.HighlightRuleKindOptions}"
+                        SelectedIndex="{Binding EditingRuleKindIndex}" />
+            </Grid>
 
-                <Grid ColumnDefinitions="*,4,*">
-                  <ComboBox Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch"
-                            ItemsSource="{x:Static vm:HighlightRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
-                  <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                            ItemsSource="{x:Static vm:HighlightRuleItemViewModel.Scopes}" SelectedItem="{Binding Scope}" />
-                </Grid>
+            <Grid ColumnDefinitions="46,6,Auto,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
+              <TextBlock Grid.Column="0" Text="颜色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <Border Grid.Column="2" Width="18" Height="18" CornerRadius="4"
+                      Background="{Binding EditingRuleColorBrush}"
+                      BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                      VerticalAlignment="Center" />
+              <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                       Text="{Binding EditingRuleColorHex}" PlaceholderText="#F14C4C" />
+            </Grid>
 
-                <Grid ColumnDefinitions="Auto,*,4,Auto,*">
-                  <Border Grid.Column="0" Width="14" Height="14" CornerRadius="3" Background="{Binding ForegroundSwatch}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                  <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ForegroundHex}" ToolTip.Tip="前景色 Hex" />
-                  <Border Grid.Column="3" Width="14" Height="14" CornerRadius="3" Background="{Binding BackgroundSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                  <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding BackgroundHex}" ToolTip.Tip="背景色 Hex" />
-                </Grid>
+            <!-- 9 Preset Swatches (FeiyuSerial PRESET_COLORS) -->
+            <Grid ColumnDefinitions="46,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
+              <TextBlock Grid.Column="0" Text="常用色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ItemsControl Grid.Column="2" ItemsSource="{x:Static vm:MainWindowViewModel.HighlightPresetColors}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Padding="0" Margin="0,0,5,3" Width="18" Height="18" CornerRadius="4"
+                            Background="{Binding}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                            ToolTip.Tip="{Binding}"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectPresetRuleColorCommand}"
+                            CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <CheckBox IsChecked="{Binding CaseSensitive}" Content="Aa" FontSize="11.5" ToolTip.Tip="区分大小写" />
-                  <CheckBox IsChecked="{Binding IsBold}" Content="加粗" FontSize="11.5" />
-                  <TextBox Classes="compact" Text="{Binding GroupName}" Width="90" PlaceholderText="分组" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <CheckBox IsChecked="{Binding EditingRuleCaseSensitive}" Content="区分大小写" FontSize="11.5" />
+              <CheckBox IsChecked="{Binding EditingRuleIsRegex}" Content="正则" FontSize="11.5" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="56,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
+              <TextBlock Grid.Column="0" Text="整行高亮" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:MainWindowViewModel.HighlightWholeLineOptions}"
+                        SelectedIndex="{Binding EditingRuleWholeLineIndex}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,6,*">
+              <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Height="26" Content="保存" Command="{Binding SaveRuleEditorCommand}" />
+              <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Height="26" Content="取消" Command="{Binding CancelRuleEditorCommand}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Empty hint when no groups exist -->
+        <TextBlock IsVisible="{Binding HasNoHighlightRuleGroups}"
+                   Text="还没有分组。点「新建分组」，例如按软件名建一个；多个分组可以同时打开。"
+                   FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+
+        <!-- Rule Groups Accordion List -->
+        <ItemsControl ItemsSource="{Binding HighlightRuleGroups}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:HighlightRuleGroupViewModel">
+              <Border Background="{DynamicResource Brush.BgCardDark}"
+                      BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="8" Padding="9,8" Margin="0,0,0,8">
+                <StackPanel Spacing="7">
+                  <!-- Group Header (Normal) -->
+                  <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsRenaming}">
+                    <Button Grid.Column="0" Classes="ghost" Padding="0,2" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleHighlightGroupCollapsedCommand}"
+                            CommandParameter="{Binding}">
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ChevronGlyph}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding RuleCountText}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" Content="启用" FontSize="12" VerticalAlignment="Center" />
+                  </Grid>
+
+                  <!-- Group Header (Inline Rename) -->
+                  <Grid ColumnDefinitions="*,4,Auto,4,Auto" IsVisible="{Binding IsRenaming}">
+                    <TextBox Grid.Column="0" Classes="compact" Text="{Binding RenameDraft}" />
+                    <Button Grid.Column="2" Classes="accent" Height="24" Padding="8,0" FontSize="11" Content="确定"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CommitRenameHighlightGroupCommand}"
+                            CommandParameter="{Binding}" />
+                    <Button Grid.Column="4" Classes="compact" Height="24" Padding="7,0" FontSize="11" Content="取消"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CancelRenameHighlightGroupCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+
+                  <!-- Group Body (Action Row + Compact Rule Cards) -->
+                  <StackPanel Spacing="6" IsVisible="{Binding IsExpanded}">
+                    <Grid ColumnDefinitions="*,5,Auto,5,Auto">
+                      <Button Grid.Column="0" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                              Content="+ 新建规则"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenNewRuleEditorCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Grid.Column="2" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
+                              Content="重命名"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).BeginRenameHighlightGroupCommand}"
+                              CommandParameter="{Binding}" />
+                      <Button Grid.Column="4" Classes="compact" Height="24" Padding="8,0" FontSize="11.5"
+                              Foreground="#F14C4C" Content="删除分组"
+                              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightGroupCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+
+                    <TextBlock IsVisible="{Binding IsEmpty}" Text="这个分组还没有规则"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="2,2,0,2" />
+
+                    <ItemsControl ItemsSource="{Binding Rules}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:HighlightRuleItemViewModel">
+                          <Border Background="{DynamicResource Brush.BgInput}"
+                                  BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                                  BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,5"
+                                  Opacity="{Binding ItemOpacity}">
+                            <Grid ColumnDefinitions="Auto,8,*,Auto">
+                              <Border Grid.Column="0" Width="10" Height="10" CornerRadius="3"
+                                      Background="{Binding ForegroundSwatch}" VerticalAlignment="Center" />
+                              <Button Grid.Column="2" Classes="ghost" Padding="0" HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Left"
+                                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenEditRuleEditorCommand}"
+                                      CommandParameter="{Binding}">
+                                <StackPanel Spacing="1">
+                                  <TextBlock Text="{Binding DisplayPattern}" FontFamily="{DynamicResource Font.Terminal}"
+                                             FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Brush.TextPrimary}"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding SummaryText}" FontSize="10.5"
+                                             Foreground="{DynamicResource Brush.TextMuted}"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                              </Button>
+                              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
+                                        Content="{Binding ToggleGlyph}" ToolTip.Tip="启用/停用"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleSingleRuleEnabledCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
+                                        Content="✎" ToolTip.Tip="编辑"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenEditRuleEditorCommand}"
+                                        CommandParameter="{Binding}" />
+                                <Button Classes="icon-btn" Width="20" Height="20" Padding="0" FontSize="10"
+                                        Content="✕" ToolTip.Tip="删除"
+                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteHighlightRuleCommand}"
+                                        CommandParameter="{Binding}" />
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
                 </StackPanel>
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-      <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-               AcceptsReturn="True" MinHeight="64" MaxHeight="140" TextWrapping="Wrap"
-               Text="{Binding HighlightJsonBuffer}" PlaceholderText="JSON 导入 / 导出区域..." />
+        <TextBlock Text="分组只管组织：组开关决定这一组参不参与匹配，规则自己的颜色与开关不变。高亮给匹配文字上色，过滤规则只保留匹配行（多条过滤之间为「或」）。"
+                   FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

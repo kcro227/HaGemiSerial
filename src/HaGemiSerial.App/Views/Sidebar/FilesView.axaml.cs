@@ -12,6 +12,34 @@ public partial class FilesView : UserControl
         InitializeComponent();
     }
 
+    private async void OnBrowseLogFileClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel viewModel || viewModel.ActiveSession is null)
+        {
+            return;
+        }
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is null)
+        {
+            return;
+        }
+
+        var portName = viewModel.ActiveSession.SelectedPort?.PortName ?? "session";
+        var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "选择记录文件路径",
+            SuggestedFileName = $"{portName}_{DateTime.Now:yyyyMMdd_HHmmss}.log",
+            DefaultExtension = "log",
+        });
+
+        var localPath = file?.TryGetLocalPath();
+        if (!string.IsNullOrEmpty(localPath))
+        {
+            viewModel.ActiveSession.LogFilePath = localPath;
+        }
+    }
+
     private async void OnBrowseTransferFileClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel viewModel)

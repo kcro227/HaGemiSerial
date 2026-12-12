@@ -117,6 +117,9 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         _logDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "HaGemiSerialLogs");
+        _logFilePath = Path.Combine(
+            _logDirectory,
+            $"{(initialPort?.PortName ?? "session").Replace(" ", "_")}.log");
 
         _session = new Lazy<SerialSession>(() =>
         {
@@ -296,15 +299,74 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     };
     public string StatusConfigText => IsConnected ? $" · {BuildCurrentSettings().ToShortSummary()}" : string.Empty;
 
-    // Disk Logging
+    // Disk Logging (aligned with FeiyuSerial Recording view)
+    public static string[] LogTextFormatOptions { get; } = ["ASCII（原样）", "HEX（每行 16 字节）"];
+
     [ObservableProperty] private bool _isLoggingToDisk;
     [ObservableProperty] private bool _isLoggingPaused;
     [ObservableProperty] private string _logDirectory;
+    [ObservableProperty] private string _logFilePath = string.Empty;
+    [ObservableProperty] private bool _logWriteRaw = true;
+    [ObservableProperty] private bool _logWriteText = true;
+    [ObservableProperty] private bool _logWriteDisplay;
+    [ObservableProperty] private bool _logAppendMode;
+    [ObservableProperty] private int _logTextFormatIndex;
     [ObservableProperty] private LogFileFormat _logFormat = LogFileFormat.RawBinary;
-    [ObservableProperty] private int _logMaxFileSizeMb = 50;
+    [ObservableProperty] private int _logMaxFileSizeMb;
     [ObservableProperty] private string _loggedBytesText = "0 B";
     [ObservableProperty] private string _loggedSkippedBytesText = "0 B";
     [ObservableProperty] private long _loggedDroppedChunks;
+    [ObservableProperty] private string _logErrorText = string.Empty;
+    [ObservableProperty] private string _activeLogFilePath = string.Empty;
+
+    public string LogRawPathDisplay => LogWriteRaw ? DeriveLogPath(".raw") : "—";
+    public string LogTextPathDisplay => LogWriteText ? DeriveLogPath(string.Empty) : "—";
+    public string LogDisplayPathDisplay => LogWriteDisplay ? DeriveLogPath(".display.txt") : "—";
+    public bool CanRevealRawLog => LogWriteRaw && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
+    public bool CanRevealTextLog => LogWriteText && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
+    public bool CanRevealDisplayLog => LogWriteDisplay && !string.IsNullOrWhiteSpace(EffectiveLogBasePath);
+
+    private string EffectiveLogBasePath => !string.IsNullOrWhiteSpace(ActiveLogFilePath)
+        ? ActiveLogFilePath
+        : (!string.IsNullOrWhiteSpace(LogFilePath)
+            ? LogFilePath
+            : Path.Combine(
+                string.IsNullOrWhiteSpace(LogDirectory)
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
+                    : LogDirectory,
+                $"{(SelectedPort?.PortName ?? "session").Replace(" ", "_")}.log"));
+
+    private string DeriveLogPath(string suffix)
+    {
+        var basePath = EffectiveLogBasePath;
+        if (string.IsNullOrWhiteSpace(basePath)) return "—";
+        if (string.IsNullOrEmpty(suffix)) return basePath;
+        var ext = Path.GetExtension(basePath);
+        var stem = string.IsNullOrEmpty(ext) ? basePath : basePath[..^ext.Length];
+        return stem + suffix;
+    }
+
+    partial void OnLogFilePathChanged(string value) => NotifyLogPathProperties();
+    partial void OnLogDirectoryChanged(string value) => NotifyLogPathProperties();
+    partial void OnActiveLogFilePathChanged(string value) => NotifyLogPathProperties();
+    partial void OnLogWriteRawChanged(bool value) => NotifyLogPathProperties();
+    partial void OnLogWriteTextChanged(bool value) => NotifyLogPathProperties();
+    partial void OnLogWriteDisplayChanged(bool value) => NotifyLogPathProperties();
+
+    partial void OnLogTextFormatIndexChanged(int value)
+    {
+        LogFormat = value == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText;
+    }
+
+    private void NotifyLogPathProperties()
+    {
+        OnPropertyChanged(nameof(LogRawPathDisplay));
+        OnPropertyChanged(nameof(LogTextPathDisplay));
+        OnPropertyChanged(nameof(LogDisplayPathDisplay));
+        OnPropertyChanged(nameof(CanRevealRawLog));
+        OnPropertyChanged(nameof(CanRevealTextLog));
+        OnPropertyChanged(nameof(CanRevealDisplayLog));
+    }
 
     // File Transfer
     [ObservableProperty] private FileTransferProtocol _transferProtocol = FileTransferProtocol.XModem1K;
@@ -718,6 +780,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public async Task ToggleDiskLoggingAsync()
     {
         if (IsDraft) return;
+        LogErrorText = string.Empty;
         if (IsLoggingToDisk)
         {
             await Session.StopDiskLoggingAsync();
@@ -728,21 +791,92 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             return;
         }
 
-        var dir = string.IsNullOrWhiteSpace(LogDirectory)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
-            : LogDirectory;
+        if (!LogWriteRaw && !LogWriteText && !LogWriteDisplay)
+        {
+            LogErrorText = "请至少勾选一种输出格式（原始数据 / 文本日志 / 显示文本）";
+            return;
+        }
+
+        var targetPath = EffectiveLogBasePath;
+        var dir = Path.GetDirectoryName(targetPath);
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            dir = string.IsNullOrWhiteSpace(LogDirectory)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
+                : LogDirectory;
+        }
+        else
+        {
+            LogDirectory = dir;
+        }
+
+        var filePrefix = Path.GetFileNameWithoutExtension(targetPath);
+        if (string.IsNullOrWhiteSpace(filePrefix))
+        {
+            filePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial";
+        }
+
+        var effectiveFormat = LogWriteText
+            ? (LogTextFormatIndex == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText)
+            : LogFileFormat.RawBinary;
 
         Session.StartDiskLogging(new LogWriterOptions
         {
             DirectoryPath = dir,
-            FilePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial",
-            Format = LogFormat,
+            FilePrefix = filePrefix,
+            Format = effectiveFormat,
             StreamBufferBytes = 128 * 1024,
             FlushIntervalMs = 300,
-            MaxFileSizeBytes = Math.Max(1, LogMaxFileSizeMb) * 1024L * 1024L,
+            MaxFileSizeBytes = LogMaxFileSizeMb <= 0 ? long.MaxValue : LogMaxFileSizeMb * 1024L * 1024L,
         });
+        ActiveLogFilePath = targetPath;
         IsLoggingToDisk = true;
         IsLoggingPaused = false;
+    }
+
+    [RelayCommand]
+    public void RevealLogFile(string? kind)
+    {
+        var path = kind switch
+        {
+            "raw" => LogRawPathDisplay,
+            "display" => LogDisplayPathDisplay,
+            _ => LogTextPathDisplay,
+        };
+
+        if (string.IsNullOrWhiteSpace(path) || path == "—")
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{path}\"",
+                    UseShellExecute = true,
+                });
+                return;
+            }
+
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = dir,
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch
+        {
+            // Ignore shell open failure
+        }
     }
 
     [RelayCommand]

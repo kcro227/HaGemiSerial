@@ -1,6 +1,7 @@
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core;
 using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
 using Xunit;
 
@@ -265,5 +266,60 @@ public sealed class ParityBehaviorTests
             Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
             profile.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void HighlightEngine_GroupsWholeLineTextAndFilterRules_WorkAsExpected()
+    {
+        var engine = new HighlightEngine();
+        var groups = new[]
+        {
+            new HighlightRuleGroup
+            {
+                Name = "Modbus",
+                IsEnabled = true,
+                Rules =
+                [
+                    new HighlightRule { Pattern = "CRC", Scope = HighlightScope.WholeLineText, ForegroundHex = "#38D1C0", IsEnabled = true },
+                    new HighlightRule { Pattern = "ERROR", Scope = HighlightScope.MatchedText, ForegroundHex = "#F14C4C", IsEnabled = true },
+                    new HighlightRule { Pattern = "KEEP", Kind = HighlightRuleKind.Filter, IsEnabled = true },
+                ],
+            },
+            new HighlightRuleGroup
+            {
+                Name = "DisabledGroup",
+                IsEnabled = false,
+                Rules =
+                [
+                    new HighlightRule { Pattern = "HIDDEN", Scope = HighlightScope.WholeLine, ForegroundHex = "#FFD166", IsEnabled = true },
+                ],
+            },
+        };
+
+        engine.UpdateGroups(groups, enabled: true);
+
+        var spans = new List<HighlightSpan>();
+        engine.EvaluateLine("boot ERROR without filter token", spans, out var whole1, out var filtered1);
+        Assert.True(filtered1);
+        Assert.Null(whole1);
+
+        engine.EvaluateLine("KEEP CRC ok", spans, out var whole2, out var filtered2);
+        Assert.False(filtered2);
+        Assert.NotNull(whole2);
+        Assert.Equal(HighlightScope.WholeLineText, whole2.Scope);
+        Assert.Equal("#38D1C0", whole2.ForegroundHex);
+
+        engine.EvaluateLine("KEEP boot ERROR disk", spans, out var whole3, out var filtered3);
+        Assert.False(filtered3);
+        Assert.Null(whole3);
+        Assert.Single(spans);
+        Assert.Equal("#F14C4C", spans[0].ForegroundHex);
+
+        // Master switch disables all rules
+        engine.UpdateGroups(groups, enabled: false);
+        engine.EvaluateLine("boot ERROR without filter token", spans, out var whole4, out var filtered4);
+        Assert.False(filtered4);
+        Assert.Null(whole4);
+        Assert.Empty(spans);
     }
 }

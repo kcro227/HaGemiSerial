@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using HaGemiSerial.App.Services;
@@ -13,6 +14,7 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
     [ObservableProperty] private string _name;
     [ObservableProperty] private string _groupName;
     [ObservableProperty] private string _pattern;
+    [ObservableProperty] private HighlightRuleKind _kind;
     [ObservableProperty] private HighlightMatchMode _matchMode;
     [ObservableProperty] private bool _caseSensitive;
     [ObservableProperty] private HighlightScope _scope;
@@ -25,8 +27,30 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
     public static HighlightMatchMode[] MatchModes { get; } = Enum.GetValues<HighlightMatchMode>();
     public static HighlightScope[] Scopes { get; } = Enum.GetValues<HighlightScope>();
 
-    public IBrush ForegroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(ForegroundHex, Color.Parse("#FF7B72")));
-    public IBrush BackgroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(BackgroundHex, Color.Parse("#28F85149")));
+    public IBrush ForegroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(ForegroundHex, Color.Parse("#F14C4C")));
+    public IBrush BackgroundSwatch => new SolidColorBrush(ThemeService.TryParseColor(BackgroundHex, Color.Parse("#28F14C4C")));
+    public string DisplayPattern => string.IsNullOrEmpty(Pattern) ? "(空)" : Pattern;
+    public string ToggleGlyph => IsEnabled ? "●" : "○";
+    public double ItemOpacity => IsEnabled ? 1.0 : 0.48;
+
+    public string SummaryText
+    {
+        get
+        {
+            var bits = new List<string>(4)
+            {
+                Kind == HighlightRuleKind.Filter ? "过滤：只显示匹配行" : "高亮",
+            };
+            if (Kind != HighlightRuleKind.Filter)
+            {
+                if (Scope == HighlightScope.WholeLine) bits.Add("整行底色");
+                else if (Scope == HighlightScope.WholeLineText) bits.Add("整行字体");
+            }
+            if (MatchMode == HighlightMatchMode.Regex) bits.Add("正则");
+            if (CaseSensitive) bits.Add("区分大小写");
+            return string.Join(" · ", bits);
+        }
+    }
 
     public HighlightRuleItemViewModel(HighlightRule rule)
     {
@@ -34,6 +58,7 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
         _name = rule.Name;
         _groupName = rule.GroupName;
         _pattern = rule.Pattern;
+        _kind = rule.Kind;
         _matchMode = rule.MatchMode;
         _caseSensitive = rule.CaseSensitive;
         _scope = rule.Scope;
@@ -46,6 +71,16 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
 
     partial void OnForegroundHexChanged(string value) => OnPropertyChanged(nameof(ForegroundSwatch));
     partial void OnBackgroundHexChanged(string value) => OnPropertyChanged(nameof(BackgroundSwatch));
+    partial void OnPatternChanged(string value) => OnPropertyChanged(nameof(DisplayPattern));
+    partial void OnKindChanged(HighlightRuleKind value) => OnPropertyChanged(nameof(SummaryText));
+    partial void OnScopeChanged(HighlightScope value) => OnPropertyChanged(nameof(SummaryText));
+    partial void OnMatchModeChanged(HighlightMatchMode value) => OnPropertyChanged(nameof(SummaryText));
+    partial void OnCaseSensitiveChanged(bool value) => OnPropertyChanged(nameof(SummaryText));
+    partial void OnIsEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ToggleGlyph));
+        OnPropertyChanged(nameof(ItemOpacity));
+    }
 
     public HighlightRule ToModel() => new()
     {
@@ -53,6 +88,7 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
         Name = Name,
         GroupName = GroupName,
         Pattern = Pattern,
+        Kind = Kind,
         MatchMode = MatchMode,
         CaseSensitive = CaseSensitive,
         Scope = Scope,
@@ -61,6 +97,59 @@ public sealed partial class HighlightRuleItemViewModel : ObservableObject
         IsBold = IsBold,
         IsEnabled = IsEnabled,
         Priority = Priority,
+    };
+}
+
+public sealed partial class HighlightRuleGroupViewModel : ObservableObject
+{
+    public string Id { get; }
+
+    [ObservableProperty] private string _name;
+    [ObservableProperty] private bool _isEnabled;
+    [ObservableProperty] private bool _isCollapsed;
+    [ObservableProperty] private bool _isRenaming;
+    [ObservableProperty] private string _renameDraft = string.Empty;
+
+    public ObservableCollection<HighlightRuleItemViewModel> Rules { get; } = [];
+
+    public string RuleCountText => $"{Rules.Count} 条";
+    public bool HasRules => Rules.Count > 0;
+    public bool IsEmpty => Rules.Count == 0;
+    public bool IsExpanded => !IsCollapsed;
+    public string ChevronGlyph => IsCollapsed ? "›" : "⌄";
+
+    public HighlightRuleGroupViewModel(HighlightRuleGroup group)
+    {
+        Id = group.Id;
+        _name = string.IsNullOrWhiteSpace(group.Name) ? "默认" : group.Name;
+        _isEnabled = group.IsEnabled;
+        _isCollapsed = group.IsCollapsed;
+        foreach (var r in group.Rules)
+        {
+            Rules.Add(new HighlightRuleItemViewModel(r));
+        }
+
+        Rules.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(RuleCountText));
+            OnPropertyChanged(nameof(HasRules));
+            OnPropertyChanged(nameof(IsEmpty));
+        };
+    }
+
+    partial void OnIsCollapsedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsExpanded));
+        OnPropertyChanged(nameof(ChevronGlyph));
+    }
+
+    public HighlightRuleGroup ToModel() => new()
+    {
+        Id = Id,
+        Name = Name,
+        IsEnabled = IsEnabled,
+        IsCollapsed = IsCollapsed,
+        Rules = [.. Rules.Select(r => r.ToModel())],
     };
 }
 

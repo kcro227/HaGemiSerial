@@ -50,7 +50,11 @@ Get-ChildItem $outDir -Filter '*.pdb' -ErrorAction SilentlyContinue | Remove-Ite
 Write-Host "Published successfully to: $outDir" -ForegroundColor Green
 Get-ChildItem $outDir | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}}
 
-$zipPath = Join-Path $repoRoot "publish\HaGemiSerial-$Runtime.zip"
+$propsXml = [xml](Get-Content (Join-Path $repoRoot 'Directory.Build.props'))
+$version = ($propsXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+if ([string]::IsNullOrWhiteSpace($version)) { $version = '0.1.0' }
+
+$zipPath = Join-Path $repoRoot "publish\HaGemiSerial-v$version-$Runtime.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $outDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
 $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)

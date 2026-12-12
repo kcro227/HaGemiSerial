@@ -103,6 +103,8 @@ public sealed record AppSettings
     public string? DockLayoutJson { get; init; }
     public SerialPortSettings DefaultPortSettings { get; init; } = new();
     public FramingOptions DefaultFramingOptions { get; init; } = new();
+    public bool HighlightRulesEnabled { get; init; } = true;
+    public List<HighlightRuleGroup> HighlightRuleGroups { get; init; } = [];
     public List<HighlightRule> HighlightRules { get; init; } = [];
     public List<QuickCommandItem> QuickCommands { get; init; } = [];
     public List<ProtocolRuleConfig> ProtocolRules { get; init; } = [];
@@ -112,6 +114,18 @@ public sealed record AppSettings
 
     public static AppSettings CreateDefault() => new()
     {
+        HighlightRulesEnabled = true,
+        HighlightRuleGroups =
+        [
+            new HighlightRuleGroup
+            {
+                Id = "g-default",
+                Name = "默认",
+                IsEnabled = true,
+                IsCollapsed = false,
+                Rules = [.. HighlightEngine.CreateDefaultRules()],
+            },
+        ],
         HighlightRules = [.. HighlightEngine.CreateDefaultRules()],
         QuickCommands =
         [
