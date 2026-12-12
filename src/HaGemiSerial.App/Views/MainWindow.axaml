@@ -166,13 +166,25 @@
           </Border>
 
           <!-- 4. FeiyuSerial Unified Editor Groups Workspace (1-Pane or 2-Pane Split) -->
-          <Grid Grid.Column="3" ColumnDefinitions="*,Auto,Auto" Margin="0,0,8,0" ClipToBounds="False">
-            <views:EditorGroupView Name="PrimaryGroupView" Grid.Column="0" DataContext="{Binding PrimaryGroup}" />
+          <Grid Name="WorkspaceSplitGrid" Grid.Column="3" ColumnDefinitions="*,0,0" Margin="0,0,8,0" ClipToBounds="False">
+            <views:EditorGroupView Name="PrimaryGroupView" Grid.Column="0" MinWidth="160" DataContext="{Binding PrimaryGroup}" />
 
-            <GridSplitter Grid.Column="1" Width="8" Margin="0,8" Classes="vs-splitter"
-                          ResizeDirection="Columns" IsVisible="{Binding IsSplitActive}" />
+            <Border Name="SplitDragSplitter" Grid.Column="1" Width="8" Margin="0,8"
+                    Background="Transparent" Cursor="SizeWestEast" IsVisible="False"
+                    PointerPressed="OnSplitSplitterPointerPressed"
+                    PointerMoved="OnSplitSplitterPointerMoved"
+                    PointerReleased="OnSplitSplitterPointerReleased"
+                    PointerCaptureLost="OnSplitSplitterPointerCaptureLost"
+                    PointerEntered="OnSplitSplitterPointerEntered"
+                    PointerExited="OnSplitSplitterPointerExited"
+                    DoubleTapped="OnSplitSplitterDoubleTapped"
+                    ToolTip.Tip="拖动调整分栏比例（双击恢复 50/50）">
+              <Border Name="SplitSashLine" Width="2" CornerRadius="1"
+                      HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                      Background="Transparent" />
+            </Border>
 
-            <Panel Grid.Column="2" IsVisible="{Binding IsSplitActive}" Width="520" MinWidth="240">
+            <Panel Name="SecondaryGroupHost" Grid.Column="2" IsVisible="False" MinWidth="160">
               <views:EditorGroupView Name="SecondaryGroupView" DataContext="{Binding SecondaryGroup}" />
             </Panel>
           </Grid>

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,10 +24,157 @@ public partial class MainWindow : Window
     private double _sidebarStartWidth;
     private double _junctionStartTxHeight;
 
+    // Split workspace sash state (proportional Star columns so resize & close never leave empty gaps)
+    private MainWindowViewModel? _boundVm;
+    private bool _draggingSplit;
+    private double _splitDragStartX;
+    private double _splitStartPrimaryWidth;
+    private double _splitRatio = 0.5;
+
     public MainWindow()
     {
         InitializeComponent();
         PropertyChanged += OnWindowPropertyChanged;
+        DataContextChanged += OnMainWindowDataContextChanged;
+    }
+
+    private void OnMainWindowDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _boundVm = DataContext as MainWindowViewModel;
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged += OnViewModelPropertyChanged;
+        }
+
+        UpdateSplitLayout();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
+            _boundVm = null;
+        }
+
+        base.OnClosed(e);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.IsSplitActive))
+        {
+            UpdateSplitLayout();
+        }
+    }
+
+    public void SetSplitRatio(double ratio)
+    {
+        _splitRatio = Math.Clamp(ratio, 0.2, 0.8);
+        UpdateSplitLayout();
+    }
+
+    public void UpdateSplitLayout()
+    {
+        var isSplit = _boundVm?.IsSplitActive == true;
+        if (isSplit)
+        {
+            var ratio = Math.Clamp(_splitRatio, 0.2, 0.8);
+            WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
+            WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(8, GridUnitType.Pixel);
+            WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(1.0 - ratio, GridUnitType.Star);
+            SplitDragSplitter.IsVisible = true;
+            SecondaryGroupHost.IsVisible = true;
+        }
+        else
+        {
+            _draggingSplit = false;
+            SplitSashLine.Background = Brushes.Transparent;
+            SplitDragSplitter.IsVisible = false;
+            SecondaryGroupHost.IsVisible = false;
+            WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+            WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(0, GridUnitType.Pixel);
+            WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(0, GridUnitType.Pixel);
+        }
+
+        WorkspaceSplitGrid.InvalidateMeasure();
+    }
+
+    private void SetSplitSashHighlighted(bool highlighted)
+    {
+        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
+        {
+            SplitSashLine.Background = b;
+        }
+        else if (!_draggingSplit)
+        {
+            SplitSashLine.Background = Brushes.Transparent;
+        }
+    }
+
+    private void OnSplitSplitterPointerEntered(object? sender, PointerEventArgs e) => SetSplitSashHighlighted(true);
+
+    private void OnSplitSplitterPointerExited(object? sender, PointerEventArgs e) => SetSplitSashHighlighted(false);
+
+    private void OnSplitSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_boundVm?.IsSplitActive != true || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _draggingSplit = true;
+        _splitDragStartX = e.GetPosition(WorkspaceSplitGrid).X;
+        _splitStartPrimaryWidth = PrimaryGroupView.Bounds.Width;
+        SetSplitSashHighlighted(true);
+        e.Pointer.Capture(SplitDragSplitter);
+        e.Handled = true;
+    }
+
+    private void OnSplitSplitterPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingSplit)
+        {
+            return;
+        }
+
+        var totalWidth = Math.Max(1.0, WorkspaceSplitGrid.Bounds.Width - 8.0);
+        var minPane = Math.Min(220.0, totalWidth * 0.35);
+        var deltaX = e.GetPosition(WorkspaceSplitGrid).X - _splitDragStartX;
+        var wantPrimary = Math.Clamp(_splitStartPrimaryWidth + deltaX, minPane, Math.Max(minPane, totalWidth - minPane));
+        _splitRatio = Math.Clamp(wantPrimary / totalWidth, 0.2, 0.8);
+        UpdateSplitLayout();
+    }
+
+    private void OnSplitSplitterPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_draggingSplit)
+        {
+            _draggingSplit = false;
+            e.Pointer.Capture(null);
+            SetSplitSashHighlighted(false);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSplitSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _draggingSplit = false;
+        SetSplitSashHighlighted(false);
+    }
+
+    private void OnSplitSplitterDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_boundVm?.IsSplitActive == true)
+        {
+            SetSplitRatio(0.5);
+            e.Handled = true;
+        }
     }
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

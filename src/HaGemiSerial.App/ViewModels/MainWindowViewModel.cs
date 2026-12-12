@@ -525,6 +525,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 return;
             }
 
+            if (PrimaryGroup.Tabs.Count <= 1)
+            {
+                return;
+            }
+
             if (PrimaryGroup.Tabs.Remove(tab))
             {
                 if (PrimaryGroup.ActiveTab == tab)

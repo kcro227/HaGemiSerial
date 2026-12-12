@@ -72,7 +72,8 @@
       <!-- ==================== 1. FEIYU UNIFIED 35px TAB-AND-TOOLS CARD BAR ==================== -->
       <Border Classes="editor-group-toolbar" Padding="6,0"
               Background="{DynamicResource Brush.BgSidebar}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="7">
+              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="7"
+              ClipToBounds="True">
         <Border.ContextMenu>
           <ContextMenu>
             <MenuItem Header="新建连接 (Ctrl+N)" Command="{Binding AddTabCommand}" />
@@ -80,9 +81,13 @@
           </ContextMenu>
         </Border.ContextMenu>
 
-        <Grid ColumnDefinitions="*,Auto,Auto">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="128" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
           <!-- Left: Scrollable Tab Strip + Pinned [+] New Tab Button -->
-          <Grid Grid.Column="0" Classes="tab-strip" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+          <Grid Grid.Column="0" Classes="tab-strip" ColumnDefinitions="*,Auto" VerticalAlignment="Center" ClipToBounds="True">
             <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
               <ItemsControl ItemsSource="{Binding Tabs}">
                 <ItemsControl.ItemsPanel>
@@ -114,13 +119,10 @@
                       </Border.ContextMenu>
 
                       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                        <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
-                        <Button Classes="ghost" Padding="0" VerticalAlignment="Center"
-                                Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).SelectTabCommand}"
-                                CommandParameter="{Binding}">
-                          <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
-                                     Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                        </Button>
+                        <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <TextBlock Text="{Binding TabDisplayLabel}" FontSize="12"
+                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
                         <Button Name="TabCloseBtn" Classes="ghost" Width="18" Height="18" Padding="0" CornerRadius="4"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                 VerticalAlignment="Center"
@@ -144,7 +146,7 @@
           </Grid>
 
           <!-- Right: Merged Tab Tools (Port, Line Count, Find, Pause, Clear, ASCII|HEX, Terminal) -->
-          <StackPanel Grid.Column="2" DataContext="{Binding ToolbarSession}"
+          <StackPanel Grid.Column="1" DataContext="{Binding ToolbarSession}"
                       Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="8,0,0,0">
             <StackPanel Classes="rx-log-tools" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
               <TextBlock Classes="g-port" Text="{Binding SelectedPort.PortName}"

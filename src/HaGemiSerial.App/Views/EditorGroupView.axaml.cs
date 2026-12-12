@@ -34,6 +34,7 @@ public partial class EditorGroupView : UserControl
 
     // Tab drag-to-split / cross-pane move state
     private SessionDocumentViewModel? _dragTab;
+    private Border? _dragTabBorder;
     private Point _tabDragStart;
     private bool _tabDragActive;
     private bool? _tabDropToSecondary;
@@ -396,10 +397,10 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    // Tab Drag-to-Split / Cross-Pane Move
+    // Tab Drag-to-Split / Cross-Pane Move (works from anywhere on the tab except TabCloseBtn)
     private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || sender is not Border { DataContext: SessionDocumentViewModel tab })
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || sender is not Border { DataContext: SessionDocumentViewModel tab } tabBorder)
         {
             return;
         }
@@ -413,10 +414,19 @@ public partial class EditorGroupView : UserControl
             }
         }
 
+        // Immediately select and focus the clicked tab (since the inner title Button was removed so any pixel can drag)
+        _groupVm?.SelectTab(tab);
+        if (_groupVm is not null && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+        {
+            mainVm.FocusEditorGroup(_groupVm);
+        }
+
         _dragTab = tab;
+        _dragTabBorder = tabBorder;
         _tabDragStart = e.GetPosition(this);
         _tabDragActive = false;
         _tabDropToSecondary = null;
+        e.Handled = true;
     }
 
     private void OnTabPointerMoved(object? sender, PointerEventArgs e)
@@ -429,12 +439,13 @@ public partial class EditorGroupView : UserControl
         var pos = e.GetPosition(this);
         if (!_tabDragActive)
         {
-            if (Math.Abs(pos.X - _tabDragStart.X) < 14 && Math.Abs(pos.Y - _tabDragStart.Y) < 14)
+            if (Math.Abs(pos.X - _tabDragStart.X) < 10 && Math.Abs(pos.Y - _tabDragStart.Y) < 10)
             {
                 return;
             }
 
             _tabDragActive = true;
+            tabBorder.Opacity = 0.65;
             e.Pointer.Capture(tabBorder);
         }
 
@@ -442,7 +453,7 @@ public partial class EditorGroupView : UserControl
         var w = Math.Max(1, Bounds.Width);
         if (!isSecondary)
         {
-            var wantSplitRight = pos.X >= w * 0.55 || pos.Y >= 46;
+            var wantSplitRight = pos.X >= w * 0.5 || pos.Y >= 40;
             _tabDropToSecondary = wantSplitRight ? true : null;
             SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
             SplitDropOverlay.Width = Math.Max(160, w * 0.48);
@@ -451,7 +462,7 @@ public partial class EditorGroupView : UserControl
         }
         else
         {
-            var wantMoveLeft = pos.X < 24;
+            var wantMoveLeft = pos.X < 40;
             _tabDropToSecondary = wantMoveLeft ? false : null;
             SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
             SplitDropOverlay.Width = Math.Max(160, w * 0.48);
@@ -471,10 +482,7 @@ public partial class EditorGroupView : UserControl
         var dropTarget = _tabDropToSecondary;
         var wasDragging = _tabDragActive;
 
-        _dragTab = null;
-        _tabDragActive = false;
-        _tabDropToSecondary = null;
-        SplitDropOverlay.IsVisible = false;
+        ResetTabDragState();
         if (wasDragging)
         {
             e.Pointer.Capture(null);
@@ -488,6 +496,17 @@ public partial class EditorGroupView : UserControl
 
     private void OnTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
+        ResetTabDragState();
+    }
+
+    private void ResetTabDragState()
+    {
+        if (_dragTabBorder is not null)
+        {
+            _dragTabBorder.Opacity = 1.0;
+            _dragTabBorder = null;
+        }
+
         _dragTab = null;
         _tabDragActive = false;
         _tabDropToSecondary = null;

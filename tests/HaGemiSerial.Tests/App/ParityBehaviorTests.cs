@@ -364,6 +364,27 @@ public sealed class ParityBehaviorTests
                 ws.MoveOrSplitTabToPane(ws.ActiveSession, toSecondaryPane: true);
                 Assert.True(ws.IsSplitActive);
                 Assert.Contains(ws.ActiveSession, ws.SecondaryGroup.Tabs);
+
+                // Dragging the only remaining primary tab right must NOT leave PrimaryGroup empty
+                ws.MoveOrSplitTabToPane(first, toSecondaryPane: true);
+                Assert.Single(ws.PrimaryGroup.Tabs);
+                Assert.Contains(first, ws.PrimaryGroup.Tabs);
+
+                // Closing the last tab in SecondaryGroup must collapse split view and focus PrimaryGroup
+                ws.SecondaryGroup.CloseTab(ws.SecondaryGroup.ActiveTab);
+                Assert.False(ws.IsSplitActive);
+                Assert.Empty(ws.SecondaryGroup.Tabs);
+                Assert.Equal(first, ws.ActiveSession);
+
+                // Re-split and merge back via MergeSecondaryPaneAway
+                ws.AddNewSession();
+                var second = ws.ActiveSession!;
+                ws.MoveOrSplitTabToPane(second, toSecondaryPane: true);
+                Assert.True(ws.IsSplitActive);
+                ws.MergeSecondaryPaneAway();
+                Assert.False(ws.IsSplitActive);
+                Assert.Empty(ws.SecondaryGroup.Tabs);
+                Assert.Equal(2, ws.PrimaryGroup.Tabs.Count);
             }
 
             await using (var reloaded = new MainWindowViewModel(

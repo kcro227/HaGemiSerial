@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.App.Views;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Models;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -16,6 +17,9 @@ internal enum VisualVerificationScene
     DarkEmpty,
     DarkDraft,
     LightDraft,
+    SplitDefault,
+    SplitResized,
+    SplitClosed,
 }
 
 internal sealed class VisualVerificationOptions
@@ -141,12 +145,42 @@ internal sealed class VisualVerificationOptions
             viewModel.AddNewSession();
         }
 
+        if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed)
+        {
+            viewModel.AddNewSession();
+            if (viewModel.ActiveSession is not null)
+            {
+                viewModel.MoveOrSplitTabToPane(viewModel.ActiveSession, toSecondaryPane: true);
+            }
+
+            if (window is MainWindow mw && Scene is VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed)
+            {
+                mw.SetSplitRatio(0.68);
+            }
+        }
+
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
             try
             {
+                if (Scene == VisualVerificationScene.SplitClosed && viewModel.SecondaryGroup.ActiveTab is { } secTab)
+                {
+                    viewModel.SecondaryGroup.CloseTab(secTab);
+                    window.UpdateLayout();
+                }
+
+                if (window is MainWindow mw)
+                {
+                    var wsW = mw.FindControl<Grid>("WorkspaceSplitGrid")?.Bounds.Width ?? 0;
+                    var pW = mw.FindControl<EditorGroupView>("PrimaryGroupView")?.Bounds.Width ?? 0;
+                    var sHost = mw.FindControl<Panel>("SecondaryGroupHost");
+                    var sW = sHost is { IsVisible: true } ? sHost.Bounds.Width : 0;
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"SplitMetrics({Scene}): workspace={wsW:0.##}, primary={pW:0.##}, secondary={sW:0.##}, isSplit={viewModel.IsSplitActive}"));
+                }
+
                 Capture(window);
                 Console.WriteLine(FormattableString.Invariant(
                     $"Captured {Scene} at {Width}x{Height}; render scaling={window.RenderScaling:0.##}; output={OutputPath}"));

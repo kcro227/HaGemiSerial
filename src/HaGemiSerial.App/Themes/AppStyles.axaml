@@ -356,6 +356,7 @@
     <Setter Property="Height" Value="24" />
     <Setter Property="Padding" Value="8,0,6,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
+    <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.14" />
