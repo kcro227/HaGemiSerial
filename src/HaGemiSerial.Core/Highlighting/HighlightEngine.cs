@@ -9,20 +9,44 @@ namespace HaGemiSerial.Core.Highlighting;
 public sealed class HighlightEngine
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
+    private const int CircuitBreakerTimeoutLimit = 3;
 
-    private sealed record CompiledRule(HighlightRule Rule, Regex? CompiledRegex, StringComparison Comparison);
+    private sealed class CompiledRule(HighlightRule rule, Regex? compiledRegex, StringComparison comparison)
+    {
+        public HighlightRule Rule { get; } = rule;
+        public Regex? CompiledRegex { get; } = compiledRegex;
+        public StringComparison Comparison { get; } = comparison;
+        private int _timeoutCount;
 
-    private volatile CompiledRule[] _compiledRules = [];
-    private volatile CompiledRule[] _filterRules = [];
-    private volatile bool _isEnabled = true;
+        public bool IsTripped => Volatile.Read(ref _timeoutCount) >= CircuitBreakerTimeoutLimit;
+        public void RecordTimeout() => Interlocked.Increment(ref _timeoutCount);
+    }
+
+    private sealed record EngineSnapshot(bool IsEnabled, CompiledRule[] HighlightRules, CompiledRule[] FilterRules);
+
+    private volatile EngineSnapshot _snapshot = new(true, [], []);
 
     public bool IsEnabled
     {
-        get => _isEnabled;
-        set => _isEnabled = value;
+        get => _snapshot.IsEnabled;
+        set
+        {
+            var cur = _snapshot;
+            if (cur.IsEnabled != value)
+            {
+                _snapshot = cur with { IsEnabled = value };
+            }
+        }
     }
 
-    public bool HasActiveFilters => _isEnabled && _filterRules.Length > 0;
+    public bool HasActiveFilters
+    {
+        get
+        {
+            var snap = _snapshot;
+            return snap.IsEnabled && snap.FilterRules.Length > 0;
+        }
+    }
 
     public static IReadOnlyList<HighlightRule> CreateDefaultRules() =>
     [
@@ -84,36 +108,32 @@ public sealed class HighlightEngine
         },
     ];
 
-    public int ActiveRuleCount => _isEnabled ? _compiledRules.Length + _filterRules.Length : 0;
+    public int ActiveRuleCount
+    {
+        get
+        {
+            var snap = _snapshot;
+            return snap.IsEnabled ? snap.HighlightRules.Length + snap.FilterRules.Length : 0;
+        }
+    }
 
     public void UpdateRules(IEnumerable<HighlightRule> rules, bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        _isEnabled = enabled;
 
         var compiledHighlights = new List<CompiledRule>();
         var compiledFilters = new List<CompiledRule>();
         foreach (var rule in rules
-            .Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern))
+            .Where(r => r is not null && r.IsEnabled && !string.IsNullOrEmpty(r.Pattern))
             .OrderByDescending(r => r.Priority))
         {
             CompiledRule? entry = null;
             if (rule.MatchMode == HighlightMatchMode.Regex)
             {
-                try
+                var rx = TryCreateSafeRegex(rule.Pattern, rule.CaseSensitive);
+                if (rx is not null)
                 {
-                    var opts = RegexOptions.Compiled | RegexOptions.CultureInvariant;
-                    if (!rule.CaseSensitive)
-                    {
-                        opts |= RegexOptions.IgnoreCase;
-                    }
-
-                    var rx = new Regex(rule.Pattern, opts, RegexTimeout);
                     entry = new CompiledRule(rule, rx, StringComparison.Ordinal);
-                }
-                catch (ArgumentException)
-                {
-                    // Skip malformed regex safely without crashing UI
                 }
             }
             else
@@ -137,8 +157,33 @@ public sealed class HighlightEngine
             }
         }
 
-        _compiledRules = [.. compiledHighlights];
-        _filterRules = [.. compiledFilters];
+        _snapshot = new EngineSnapshot(enabled, [.. compiledHighlights], [.. compiledFilters]);
+    }
+
+    private static Regex? TryCreateSafeRegex(string pattern, bool caseSensitive)
+    {
+        var baseOpts = RegexOptions.CultureInvariant | (caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase);
+        try
+        {
+            // Prefer NonBacktracking engine (guaranteed linear-time O(N), immune to catastrophic backtracking)
+            return new Regex(pattern, baseOpts | RegexOptions.NonBacktracking, RegexTimeout);
+        }
+        catch (NotSupportedException)
+        {
+            // Fall back to standard compiled engine for lookarounds/backreferences, guarded by timeout + circuit-breaker
+            try
+            {
+                return new Regex(pattern, baseOpts | RegexOptions.Compiled, RegexTimeout);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     public void UpdateGroups(IEnumerable<HighlightRuleGroup> groups, bool enabled = true)
@@ -148,14 +193,14 @@ public sealed class HighlightEngine
         var priority = 10_000;
         foreach (var g in groups)
         {
-            if (!g.IsEnabled)
+            if (g is null || !g.IsEnabled || g.Rules is null)
             {
                 continue;
             }
 
             foreach (var r in g.Rules)
             {
-                if (r.IsEnabled)
+                if (r is not null && r.IsEnabled)
                 {
                     flat.Add(r with { GroupName = g.Name, Priority = priority-- });
                 }
@@ -177,12 +222,13 @@ public sealed class HighlightEngine
         wholeLineRule = null;
         isFilteredOut = false;
 
-        if (!_isEnabled || string.IsNullOrEmpty(lineText))
+        var snap = _snapshot;
+        if (!snap.IsEnabled || string.IsNullOrEmpty(lineText))
         {
             return;
         }
 
-        var filters = _filterRules;
+        var filters = snap.FilterRules;
         if (filters.Length > 0)
         {
             var matchedFilter = false;
@@ -202,7 +248,7 @@ public sealed class HighlightEngine
             }
         }
 
-        var rules = _compiledRules;
+        var rules = snap.HighlightRules;
         if (rules.Length == 0)
         {
             return;
@@ -215,6 +261,11 @@ public sealed class HighlightEngine
 
             if (entry.CompiledRegex is not null)
             {
+                if (entry.IsTripped)
+                {
+                    continue;
+                }
+
                 try
                 {
                     var match = entry.CompiledRegex.Match(lineText);
@@ -249,7 +300,7 @@ public sealed class HighlightEngine
                 }
                 catch (RegexMatchTimeoutException)
                 {
-                    // Protected against catastrophic backtracking
+                    entry.RecordTimeout();
                 }
             }
             else
@@ -288,12 +339,18 @@ public sealed class HighlightEngine
     {
         if (entry.CompiledRegex is not null)
         {
+            if (entry.IsTripped)
+            {
+                return false;
+            }
+
             try
             {
                 return entry.CompiledRegex.IsMatch(lineText);
             }
             catch (RegexMatchTimeoutException)
             {
+                entry.RecordTimeout();
                 return false;
             }
         }

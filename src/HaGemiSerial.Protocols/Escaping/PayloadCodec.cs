@@ -64,6 +64,7 @@ public static class PayloadCodec
         }
 
         using var ms = new MemoryStream(input.Length);
+        Span<byte> utf8Buf = stackalloc byte[4];
         for (var i = 0; i < input.Length; i++)
         {
             var c = input[i];
@@ -106,10 +107,18 @@ public static class PayloadCodec
             {
                 ms.WriteByte((byte)c);
             }
+            else if (char.IsHighSurrogate(c) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]))
+            {
+                Span<char> pair = [c, input[i + 1]];
+                var len = Encoding.UTF8.GetBytes(pair, utf8Buf);
+                ms.Write(utf8Buf[..len]);
+                i++;
+            }
             else
             {
-                var utf8 = Encoding.UTF8.GetBytes([c]);
-                ms.Write(utf8);
+                Span<char> single = [c];
+                var len = Encoding.UTF8.GetBytes(single, utf8Buf);
+                ms.Write(utf8Buf[..len]);
             }
         }
 

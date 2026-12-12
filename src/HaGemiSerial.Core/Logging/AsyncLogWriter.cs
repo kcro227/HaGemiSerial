@@ -145,7 +145,8 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             }
             else
             {
-                fullPath = Path.Combine(_legacyDir, $"{_legacyPrefix}_{_legacyStamp}_{seq:D3}.{_legacyExt}");
+                var safePrefix = SanitizeFilePrefix(_legacyPrefix);
+                fullPath = Path.Combine(_legacyDir, $"{safePrefix}_{_legacyStamp}_{seq:D3}.{_legacyExt}");
             }
 
             var parentDir = Path.GetDirectoryName(fullPath);
@@ -285,7 +286,7 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     /// </summary>
     public bool TryEnqueue(ReadOnlySpan<byte> data, FrameDirection direction, DateTime? timestampUtc = null)
     {
-        if (data.IsEmpty || Volatile.Read(ref _disposed) != 0)
+        if (data.IsEmpty || Volatile.Read(ref _disposed) != 0 || IsFaulted)
         {
             return false;
         }
@@ -324,9 +325,43 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         }
         finally
         {
+            DrainRemainingChunks();
             await _cts.CancelAsync().ConfigureAwait(false);
             _cts.Dispose();
         }
+    }
+
+    private void DrainRemainingChunks()
+    {
+        while (_channel.Reader.TryRead(out var leftover))
+        {
+            ArrayPool<byte>.Shared.Return(leftover.Buffer);
+        }
+    }
+
+    private static string SanitizeFilePrefix(string? prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix))
+        {
+            return "serial";
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(prefix.Length);
+        foreach (var ch in prefix.Trim())
+        {
+            if (ch is '/' or '\\' || Array.IndexOf(invalid, ch) >= 0)
+            {
+                sb.Append('_');
+            }
+            else
+            {
+                sb.Append(ch);
+            }
+        }
+
+        var cleaned = sb.ToString().Trim('.');
+        return string.IsNullOrWhiteSpace(cleaned) ? "serial" : cleaned;
     }
 
     private async Task RunWriterLoopAsync()
@@ -342,14 +377,17 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             _displayTarget?.EnsureOpen();
 
             var reader = _channel.Reader;
-            while (await reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false))
+            var hasUnflushed = false;
+            while (true)
             {
+                // Fast-path: drain all immediately available chunks with zero CTS/timer allocations under high load
                 while (reader.TryRead(out var chunk))
                 {
                     try
                     {
                         await WriteChunkAsync(chunk, formatBuffer).ConfigureAwait(false);
                         Interlocked.Increment(ref _totalChunksWritten);
+                        hasUnflushed = true;
                     }
                     finally
                     {
@@ -361,13 +399,45 @@ public sealed class AsyncLogWriter : IAsyncDisposable
                     {
                         await FlushAllAsync().ConfigureAwait(false);
                         lastFlushUtc = now;
+                        hasUnflushed = false;
                     }
                 }
 
-                if (DateTime.UtcNow - lastFlushUtc >= flushInterval)
+                bool hasMore;
+                if (hasUnflushed)
                 {
-                    await FlushAllAsync().ConfigureAwait(false);
-                    lastFlushUtc = DateTime.UtcNow;
+                    // Channel is genuinely empty with pending buffered bytes: wait up to remaining flushInterval
+                    var remaining = flushInterval - (DateTime.UtcNow - lastFlushUtc);
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        await FlushAllAsync().ConfigureAwait(false);
+                        lastFlushUtc = DateTime.UtcNow;
+                        hasUnflushed = false;
+                        continue;
+                    }
+
+                    using var idleFlushCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                    idleFlushCts.CancelAfter(remaining);
+                    try
+                    {
+                        hasMore = await reader.WaitToReadAsync(idleFlushCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
+                    {
+                        await FlushAllAsync().ConfigureAwait(false);
+                        lastFlushUtc = DateTime.UtcNow;
+                        hasUnflushed = false;
+                        continue;
+                    }
+                }
+                else
+                {
+                    hasMore = await reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false);
+                }
+
+                if (!hasMore)
+                {
+                    break;
                 }
             }
         }
@@ -382,6 +452,9 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         }
         finally
         {
+            // Complete channel & drain any queued pooled buffers immediately so disk faults never leak ArrayPool memory
+            _channel.Writer.TryComplete();
+            DrainRemainingChunks();
             ArrayPool<byte>.Shared.Return(formatBuffer);
             if (_rawTarget is not null) await _rawTarget.DisposeAsync().ConfigureAwait(false);
             if (_textTarget is not null) await _textTarget.DisposeAsync().ConfigureAwait(false);
@@ -465,15 +538,26 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             return string.Empty;
         }
 
-        var raw = Convert.ToHexString(bytes);
-        var sb = new StringBuilder(bytes.Length * 3);
-        for (var i = 0; i < raw.Length; i += 2)
+        const string hexChars = "0123456789ABCDEF";
+        var charLen = bytes.Length * 3 - 1;
+        var rented = ArrayPool<char>.Shared.Rent(charLen);
+        try
         {
-            if (i > 0) sb.Append(' ');
-            sb.Append(raw[i]).Append(raw[i + 1]);
-        }
+            var pos = 0;
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                if (i > 0) rented[pos++] = ' ';
+                var b = bytes[i];
+                rented[pos++] = hexChars[b >> 4];
+                rented[pos++] = hexChars[b & 0x0F];
+            }
 
-        return sb.ToString();
+            return new string(rented, 0, pos);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     private static async ValueTask<int> WriteEncodedStringAsync(RotatingTarget target, string text, byte[] formatBuffer)

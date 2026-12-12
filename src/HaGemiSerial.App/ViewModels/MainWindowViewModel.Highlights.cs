@@ -379,12 +379,23 @@ public sealed partial class MainWindowViewModel
                 return;
             }
 
-            HighlightRules.Clear();
-            foreach (var r in imported)
+            HighlightRuleGroups.Clear();
+            EditingRuleTargetGroup = null;
+            _editingRuleItem = null;
+            foreach (var grp in imported.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
             {
-                HighlightRules.Add(new HighlightRuleItemViewModel(r));
+                AddGroupWithHook(new HighlightRuleGroupViewModel(new HighlightRuleGroup
+                {
+                    Name = grp.Key,
+                    IsEnabled = true,
+                    IsCollapsed = false,
+                    Rules = [.. grp],
+                }));
             }
 
+            OnPropertyChanged(nameof(HasHighlightRuleGroups));
+            OnPropertyChanged(nameof(HasNoHighlightRuleGroups));
+            SyncFlatHighlightRules();
             ApplyHighlightRulesToEngine();
             SaveSettingsQuietly();
             HighlightStatusMessage = LocalizationService.IsChinese

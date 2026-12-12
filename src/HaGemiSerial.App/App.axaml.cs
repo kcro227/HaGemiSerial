@@ -32,14 +32,24 @@ public partial class App : Application
             desktop.MainWindow = window;
             desktop.ShutdownRequested += (_, _) =>
             {
-                // Run DisposeAsync on ThreadPool with a hard timeout so UI SynchronizationContext can never deadlock on exit
+                // Run UI-affine teardown (timers, window events, bitmap, settings save) synchronously on UI thread
+                try
+                {
+                    mainVm.ShutdownUiOnMainThread();
+                }
+                catch
+                {
+                    // Best-effort UI cleanup
+                }
+
+                // Run pure async I/O teardown (hot-plug monitor + Win32 COM handles + disk log flush) off UI thread with timeout
                 try
                 {
                     Task.Run(() => mainVm.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(3));
                 }
                 catch
                 {
-                    // Best-effort cleanup on process exit
+                    // Best-effort I/O cleanup on process exit
                 }
             };
 

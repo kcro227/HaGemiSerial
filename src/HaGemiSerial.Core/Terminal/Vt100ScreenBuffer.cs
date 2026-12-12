@@ -32,9 +32,13 @@ public sealed class Vt100ScreenBuffer
     ];
 
     private readonly Lock _sync = new();
-    private readonly List<TerminalCell[]> _scrollback = [];
+    private readonly TerminalCell[]?[] _scrollbackRing = new TerminalCell[MaxScrollbackLines][];
+    private int _scrollbackHead;
+    private int _scrollbackCount;
     private readonly StringBuilder _escapeCarry = new(64);
     private TerminalCell[][] _screen;
+    private Encoding _decoderEncoding = Encoding.UTF8;
+    private Decoder _decoder = Encoding.UTF8.GetDecoder();
 
     private int _cols;
     private int _rows;
@@ -88,8 +92,11 @@ public sealed class Vt100ScreenBuffer
     {
         using (_sync.EnterScope())
         {
-            _scrollback.Clear();
+            Array.Clear(_scrollbackRing);
+            _scrollbackHead = 0;
+            _scrollbackCount = 0;
             _escapeCarry.Clear();
+            _decoder.Reset();
             _screen = CreateEmptyGrid(_rows, _cols);
             _cursorRow = 0;
             _cursorCol = 0;
@@ -107,7 +114,34 @@ public sealed class Vt100ScreenBuffer
             return;
         }
 
-        var text = (encoding ?? Encoding.UTF8).GetString(bytes);
+        var enc = encoding ?? Encoding.UTF8;
+        string text;
+        using (_sync.EnterScope())
+        {
+            if (!ReferenceEquals(enc, _decoderEncoding))
+            {
+                _decoderEncoding = enc;
+                _decoder = enc.GetDecoder();
+            }
+
+            var maxChars = enc.GetMaxCharCount(bytes.Length);
+            var charBuf = System.Buffers.ArrayPool<char>.Shared.Rent(maxChars);
+            try
+            {
+                var charCount = _decoder.GetChars(bytes, charBuf, flush: false);
+                if (charCount <= 0)
+                {
+                    return;
+                }
+
+                text = new string(charBuf, 0, charCount);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<char>.Shared.Return(charBuf);
+            }
+        }
+
         FeedText(text);
     }
 
@@ -244,9 +278,12 @@ public sealed class Vt100ScreenBuffer
     {
         using (_sync.EnterScope())
         {
-            return _scrollback.Count + GetActiveScreenRowCount();
+            return _scrollbackCount + GetActiveScreenRowCount();
         }
     }
+
+    private TerminalCell[] GetScrollbackRow(int logicalIndex) =>
+        _scrollbackRing[(_scrollbackHead + logicalIndex) % MaxScrollbackLines]!;
 
     public void SnapshotViewport(
         int firstRow,
@@ -260,8 +297,8 @@ public sealed class Vt100ScreenBuffer
         using (_sync.EnterScope())
         {
             var activeRows = GetActiveScreenRowCount();
-            totalLines = _scrollback.Count + activeRows;
-            cursorAbsoluteRow = _scrollback.Count + _cursorRow;
+            totalLines = _scrollbackCount + activeRows;
+            cursorAbsoluteRow = _scrollbackCount + _cursorRow;
             cursorCol = Math.Clamp(_cursorCol, 0, Math.Max(0, _cols - 1));
 
             if (totalLines == 0 || maxRows <= 0)
@@ -273,9 +310,9 @@ public sealed class Vt100ScreenBuffer
             var end = Math.Min(totalLines - 1, start + maxRows - 1);
             for (var r = start; r <= end; r++)
             {
-                var src = r < _scrollback.Count
-                    ? _scrollback[r]
-                    : _screen[r - _scrollback.Count];
+                var src = r < _scrollbackCount
+                    ? GetScrollbackRow(r)
+                    : _screen[r - _scrollbackCount];
                 var copy = new TerminalCell[src.Length];
                 Array.Copy(src, copy, src.Length);
                 destination.Add(copy);
@@ -288,12 +325,12 @@ public sealed class Vt100ScreenBuffer
         using (_sync.EnterScope())
         {
             var activeRows = GetActiveScreenRowCount();
-            var total = _scrollback.Count + activeRows;
+            var total = _scrollbackCount + activeRows;
             var start = Math.Max(0, total - maxLines);
             var sb = new StringBuilder();
             for (var r = start; r < total; r++)
             {
-                var row = r < _scrollback.Count ? _scrollback[r] : _screen[r - _scrollback.Count];
+                var row = r < _scrollbackCount ? GetScrollbackRow(r) : _screen[r - _scrollbackCount];
                 sb.AppendLine(RowToTrimmedString(row));
             }
 
@@ -349,11 +386,19 @@ public sealed class Vt100ScreenBuffer
             return;
         }
 
-        // Scroll top screen row into scrollback
-        _scrollback.Add(_screen[0]);
-        if (_scrollback.Count > MaxScrollbackLines)
+        // Scroll top screen row into O(1) circular scrollback ring and recycle evicted row if matching width
+        TerminalCell[]? recycled = null;
+        if (_scrollbackCount < MaxScrollbackLines)
         {
-            _scrollback.RemoveAt(0);
+            var tail = (_scrollbackHead + _scrollbackCount) % MaxScrollbackLines;
+            _scrollbackRing[tail] = _screen[0];
+            _scrollbackCount++;
+        }
+        else
+        {
+            recycled = _scrollbackRing[_scrollbackHead];
+            _scrollbackRing[_scrollbackHead] = _screen[0];
+            _scrollbackHead = (_scrollbackHead + 1) % MaxScrollbackLines;
         }
 
         for (var r = 0; r < _rows - 1; r++)
@@ -361,7 +406,15 @@ public sealed class Vt100ScreenBuffer
             _screen[r] = _screen[r + 1];
         }
 
-        _screen[_rows - 1] = CreateEmptyRow(_cols);
+        if (recycled is not null && recycled.Length == _cols)
+        {
+            Array.Fill(recycled, TerminalCell.Empty);
+            _screen[_rows - 1] = recycled;
+        }
+        else
+        {
+            _screen[_rows - 1] = CreateEmptyRow(_cols);
+        }
     }
 
     private void HandleCsi(ReadOnlySpan<char> parameters, char cmd)
@@ -381,16 +434,16 @@ public sealed class Vt100ScreenBuffer
                 _cursorCol = Math.Clamp(Param(nums, count, 1, 1) - 1, 0, _cols - 1);
                 break;
             case 'A':
-                _cursorRow = Math.Max(0, _cursorRow - Param(nums, count, 0, 1));
+                _cursorRow = (int)Math.Clamp((long)_cursorRow - Param(nums, count, 0, 1), 0, _rows - 1);
                 break;
             case 'B':
-                _cursorRow = Math.Min(_rows - 1, _cursorRow + Param(nums, count, 0, 1));
+                _cursorRow = (int)Math.Clamp((long)_cursorRow + Param(nums, count, 0, 1), 0, _rows - 1);
                 break;
             case 'C':
-                _cursorCol = Math.Min(_cols - 1, _cursorCol + Param(nums, count, 0, 1));
+                _cursorCol = (int)Math.Clamp((long)_cursorCol + Param(nums, count, 0, 1), 0, _cols - 1);
                 break;
             case 'D':
-                _cursorCol = Math.Max(0, _cursorCol - Param(nums, count, 0, 1));
+                _cursorCol = (int)Math.Clamp((long)_cursorCol - Param(nums, count, 0, 1), 0, _cols - 1);
                 break;
             case 'G':
                 _cursorCol = Math.Clamp(Param(nums, count, 0, 1) - 1, 0, _cols - 1);
@@ -400,7 +453,12 @@ public sealed class Vt100ScreenBuffer
                 if (jMode is 2 or 3)
                 {
                     _screen = CreateEmptyGrid(_rows, _cols);
-                    if (jMode == 3) _scrollback.Clear();
+                    if (jMode == 3)
+                    {
+                        Array.Clear(_scrollbackRing);
+                        _scrollbackHead = 0;
+                        _scrollbackCount = 0;
+                    }
                     _cursorRow = 0;
                     _cursorCol = 0;
                 }
@@ -483,7 +541,8 @@ public sealed class Vt100ScreenBuffer
             var ch = span[i];
             if (ch is >= '0' and <= '9')
             {
-                cur = cur * 10 + (ch - '0');
+                // Saturate CSI numeric params to prevent 32-bit signed overflow
+                cur = Math.Min(65535, cur * 10 + (ch - '0'));
                 hasDigit = true;
             }
             else if (ch == ';')
@@ -529,6 +588,7 @@ public sealed class Vt100ScreenBuffer
 
     private static string Color256(int n)
     {
+        if (n < 0) return AnsiStandard[7];
         if (n < 8) return AnsiStandard[n];
         if (n < 16) return AnsiBright[n - 8];
         if (n < 232)

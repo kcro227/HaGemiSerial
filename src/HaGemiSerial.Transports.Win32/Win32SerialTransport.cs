@@ -30,6 +30,8 @@ public sealed class Win32SerialTransport : ISerialTransport
     }
 
     private readonly Lock _handleLock = new();
+    private readonly Lock _pinLock = new();
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ManualResetEventSlim _allIoDrained = new(true);
     private readonly CancelTarget _readCancelTarget = new();
@@ -39,7 +41,9 @@ public sealed class Win32SerialTransport : ISerialTransport
     private nint _readEvent;
     private nint _writeEvent;
     private nint _modemEvent;
+    private nint _stopEvent;
     private int _activeIoCount;
+    private int _readBusy;
 
     private CancellationTokenSource? _modemWatchCts;
     private Task? _modemWatchTask;
@@ -47,17 +51,27 @@ public sealed class Win32SerialTransport : ISerialTransport
     private SerialPortSettings _currentSettings = new();
     private SerialPinStates _pinStates;
     private volatile bool _isOpen;
+    private bool _disposed;
     private int _disconnectRaised;
 
     public string PortName => _currentSettings.PortName;
     public bool IsOpen => _isOpen;
     public SerialPortSettings CurrentSettings => _currentSettings;
-    public SerialPinStates PinStates => _pinStates;
+    public SerialPinStates PinStates
+    {
+        get
+        {
+            using (_pinLock.EnterScope())
+            {
+                return _pinStates;
+            }
+        }
+    }
 
     public event EventHandler<SerialPinStates>? PinStatesChanged;
     public event EventHandler<Exception?>? Disconnected;
 
-    public Task OpenAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
+    public async Task OpenAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (string.IsNullOrWhiteSpace(settings.PortName))
@@ -67,110 +81,142 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var devicePath = settings.PortName.StartsWith(@"\\.\", StringComparison.Ordinal)
-            ? settings.PortName
-            : $@"\\.\{settings.PortName}";
-
-        var handle = Kernel32Serial.CreateFile(
-            devicePath,
-            Kernel32Serial.GENERIC_READ | Kernel32Serial.GENERIC_WRITE,
-            0,
-            nint.Zero,
-            Kernel32Serial.OPEN_EXISTING,
-            Kernel32Serial.FILE_FLAG_OVERLAPPED,
-            nint.Zero);
-
-        if (handle == Kernel32Serial.INVALID_HANDLE_VALUE || handle == nint.Zero)
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open serial port {settings.PortName}.");
-        }
-
-        nint readEv = nint.Zero;
-        nint writeEv = nint.Zero;
-        nint modemEv = nint.Zero;
-
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Configure 256KB~1MB driver buffers for 2–12 Mbps burst stability
-            var rxBuf = (uint)Math.Clamp(settings.DriverReadBufferBytes, 256 * 1024, 4 * 1024 * 1024);
-            var txBuf = (uint)Math.Clamp(settings.DriverWriteBufferBytes, 64 * 1024, 2 * 1024 * 1024);
-            Kernel32Serial.SetupComm(handle, rxBuf, txBuf);
-
-            ConfigureDcb(handle, settings);
-            ConfigureTimeouts(handle);
-
-            Kernel32Serial.PurgeComm(
-                handle,
-                Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR |
-                Kernel32Serial.PURGE_RXABORT | Kernel32Serial.PURGE_TXABORT);
-
-            readEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-            writeEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-            modemEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-
-            if (readEv == nint.Zero || writeEv == nint.Zero || modemEv == nint.Zero)
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to allocate Win32 overlapped event handles.");
-            }
-
             using (_handleLock.EnterScope())
             {
-                _handle = handle;
-                _readEvent = readEv;
-                _writeEvent = writeEv;
-                _modemEvent = modemEv;
-                _currentSettings = settings;
-                _disconnectRaised = 0;
-                _isOpen = true;
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_isOpen || _handle != Kernel32Serial.INVALID_HANDLE_VALUE)
+                {
+                    throw new InvalidOperationException($"Serial port {PortName} is already open.");
+                }
             }
 
-            // Apply initial DTR/RTS and sample modem status lines
-            Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
-            if (settings.FlowControl != SerialFlowControl.RtsCts)
+            var devicePath = settings.PortName.StartsWith(@"\\.\", StringComparison.Ordinal)
+                ? settings.PortName
+                : $@"\\.\{settings.PortName}";
+
+            var handle = Kernel32Serial.CreateFile(
+                devicePath,
+                Kernel32Serial.GENERIC_READ | Kernel32Serial.GENERIC_WRITE,
+                0,
+                nint.Zero,
+                Kernel32Serial.OPEN_EXISTING,
+                Kernel32Serial.FILE_FLAG_OVERLAPPED,
+                nint.Zero);
+
+            if (handle == Kernel32Serial.INVALID_HANDLE_VALUE || handle == nint.Zero)
             {
-                Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open serial port {settings.PortName}.");
             }
 
-            RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+            nint readEv = nint.Zero;
+            nint writeEv = nint.Zero;
+            nint modemEv = nint.Zero;
+            nint stopEv = nint.Zero;
+            CancellationTokenSource? watchCts = null;
 
-            _modemWatchCts = new CancellationTokenSource();
-            var watchCt = _modemWatchCts.Token;
-            _modemWatchTask = Task.Factory.StartNew(
-                () => RunModemWatchLoop(handle, modemEv, watchCt),
-                CancellationToken.None,
-                TaskCreationOptions.LongRunning,
-                TaskScheduler.Default);
+            try
+            {
+                // Configure 256KB~1MB driver buffers for 2–12 Mbps burst stability
+                var rxBuf = (uint)Math.Clamp(settings.DriverReadBufferBytes, 256 * 1024, 4 * 1024 * 1024);
+                var txBuf = (uint)Math.Clamp(settings.DriverWriteBufferBytes, 64 * 1024, 2 * 1024 * 1024);
+                Kernel32Serial.SetupComm(handle, rxBuf, txBuf);
 
-            return Task.CompletedTask;
+                ConfigureDcb(handle, settings);
+                ConfigureTimeouts(handle);
+
+                Kernel32Serial.PurgeComm(
+                    handle,
+                    Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR |
+                    Kernel32Serial.PURGE_RXABORT | Kernel32Serial.PURGE_TXABORT);
+
+                readEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                writeEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                modemEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                stopEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+
+                if (readEv == nint.Zero || writeEv == nint.Zero || modemEv == nint.Zero || stopEv == nint.Zero)
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to allocate Win32 overlapped event handles.");
+                }
+
+                // Apply initial DTR/RTS before publishing handle
+                Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
+                if (settings.FlowControl != SerialFlowControl.RtsCts)
+                {
+                    Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                }
+
+                watchCts = new CancellationTokenSource();
+                var watchCt = watchCts.Token;
+
+                using (_handleLock.EnterScope())
+                {
+                    _handle = handle;
+                    _readEvent = readEv;
+                    _writeEvent = writeEv;
+                    _modemEvent = modemEv;
+                    _stopEvent = stopEv;
+                    _currentSettings = settings;
+                    _disconnectRaised = 0;
+                    _isOpen = true;
+                    _modemWatchCts = watchCts;
+                    _modemWatchTask = Task.Factory.StartNew(
+                        () => RunModemWatchLoop(handle, modemEv, stopEv, watchCt),
+                        CancellationToken.None,
+                        TaskCreationOptions.LongRunning,
+                        TaskScheduler.Default);
+                }
+
+                // Sample initial modem lines after handle is live; isolate subscriber exceptions
+                try
+                {
+                    RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+                }
+                catch
+                {
+                    // Do not tear down an already-published open handle due to subscriber callback faults
+                }
+            }
+            catch
+            {
+                watchCts?.Dispose();
+                CloseHandleIfValid(readEv);
+                CloseHandleIfValid(writeEv);
+                CloseHandleIfValid(modemEv);
+                CloseHandleIfValid(stopEv);
+                CloseHandleIfValid(handle);
+                throw;
+            }
         }
-        catch
+        finally
         {
-            if (readEv != nint.Zero)
-            {
-                Kernel32Serial.CloseHandle(readEv);
-            }
-
-            if (writeEv != nint.Zero)
-            {
-                Kernel32Serial.CloseHandle(writeEv);
-            }
-
-            if (modemEv != nint.Zero)
-            {
-                Kernel32Serial.CloseHandle(modemEv);
-            }
-
-            Kernel32Serial.CloseHandle(handle);
-            throw;
+            _lifecycleLock.Release();
         }
     }
 
     public async Task CloseAsync(CancellationToken cancellationToken = default)
     {
+        await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await CloseCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    private async Task CloseCoreAsync()
+    {
         nint handleToClose;
         nint readEv;
         nint writeEv;
         nint modemEv;
+        nint stopEv;
         CancellationTokenSource? watchCts;
         Task? watchTask;
 
@@ -190,10 +236,18 @@ public sealed class Win32SerialTransport : ISerialTransport
             _writeEvent = nint.Zero;
             modemEv = _modemEvent;
             _modemEvent = nint.Zero;
+            stopEv = _stopEvent;
+            _stopEvent = nint.Zero;
             watchCts = _modemWatchCts;
             _modemWatchCts = null;
             watchTask = _modemWatchTask;
             _modemWatchTask = null;
+        }
+
+        // Signal stopEvent BEFORE CancelIoEx so no thread can miss cancellation and enter an infinite wait
+        if (stopEv != nint.Zero)
+        {
+            Kernel32Serial.SetEvent(stopEv);
         }
 
         if (watchCts is not null)
@@ -203,57 +257,61 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         if (handleToClose != Kernel32Serial.INVALID_HANDLE_VALUE && handleToClose != nint.Zero)
         {
+            Kernel32Serial.SetCommMask(handleToClose, 0);
             CancelAllIo(handleToClose);
         }
 
+        var watchDrained = true;
         if (watchTask is not null)
         {
             try
             {
-                await watchTask.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(false);
+                await watchTask.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
+                watchDrained = watchTask.IsCompleted;
             }
         }
 
-        // Wait for all in-flight ReadFile/WriteFile overlapped operations to exit before closing handles
+        // Wait for all in-flight ReadFile/WriteFile/Control operations to exit before closing handles
+        var ioDrained = true;
         if (!_allIoDrained.IsSet)
         {
-            await Task.Run(() => _allIoDrained.Wait(TimeSpan.FromSeconds(2)), CancellationToken.None).ConfigureAwait(false);
+            ioDrained = await Task.Run(() => _allIoDrained.Wait(TimeSpan.FromSeconds(6)), CancellationToken.None).ConfigureAwait(false);
         }
 
         watchCts?.Dispose();
 
-        if (handleToClose != Kernel32Serial.INVALID_HANDLE_VALUE && handleToClose != nint.Zero)
+        CloseHandleIfValid(handleToClose);
+
+        // Only close Win32 event handles once every waiter has exited (never close a handle under active WaitForMultipleObjects)
+        if (ioDrained)
         {
-            Kernel32Serial.CloseHandle(handleToClose);
+            CloseHandleIfValid(readEv);
+            CloseHandleIfValid(writeEv);
         }
 
-        if (readEv != nint.Zero)
+        if (watchDrained)
         {
-            Kernel32Serial.CloseHandle(readEv);
+            CloseHandleIfValid(modemEv);
         }
 
-        if (writeEv != nint.Zero)
+        if (ioDrained && watchDrained)
         {
-            Kernel32Serial.CloseHandle(writeEv);
-        }
-
-        if (modemEv != nint.Zero)
-        {
-            Kernel32Serial.CloseHandle(modemEv);
+            CloseHandleIfValid(stopEv);
         }
     }
 
-    private bool TryEnterIo(bool isRead, out nint handle, out nint ev)
+    private bool TryEnterIo(bool isRead, out nint handle, out nint ev, out nint stopEv)
     {
         using (_handleLock.EnterScope())
         {
-            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE || _stopEvent == nint.Zero)
             {
                 handle = Kernel32Serial.INVALID_HANDLE_VALUE;
                 ev = nint.Zero;
+                stopEv = nint.Zero;
                 return false;
             }
 
@@ -261,11 +319,33 @@ public sealed class Win32SerialTransport : ISerialTransport
             if (ev == nint.Zero)
             {
                 handle = Kernel32Serial.INVALID_HANDLE_VALUE;
+                stopEv = nint.Zero;
                 return false;
             }
 
             handle = _handle;
-            if (Interlocked.Increment(ref _activeIoCount) == 1)
+            stopEv = _stopEvent;
+            if (++_activeIoCount == 1)
+            {
+                _allIoDrained.Reset();
+            }
+
+            return true;
+        }
+    }
+
+    private bool TryEnterControlIo(out nint handle)
+    {
+        using (_handleLock.EnterScope())
+        {
+            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+            {
+                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
+                return false;
+            }
+
+            handle = _handle;
+            if (++_activeIoCount == 1)
             {
                 _allIoDrained.Reset();
             }
@@ -276,9 +356,12 @@ public sealed class Win32SerialTransport : ISerialTransport
 
     private void ExitIo()
     {
-        if (Interlocked.Decrement(ref _activeIoCount) == 0)
+        using (_handleLock.EnterScope())
         {
-            _allIoDrained.Set();
+            if (--_activeIoCount == 0)
+            {
+                _allIoDrained.Set();
+            }
         }
     }
 
@@ -289,18 +372,30 @@ public sealed class Win32SerialTransport : ISerialTransport
             return ValueTask.FromResult(0);
         }
 
-        if (!TryEnterIo(isRead: true, out var handle, out var readEvent))
+        if (Interlocked.Exchange(ref _readBusy, 1) != 0)
         {
-            throw new InvalidOperationException("Serial port is not open.");
+            throw new InvalidOperationException("Concurrent ReadAsync calls on the same Win32SerialTransport are not supported.");
         }
 
         try
         {
-            return ValueTask.FromResult(ReadOverlappedSync(handle, readEvent, buffer, cancellationToken));
+            if (!TryEnterIo(isRead: true, out var handle, out var readEvent, out var stopEvent))
+            {
+                throw new InvalidOperationException("Serial port is not open.");
+            }
+
+            try
+            {
+                return ValueTask.FromResult(ReadOverlappedSync(handle, readEvent, stopEvent, buffer, cancellationToken));
+            }
+            finally
+            {
+                ExitIo();
+            }
         }
         finally
         {
-            ExitIo();
+            Volatile.Write(ref _readBusy, 0);
         }
     }
 
@@ -319,22 +414,23 @@ public sealed class Win32SerialTransport : ISerialTransport
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!TryEnterIo(isRead: false, out var handle, out var writeEvent))
+            // Enter I/O tracking inside the worker right before WriteFile so there is no Task.Run scheduling gap
+            await Task.Run(() =>
             {
-                throw new InvalidOperationException("Serial port handle is closed.");
-            }
+                if (!TryEnterIo(isRead: false, out var handle, out var writeEvent, out var stopEvent))
+                {
+                    throw new InvalidOperationException("Serial port handle is closed.");
+                }
 
-            try
-            {
-                // Run blocking WaitForSingleObject off the caller/UI thread so flow-control stalls never freeze UI
-                await Task.Run(
-                    () => WriteOverlappedSync(handle, writeEvent, buffer, cancellationToken),
-                    CancellationToken.None).ConfigureAwait(false);
-            }
-            finally
-            {
-                ExitIo();
-            }
+                try
+                {
+                    WriteOverlappedSync(handle, writeEvent, stopEvent, buffer, cancellationToken);
+                }
+                finally
+                {
+                    ExitIo();
+                }
+            }, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -344,54 +440,103 @@ public sealed class Win32SerialTransport : ISerialTransport
 
     public Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
     {
-        var handle = _handle;
-        if (!_isOpen || handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+        if (!TryEnterControlIo(out var handle))
         {
             return Task.CompletedTask;
         }
 
-        if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
+        try
         {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set DTR line.");
-        }
+            if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set DTR line.");
+            }
 
-        RefreshModemStatus(handle, enabled, _pinStates.Rts);
-        return Task.CompletedTask;
+            RefreshModemStatus(handle, enabled, PinStates.Rts);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            ExitIo();
+        }
     }
 
     public Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default)
     {
-        var handle = _handle;
-        if (!_isOpen || handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+        if (!TryEnterControlIo(out var handle))
         {
             return Task.CompletedTask;
         }
 
-        if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
+        try
         {
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set RTS line.");
-        }
+            // Windows serial.sys rejects manual EscapeCommFunction(SETRTS/CLRRTS) under RTS_CONTROL_HANDSHAKE
+            if (_currentSettings.FlowControl == SerialFlowControl.RtsCts)
+            {
+                return Task.CompletedTask;
+            }
 
-        RefreshModemStatus(handle, _pinStates.Dtr, enabled);
-        return Task.CompletedTask;
+            if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set RTS line.");
+            }
+
+            RefreshModemStatus(handle, PinStates.Dtr, enabled);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            ExitIo();
+        }
     }
 
     public Task PurgeAsync(CancellationToken cancellationToken = default)
     {
-        var handle = _handle;
-        if (_isOpen && handle != Kernel32Serial.INVALID_HANDLE_VALUE)
+        if (!TryEnterControlIo(out var handle))
         {
-            Kernel32Serial.PurgeComm(handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
+            return Task.CompletedTask;
         }
 
-        return Task.CompletedTask;
+        try
+        {
+            Kernel32Serial.PurgeComm(handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            ExitIo();
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        await CloseAsync().ConfigureAwait(false);
+        await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            await CloseCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+
         _writeLock.Dispose();
         _allIoDrained.Dispose();
+        _lifecycleLock.Dispose();
+    }
+
+    private static void CloseHandleIfValid(nint handle)
+    {
+        if (handle != nint.Zero && handle != Kernel32Serial.INVALID_HANDLE_VALUE)
+        {
+            Kernel32Serial.CloseHandle(handle);
+        }
     }
 
     private static unsafe void CancelAllIo(nint handle)
@@ -400,7 +545,7 @@ public sealed class Win32SerialTransport : ISerialTransport
     }
 
 #pragma warning disable CA1517 // ReadFile writes directly into the pinned memory buffer
-    private unsafe int ReadOverlappedSync(nint handle, nint readEvent, Memory<byte> buffer, CancellationToken ct)
+    private unsafe int ReadOverlappedSync(nint handle, nint readEvent, nint stopEvent, Memory<byte> buffer, CancellationToken ct)
 #pragma warning restore CA1517
     {
         ct.ThrowIfCancellationRequested();
@@ -409,7 +554,6 @@ public sealed class Win32SerialTransport : ISerialTransport
         var overlapped = new Kernel32Serial.OVERLAPPED { hEvent = readEvent };
         using var pin = buffer.Pin();
 
-        // Zero-allocation targeted CancelIoEx(&overlapped) so cancelling a read never aborts writes or modem watch
         Volatile.Write(ref _readCancelTarget.Handle, handle);
         Volatile.Write(ref _readCancelTarget.OverlappedPtr, (nint)(&overlapped));
         using var cancelReg = ct.CanBeCanceled
@@ -422,27 +566,49 @@ public sealed class Win32SerialTransport : ISerialTransport
                 handle,
                 (byte*)pin.Pointer,
                 (uint)buffer.Length,
-                out var bytesRead,
+                null,
                 &overlapped);
 
+            uint bytesRead;
             if (ok)
             {
-                return (int)bytesRead;
+                if (Kernel32Serial.GetOverlappedResult(handle, &overlapped, out bytesRead, true))
+                {
+                    return (int)bytesRead;
+                }
+
+                var syncErr = Marshal.GetLastWin32Error();
+                throw ClassifyIoFailure(syncErr, isRead: true, ct);
             }
 
             var err = Marshal.GetLastWin32Error();
             if (err == Kernel32Serial.ERROR_IO_PENDING)
             {
-                var waitResult = Kernel32Serial.WaitForSingleObject(readEvent, Kernel32Serial.INFINITE);
+                nint* waitHandles = stackalloc nint[2];
+                waitHandles[0] = readEvent;
+                waitHandles[1] = stopEvent;
+
+                var waitResult = Kernel32Serial.WaitForMultipleObjects(2, waitHandles, false, Kernel32Serial.INFINITE);
                 if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
                 {
-                    // Ensure kernel IRP is cancelled & drained before stack-allocated OVERLAPPED goes out of scope
+                    var waitErr = waitResult == Kernel32Serial.WAIT_OBJECT_0 + 1
+                        ? Kernel32Serial.ERROR_OPERATION_ABORTED
+                        : Marshal.GetLastWin32Error();
+
+                    // Cancel & drain kernel IRP synchronously BEFORE unpinning buffer and popping stack OVERLAPPED
                     Kernel32Serial.CancelIoEx(handle, &overlapped);
                     Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true);
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial read.");
+
+                    if (waitResult == Kernel32Serial.WAIT_OBJECT_0 + 1 || ct.IsCancellationRequested || !_isOpen)
+                    {
+                        throw new OperationCanceledException(ct);
+                    }
+
+                    throw new Win32Exception(waitErr, "WaitForMultipleObjects failed on serial read.");
                 }
 
-                if (Kernel32Serial.GetOverlappedResult(handle, &overlapped, out bytesRead, false))
+                // Always pass bWait: true so the IRP is guaranteed complete before returning
+                if (Kernel32Serial.GetOverlappedResult(handle, &overlapped, out bytesRead, true))
                 {
                     return (int)bytesRead;
                 }
@@ -450,18 +616,7 @@ public sealed class Win32SerialTransport : ISerialTransport
                 err = Marshal.GetLastWin32Error();
             }
 
-            if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
-            {
-                throw new OperationCanceledException(ct);
-            }
-
-            var ex = new Win32Exception(err, $"Serial read failed on {PortName} (Win32 error {err}).");
-            if (IsDisconnectError(err))
-            {
-                RaiseDisconnectedOnce(ex);
-            }
-
-            throw ex;
+            throw ClassifyIoFailure(err, isRead: true, ct);
         }
         finally
         {
@@ -470,11 +625,14 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
-    private unsafe void WriteOverlappedSync(nint handle, nint writeEvent, ReadOnlyMemory<byte> buffer, CancellationToken ct)
+    private unsafe void WriteOverlappedSync(nint handle, nint writeEvent, nint stopEvent, ReadOnlyMemory<byte> buffer, CancellationToken ct)
     {
         var totalWritten = 0;
         using var pin = buffer.Pin();
         var basePtr = (byte*)pin.Pointer;
+        nint* waitHandles = stackalloc nint[2];
+        waitHandles[0] = writeEvent;
+        waitHandles[1] = stopEvent;
 
         while (totalWritten < buffer.Length)
         {
@@ -497,48 +655,49 @@ public sealed class Win32SerialTransport : ISerialTransport
                     handle,
                     basePtr + totalWritten,
                     remaining,
-                    out written,
+                    null,
                     &overlapped);
 
-                if (!ok)
+                if (ok)
+                {
+                    if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out written, true))
+                    {
+                        var syncErr = Marshal.GetLastWin32Error();
+                        throw ClassifyIoFailure(syncErr, isRead: false, ct);
+                    }
+                }
+                else
                 {
                     var err = Marshal.GetLastWin32Error();
                     if (err == Kernel32Serial.ERROR_IO_PENDING)
                     {
-                        var waitResult = Kernel32Serial.WaitForSingleObject(writeEvent, Kernel32Serial.INFINITE);
+                        var waitResult = Kernel32Serial.WaitForMultipleObjects(2, waitHandles, false, Kernel32Serial.INFINITE);
                         if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
                         {
+                            var waitErr = waitResult == Kernel32Serial.WAIT_OBJECT_0 + 1
+                                ? Kernel32Serial.ERROR_OPERATION_ABORTED
+                                : Marshal.GetLastWin32Error();
+
                             Kernel32Serial.CancelIoEx(handle, &overlapped);
                             Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true);
-                            throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial write.");
-                        }
 
-                        if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out written, false))
-                        {
-                            err = Marshal.GetLastWin32Error();
-                            if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
+                            if (waitResult == Kernel32Serial.WAIT_OBJECT_0 + 1 || ct.IsCancellationRequested || !_isOpen)
                             {
                                 throw new OperationCanceledException(ct);
                             }
 
-                            var ex = new Win32Exception(err, $"Serial write failed on {PortName} (Win32 error {err}).");
-                            if (IsDisconnectError(err))
-                            {
-                                RaiseDisconnectedOnce(ex);
-                            }
+                            throw new Win32Exception(waitErr, "WaitForMultipleObjects failed on serial write.");
+                        }
 
-                            throw ex;
+                        if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out written, true))
+                        {
+                            err = Marshal.GetLastWin32Error();
+                            throw ClassifyIoFailure(err, isRead: false, ct);
                         }
                     }
                     else
                     {
-                        var ex = new Win32Exception(err, $"Serial write failed on {PortName} (Win32 error {err}).");
-                        if (IsDisconnectError(err))
-                        {
-                            RaiseDisconnectedOnce(ex);
-                        }
-
-                        throw ex;
+                        throw ClassifyIoFailure(err, isRead: false, ct);
                     }
                 }
             }
@@ -557,7 +716,24 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
-    private unsafe void RunModemWatchLoop(nint handle, nint modemEvent, CancellationToken ct)
+    private Exception ClassifyIoFailure(int err, bool isRead, CancellationToken ct)
+    {
+        if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
+        {
+            return new OperationCanceledException(ct);
+        }
+
+        var op = isRead ? "read" : "write";
+        var ex = new Win32Exception(err, $"Serial {op} failed on {PortName} (Win32 error {err}).");
+        if (IsDisconnectError(err) || (err == Kernel32Serial.ERROR_OPERATION_ABORTED && !ct.IsCancellationRequested && _isOpen))
+        {
+            RaiseDisconnectedOnce(ex);
+        }
+
+        return ex;
+    }
+
+    private unsafe void RunModemWatchLoop(nint handle, nint modemEvent, nint stopEvent, CancellationToken ct)
     {
         const uint mask = Kernel32Serial.EV_CTS | Kernel32Serial.EV_DSR |
                           Kernel32Serial.EV_RLSD | Kernel32Serial.EV_RING | Kernel32Serial.EV_ERR;
@@ -566,6 +742,10 @@ public sealed class Win32SerialTransport : ISerialTransport
         {
             return;
         }
+
+        nint* waitHandles = stackalloc nint[2];
+        waitHandles[0] = modemEvent;
+        waitHandles[1] = stopEvent;
 
         while (!ct.IsCancellationRequested && _isOpen)
         {
@@ -579,16 +759,20 @@ public sealed class Win32SerialTransport : ISerialTransport
                 var err = Marshal.GetLastWin32Error();
                 if (err == Kernel32Serial.ERROR_IO_PENDING)
                 {
-                    var wait = Kernel32Serial.WaitForSingleObject(modemEvent, Kernel32Serial.INFINITE);
+                    var wait = Kernel32Serial.WaitForMultipleObjects(2, waitHandles, false, Kernel32Serial.INFINITE);
                     if (wait != Kernel32Serial.WAIT_OBJECT_0 || ct.IsCancellationRequested || !_isOpen)
                     {
+                        // Drain pending WaitCommEvent IRP before stack-allocated evtMask & overlapped leave scope
+                        Kernel32Serial.CancelIoEx(handle, &overlapped);
+                        Kernel32Serial.SetCommMask(handle, 0);
+                        Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true);
                         break;
                     }
 
-                    if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, false))
+                    if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true))
                     {
                         err = Marshal.GetLastWin32Error();
-                        if (IsDisconnectError(err))
+                        if (IsDisconnectError(err) || (err == Kernel32Serial.ERROR_OPERATION_ABORTED && !ct.IsCancellationRequested && _isOpen))
                         {
                             RaiseDisconnectedOnce(new Win32Exception(err, $"Device disconnected on {PortName}."));
                         }
@@ -598,7 +782,7 @@ public sealed class Win32SerialTransport : ISerialTransport
                 }
                 else
                 {
-                    if (IsDisconnectError(err))
+                    if (IsDisconnectError(err) || (err == Kernel32Serial.ERROR_OPERATION_ABORTED && !ct.IsCancellationRequested && _isOpen))
                     {
                         RaiseDisconnectedOnce(new Win32Exception(err, $"Device disconnected on {PortName}."));
                     }
@@ -612,7 +796,8 @@ public sealed class Win32SerialTransport : ISerialTransport
                 Kernel32Serial.ClearCommError(handle, out _, out _);
             }
 
-            RefreshModemStatus(handle, _pinStates.Dtr, _pinStates.Rts);
+            var currentPins = PinStates;
+            RefreshModemStatus(handle, currentPins.Dtr, currentPins.Rts);
         }
     }
 
@@ -631,9 +816,18 @@ public sealed class Win32SerialTransport : ISerialTransport
             Dcd: (stat & Kernel32Serial.MS_RLSD_ON) != 0,
             Ri: (stat & Kernel32Serial.MS_RING_ON) != 0);
 
-        if (next != _pinStates)
+        bool changed;
+        using (_pinLock.EnterScope())
         {
-            _pinStates = next;
+            changed = next != _pinStates;
+            if (changed)
+            {
+                _pinStates = next;
+            }
+        }
+
+        if (changed)
+        {
             PinStatesChanged?.Invoke(this, next);
         }
     }
@@ -648,10 +842,14 @@ public sealed class Win32SerialTransport : ISerialTransport
     }
 
     private static bool IsDisconnectError(int win32Error) =>
-        win32Error is Kernel32Serial.ERROR_ACCESS_DENIED
+        win32Error is Kernel32Serial.ERROR_FILE_NOT_FOUND
+            or Kernel32Serial.ERROR_ACCESS_DENIED
             or Kernel32Serial.ERROR_INVALID_HANDLE
+            or Kernel32Serial.ERROR_NOT_READY
             or Kernel32Serial.ERROR_BAD_COMMAND
             or Kernel32Serial.ERROR_GEN_FAILURE
+            or Kernel32Serial.ERROR_NO_SUCH_DEVICE
+            or Kernel32Serial.ERROR_IO_DEVICE
             or Kernel32Serial.ERROR_DEVICE_NOT_CONNECTED;
 
     private static unsafe void ConfigureDcb(nint handle, SerialPortSettings settings)

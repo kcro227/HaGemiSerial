@@ -1650,6 +1650,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             var match = updated.FirstOrDefault(p => string.Equals(p.PortName, port?.PortName, StringComparison.OrdinalIgnoreCase));
             doc.SelectedPort = match ?? (doc.IsDraft ? (physical.Count > 0 ? physical[0] : null) : port);
         }
+
+        // Keep SidebarSelectedPort synchronized with updated AvailablePorts (handles hot-unplug & alias updates)
+        _syncingSidebarPort = true;
+        try
+        {
+            var prevSidebarPort = SidebarSelectedPort;
+            var sidebarMatch = prevSidebarPort is not null
+                ? updated.FirstOrDefault(p => string.Equals(p.PortName, prevSidebarPort.PortName, StringComparison.OrdinalIgnoreCase))
+                : null;
+            SidebarSelectedPort = sidebarMatch ?? (physical.Count > 0 ? physical[0] : updated.FirstOrDefault());
+        }
+        finally
+        {
+            _syncingSidebarPort = false;
+        }
+
         OnPropertyChanged(nameof(PhysicalPortCount));
     }
 
@@ -1682,6 +1698,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public void SplitNewSessionRight()
     {
         var port = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.FirstOrDefault();
+        if (PrimaryGroup.Tabs.Count == 0)
+        {
+            AddToGroup(CreateDraft(AvailablePorts.FirstOrDefault()), PrimaryGroup);
+        }
+
         IsSplitActive = true;
         AddToGroup(CreateDraft(port, MockThroughputPreset.Extreme10MBps), SecondaryGroup);
     }
@@ -1744,66 +1765,114 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ShowToast(SettingsStatusMessage, ToastKind.Success);
     }
 
+    private bool _isApplyingSettings;
+
     public async Task ImportAllSettingsFromFileAsync(string filePath)
     {
         var json = await File.ReadAllTextAsync(filePath);
         var imported = AppConfigStore.ImportSettingsJson(json);
-        _configStore.Save(imported);
-        _settings = imported;
 
-        IsDarkTheme = imported.IsDarkTheme;
-        SelectedThemePreset = string.IsNullOrWhiteSpace(imported.ThemePreset)
-            ? (imported.IsDarkTheme ? "VS Code Dark+" : "VS Code Light+")
-            : imported.ThemePreset;
-        SelectedAccentPreset = imported.AccentPreset;
-        CustomAccentHex = imported.CustomAccentHex;
-        RxColorHex = imported.RxColorHex;
-        TxColorHex = imported.TxColorHex;
-        SysColorHex = imported.SysColorHex;
-        TimestampColorHex = imported.TimestampColorHex;
-        RxMarkColorHex = imported.RxMarkColorHex;
-        TxMarkColorHex = imported.TxMarkColorHex;
-        SelectedBackdropMode = imported.BackdropMode;
-        PanelGlassOpacity = Math.Clamp(imported.PanelGlassOpacity, 0.35, 1.0);
-        UiFontFamily = imported.UiFontFamily;
-        TerminalFontFamily = imported.TerminalFontFamily;
-        TerminalFontSize = imported.TerminalFontSize;
-        RingBufferSizeMb = Math.Clamp(imported.RingBufferSizeMb, 1, 256);
-
-        QuickCommands.Clear();
-        foreach (var qc in imported.QuickCommands) QuickCommands.Add(new QuickCommandItemViewModel(qc));
-        RefreshFilteredQuickCommands();
-
-        AutoReplyRules.Clear();
-        foreach (var ar in imported.AutoReplyRules) AutoReplyRules.Add(new AutoReplyRuleItemViewModel(ar));
-        ApplyAutoReplyRulesToEngine();
-
-        HighlightRuleGroups.Clear();
-        HighlightRulesEnabled = imported.HighlightRulesEnabled;
-        if (imported.HighlightRuleGroups is { Count: > 0 })
+        _isApplyingSettings = true;
+        _applyingThemePreset = true;
+        try
         {
-            foreach (var grp in imported.HighlightRuleGroups)
+            _settings = imported;
+
+            IsDarkTheme = imported.IsDarkTheme;
+            SelectedThemePreset = string.IsNullOrWhiteSpace(imported.ThemePreset)
+                ? (imported.IsDarkTheme ? "VS Code Dark+" : "VS Code Light+")
+                : imported.ThemePreset;
+            SelectedAccentPreset = imported.AccentPreset;
+            CustomAccentHex = imported.CustomAccentHex;
+            RxColorHex = imported.RxColorHex;
+            TxColorHex = imported.TxColorHex;
+            SysColorHex = imported.SysColorHex;
+            TimestampColorHex = imported.TimestampColorHex;
+            RxMarkColorHex = imported.RxMarkColorHex;
+            TxMarkColorHex = imported.TxMarkColorHex;
+            SelectedBackdropMode = imported.BackdropMode;
+            PanelGlassOpacity = Math.Clamp(imported.PanelGlassOpacity, 0.35, 1.0);
+            BackgroundImagePath = imported.BackgroundImagePath;
+            BackgroundImageOpacity = imported.BackgroundImageOpacity;
+            BackgroundImageBlurRadius = imported.BackgroundImageBlurRadius;
+            BackgroundImageStretch = imported.BackgroundImageStretch;
+            UiFontFamily = imported.UiFontFamily;
+            TerminalFontFamily = imported.TerminalFontFamily;
+            TerminalFontSize = imported.TerminalFontSize;
+            RingBufferSizeMb = Math.Clamp(imported.RingBufferSizeMb, 1, 256);
+
+            DisplayEncoding = imported.EncodingName switch
             {
-                AddGroupWithHook(new HighlightRuleGroupViewModel(grp));
-            }
-        }
-        else if (imported.HighlightRules is { Count: > 0 })
-        {
-            foreach (var grp in imported.HighlightRules.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
+                "gbk" => "GBK / GB18030",
+                "latin1" => "Latin-1",
+                _ => "UTF-8",
+            };
+            EnableAnsiColors = imported.EnableAnsiColors;
+            ShowTimestamp = imported.ShowTimestamp;
+            TimestampFormat = imported.TimestampFormat;
+            TimestampCustomTemplate = imported.TimestampCustomTemplate;
+            ShowGapMarker = imported.ShowGapMarker;
+            ShowFramingReason = imported.ShowFramingReason;
+            ShowDeltaTime = imported.ShowDeltaTime;
+            WordWrap = imported.WordWrap;
+            FilterOnlyMatching = imported.FilterOnlyMatching;
+            ShowTxInRx = imported.ShowTxInRx;
+            TxMark = imported.TxMark;
+            RxMark = imported.RxMark;
+
+            SendHistory.Clear();
+            foreach (var h in imported.SendHistory) SendHistory.Add(h);
+
+            QuickCommands.Clear();
+            foreach (var qc in imported.QuickCommands) QuickCommands.Add(new QuickCommandItemViewModel(qc));
+            RefreshFilteredQuickCommands();
+
+            _protocolParser.UpdateRules(imported.ProtocolRules);
+
+            AutoReplyRules.Clear();
+            foreach (var ar in imported.AutoReplyRules) AutoReplyRules.Add(new AutoReplyRuleItemViewModel(ar));
+            ApplyAutoReplyRulesToEngine();
+
+            HighlightRuleGroups.Clear();
+            EditingRuleTargetGroup = null;
+            _editingRuleItem = null;
+            HighlightRulesEnabled = imported.HighlightRulesEnabled;
+            if (imported.HighlightRuleGroups is { Count: > 0 })
             {
-                AddGroupWithHook(new HighlightRuleGroupViewModel(new HighlightRuleGroup
+                foreach (var grp in imported.HighlightRuleGroups)
                 {
-                    Name = grp.Key,
-                    IsEnabled = true,
-                    IsCollapsed = false,
-                    Rules = [.. grp],
-                }));
+                    AddGroupWithHook(new HighlightRuleGroupViewModel(grp));
+                }
             }
+            else if (imported.HighlightRules is { Count: > 0 })
+            {
+                foreach (var grp in imported.HighlightRules.GroupBy(r => string.IsNullOrWhiteSpace(r.GroupName) ? "默认" : r.GroupName))
+                {
+                    AddGroupWithHook(new HighlightRuleGroupViewModel(new HighlightRuleGroup
+                    {
+                        Name = grp.Key,
+                        IsEnabled = true,
+                        IsCollapsed = false,
+                        Rules = [.. grp],
+                    }));
+                }
+            }
+
+            OnPropertyChanged(nameof(HasHighlightRuleGroups));
+            OnPropertyChanged(nameof(HasNoHighlightRuleGroups));
+            SyncFlatHighlightRules();
+            ReloadBackgroundImage();
+        }
+        finally
+        {
+            _applyingThemePreset = false;
+            _isApplyingSettings = false;
         }
 
-        SyncFlatHighlightRules();
         ApplyHighlightRulesToEngine();
         ApplyAndNotifyTheme();
+        RefreshAvailablePorts();
+        SaveSettingsQuietly();
 
         SettingsStatusMessage = $"已导入配置：{Path.GetFileName(filePath)}";
         ShowToast(SettingsStatusMessage, ToastKind.Success);
@@ -1830,11 +1899,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         old?.Dispose();
     }
 
-    public async ValueTask DisposeAsync()
+    private int _uiShutdownDone;
+    private SessionDocumentViewModel[]? _sessionsToDispose;
+
+    /// <summary>
+    /// Runs all UI-thread-affine shutdown work synchronously on the Avalonia UI thread before
+    /// background I/O disposal runs in DisposeAsync(), preventing cross-thread VerifyAccess throws.
+    /// </summary>
+    public void ShutdownUiOnMainThread()
     {
-        BackgroundImageBitmap?.Dispose();
-        BackgroundImageBitmap = null;
+        if (Interlocked.Exchange(ref _uiShutdownDone, 1) != 0)
+        {
+            return;
+        }
+
         _renderLoopRunning = false;
+        _uiRefreshTimer.Stop();
+        _sidebarSettingsSaveTimer.Stop();
+
         if (_hostWindow is not null && _hostWindowSizeChanged is not null)
         {
             _hostWindow.SizeChanged -= _hostWindowSizeChanged;
@@ -1847,22 +1929,61 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _hostWindowOpened = null;
         }
 
-        _uiRefreshTimer.Stop();
-        _sidebarSettingsSaveTimer.Stop();
+        var oldBitmap = BackgroundImageBitmap;
+        BackgroundImageBitmap = null;
+        oldBitmap?.Dispose();
+
         _sequenceCts?.Cancel();
         _sequenceCts?.Dispose();
         _sequenceCts = null;
-        _hotPlugMonitor?.Dispose();
+
         SaveSettingsQuietly();
 
-        foreach (var s in Sessions.ToArray())
+        var snapshot = Sessions.ToArray();
+        foreach (var s in snapshot)
         {
             s.FirstOpened -= OnFirstOpened;
-            await s.DisposeAsync().ConfigureAwait(false);
+            s.PrepareForCloseOnUiThread();
         }
+
         if (_idleDraft is not null)
         {
             _idleDraft.FirstOpened -= OnFirstOpened;
+            _idleDraft.PrepareForCloseOnUiThread();
+        }
+
+        _sessionsToDispose = snapshot;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Volatile.Read(ref _uiShutdownDone) == 0)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                ShutdownUiOnMainThread();
+            }
+            else
+            {
+                // Headless/unit-test disposal path: persist settings and stop non-UI state safely
+                _renderLoopRunning = false;
+                _sequenceCts?.Cancel();
+                _sequenceCts?.Dispose();
+                _sequenceCts = null;
+                SaveSettingsQuietly();
+            }
+        }
+
+        _hotPlugMonitor?.Dispose();
+
+        var toDispose = _sessionsToDispose ?? Sessions.ToArray();
+        foreach (var s in toDispose)
+        {
+            await s.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (_idleDraft is not null)
+        {
             await _idleDraft.DisposeAsync().ConfigureAwait(false);
         }
     }
@@ -2014,7 +2135,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         Sessions.Remove(doc);
         if (OpenedSessions.Remove(doc)) OnPropertyChanged(nameof(HasOpenedSessions));
-        _ = Task.Run(async () => await doc.DisposeAsync().ConfigureAwait(false));
+        doc.PrepareForCloseOnUiThread();
+        _ = Task.Run(async () =>
+        {
+            try { await doc.DisposeAsync().ConfigureAwait(false); }
+            catch { /* isolate background tab disposal faults */ }
+        });
         ActiveSession = _focusedGroup.ActiveTab ?? Sessions.FirstOrDefault();
     }
 
@@ -2066,6 +2192,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void ApplyAndNotifyTheme()
     {
+        if (_isApplyingSettings)
+        {
+            return;
+        }
+
         _settings = _settings with
         {
             IsDarkTheme = IsDarkTheme,
@@ -2116,6 +2247,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void SaveSettingsQuietly()
     {
+        if (_isApplyingSettings)
+        {
+            return;
+        }
+
         try
         {
             _settings = _settings with

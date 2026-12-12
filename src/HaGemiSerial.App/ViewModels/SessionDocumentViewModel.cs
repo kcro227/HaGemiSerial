@@ -140,8 +140,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             var maxFrames = Math.Clamp(mb * 4096, 16_384, 500_000);
             var buffer = new SlabRingBuffer(maxFrames, slabSize, slabCount);
             var session = new SerialSession(CreateTransport, buffer, BuildFramingOptions(), hotPlugMonitor);
-            session.StateChanged += (_, _) => Dispatcher.UIThread.Post(() => UpdateConnectionState(session.State));
-            session.PinStatesChanged += (_, pins) => Dispatcher.UIThread.Post(() => ApplyPinStates(pins));
+            session.StateChanged += OnSessionStateChanged;
+            session.PinStatesChanged += OnSessionPinStatesChanged;
             session.FramesBatchProcessed += OnFramesBatchProcessed;
             return session;
         });
@@ -619,7 +619,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         UpdateTitleAndSummaries();
         if (IsConnected)
         {
-            _ = Session.SetDtrAsync(value);
+            _ = SetDtrSafeAsync(value);
         }
     }
 
@@ -628,8 +628,20 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         UpdateTitleAndSummaries();
         if (IsConnected)
         {
-            _ = Session.SetRtsAsync(value);
+            _ = SetRtsSafeAsync(value);
         }
+    }
+
+    private async Task SetDtrSafeAsync(bool enabled)
+    {
+        try { await Session.SetDtrAsync(enabled).ConfigureAwait(false); }
+        catch { /* ignore disconnect race during pin toggle */ }
+    }
+
+    private async Task SetRtsSafeAsync(bool enabled)
+    {
+        try { await Session.SetRtsAsync(enabled).ConfigureAwait(false); }
+        catch { /* ignore disconnect race during pin toggle */ }
     }
 
     partial void OnIsLoopSendingChanged(bool value)
@@ -640,7 +652,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         }
         else
         {
-            StopLoopSend();
+            CancelLoopSendToken();
         }
     }
 
@@ -1017,7 +1029,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             return;
         }
 
-        if (!IsConnected || _activeTransportRef is null)
+        if (!IsConnected)
         {
             TransferStatusText = LocalizationService.IsChinese ? "请先打开串口" : "Open port first";
             return;
@@ -1032,7 +1044,10 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         IsTransferring = true;
         TransferPercent = 0;
         TransferStatusText = LocalizationService.IsChinese ? "正在传输..." : "Transferring...";
-        _transferCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        var prevCts = Interlocked.Exchange(ref _transferCts, cts);
+        prevCts?.Cancel();
+        prevCts?.Dispose();
 
         var progress = new Progress<FileTransferProgress>(p =>
         {
@@ -1042,12 +1057,14 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
         try
         {
-            await SerialFileTransferEngine.SendFileAsync(
-                _activeTransportRef,
-                TransferFilePath,
-                TransferProtocol,
-                progress,
-                _transferCts.Token);
+            await Session.RunExclusiveTransportAsync(
+                (transport, ct) => SerialFileTransferEngine.SendFileAsync(
+                    transport,
+                    TransferFilePath,
+                    TransferProtocol,
+                    progress,
+                    ct),
+                cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -1060,15 +1077,21 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         finally
         {
             IsTransferring = false;
-            _transferCts?.Dispose();
-            _transferCts = null;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _transferCts, null, cts), cts))
+            {
+                cts.Dispose();
+            }
         }
     }
 
     [RelayCommand]
     public void CancelFileTransfer()
     {
-        _transferCts?.Cancel();
+        var cts = Volatile.Read(ref _transferCts);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
     }
 
     /// <summary>
@@ -1187,18 +1210,66 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         };
     }
 
+    private Task? _autoReplyWorkerTask;
+    private int _disposed;
+
+    public void PrepareForCloseOnUiThread()
+    {
+        CancelLoopSendToken();
+        if (IsLoopSending)
+        {
+            IsLoopSending = false;
+        }
+
+        CancelFileTransfer();
+    }
+
     public async ValueTask DisposeAsync()
     {
-        StopLoopSend();
-        _transferCts?.Cancel();
-        _autoReplyChannel.Writer.TryComplete();
-        await _autoReplyCts.CancelAsync().ConfigureAwait(false);
-        _autoReplyCts.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        CancelLoopSendToken();
+        CancelFileTransfer();
+
+        // Unsubscribe & stop SerialSession FIRST so OnFramesBatchProcessed can no longer touch _autoReplyCts
         if (_session.IsValueCreated)
         {
+            Session.StateChanged -= OnSessionStateChanged;
+            Session.PinStatesChanged -= OnSessionPinStatesChanged;
             Session.FramesBatchProcessed -= OnFramesBatchProcessed;
             await Session.DisposeAsync().ConfigureAwait(false);
         }
+
+        _autoReplyChannel.Writer.TryComplete();
+        await _autoReplyCts.CancelAsync().ConfigureAwait(false);
+        if (_autoReplyWorkerTask is not null)
+        {
+            try { await _autoReplyWorkerTask.ConfigureAwait(false); } catch { /* normal cancel */ }
+            _autoReplyWorkerTask = null;
+        }
+
+        _autoReplyCts.Dispose();
+    }
+
+    private void OnSessionStateChanged(object? sender, SessionConnectionState state)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Volatile.Read(ref _disposed) == 0) UpdateConnectionState(state);
+        });
+    }
+
+    private void OnSessionPinStatesChanged(object? sender, SerialPinStates pins)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Volatile.Read(ref _disposed) == 0) ApplyPinStates(pins);
+        });
     }
 
     private ISerialTransport CreateTransport()
@@ -1306,13 +1377,14 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
     private void EnsureAutoReplyWorkerStarted()
     {
-        if (Interlocked.Exchange(ref _autoReplyWorkerStarted, 1) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || Interlocked.Exchange(ref _autoReplyWorkerStarted, 1) != 0)
         {
             return;
         }
 
-        var ct = _autoReplyCts.Token;
-        _ = Task.Run(async () =>
+        CancellationToken ct;
+        try { ct = _autoReplyCts.Token; } catch (ObjectDisposedException) { return; }
+        _autoReplyWorkerTask = Task.Run(async () =>
         {
             try
             {
@@ -1349,9 +1421,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
     private void StartLoopSend()
     {
-        StopLoopSend();
-        _loopSendCts = new CancellationTokenSource();
-        var ct = _loopSendCts.Token;
+        // Only cancel any previous loop token; do NOT reset IsLoopSending to false here!
+        CancelLoopSendToken();
+        var cts = new CancellationTokenSource();
+        _loopSendCts = cts;
+        var ct = cts.Token;
 
         _ = Task.Run(async () =>
         {
@@ -1361,6 +1435,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
                 {
                     var delay = Math.Clamp(LoopIntervalMs, 20, 60_000);
                     await Task.Delay(delay, ct).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
                     if (IsConnected)
                     {
                         await Dispatcher.UIThread.InvokeAsync(SendCurrentPayloadAsync);
@@ -1370,22 +1449,37 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
                 {
                     break;
                 }
+                catch
+                {
+                    // Keep loop resilient against transient send errors
+                }
             }
         }, CancellationToken.None);
     }
 
+    private void CancelLoopSendToken()
+    {
+        var cts = Interlocked.Exchange(ref _loopSendCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
+    }
+
     private void StopLoopSend()
     {
-        if (_loopSendCts is not null)
-        {
-            _loopSendCts.Cancel();
-            _loopSendCts.Dispose();
-            _loopSendCts = null;
-        }
-
+        CancelLoopSendToken();
         if (IsLoopSending)
         {
-            IsLoopSending = false;
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                IsLoopSending = false;
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() => IsLoopSending = false);
+            }
         }
     }
 

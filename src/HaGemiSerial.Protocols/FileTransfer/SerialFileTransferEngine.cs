@@ -46,6 +46,7 @@ public static class SerialFileTransferEngine
     public const byte ZDLE = 0x18;
     public const byte ZBIN = (byte)'A';
     public const byte ZHEX = (byte)'B';
+    public const byte ZBIN32 = (byte)'C';
     public const byte ZRQINIT = 0;
     public const byte ZRINIT = 1;
     public const byte ZFILE = 4;
@@ -130,12 +131,7 @@ public static class SerialFileTransferEngine
         var retries = 0;
         progress?.Report(new FileTransferProgress(0, data.Length, 0, 0, 0, "Waiting for receiver 'C' / NAK..."));
 
-        var startByte = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-        if (startByte is not (CharC or NAK))
-        {
-            throw new IOException($"Unexpected handshake byte 0x{startByte:X2} from receiver.");
-        }
-
+        var startByte = await WaitForHandshakeByteAsync(transport, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         var useCrc = startByte == CharC;
 
         // YModem block 0: filename\0size\0
@@ -147,13 +143,8 @@ public static class SerialFileTransferEngine
 
             retries += await SendModemBlockWithRetriesAsync(transport, blockNumber: 0, headerPayload, useCrc, ct).ConfigureAwait(false);
 
-            // Receiver sends 'C' after ACKing block 0
-            var ready = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
-            if (ready != CharC && ready != NAK)
-            {
-                throw new IOException($"Expected 'C' after YModem header ACK, got 0x{ready:X2}.");
-            }
-
+            // Receiver sends 'C' after ACKing block 0 (skip any stray banner/CRLF bytes)
+            var ready = await WaitForHandshakeByteAsync(transport, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             useCrc = ready == CharC;
         }
 
@@ -185,7 +176,17 @@ public static class SerialFileTransferEngine
         for (var attempt = 0; attempt < 5; attempt++)
         {
             await transport.WriteAsync(new[] { EOT }, ct).ConfigureAwait(false);
-            var resp = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            byte resp;
+            try
+            {
+                resp = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                retries++;
+                continue;
+            }
+
             if (resp == ACK)
             {
                 eotAcked = true;
@@ -244,10 +245,21 @@ public static class SerialFileTransferEngine
         }
 
         var retries = 0;
+        var consecutiveCan = 0;
         for (var attempt = 0; attempt < 10; attempt++)
         {
             await transport.WriteAsync(frame, ct).ConfigureAwait(false);
-            var resp = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            byte resp;
+            try
+            {
+                resp = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                retries++;
+                continue;
+            }
+
             if (resp == ACK)
             {
                 return retries;
@@ -255,7 +267,14 @@ public static class SerialFileTransferEngine
 
             if (resp == CAN)
             {
-                throw new OperationCanceledException("Transfer canceled by remote receiver (CAN).");
+                if (++consecutiveCan >= 2)
+                {
+                    throw new OperationCanceledException("Transfer canceled by remote receiver (CAN).");
+                }
+            }
+            else
+            {
+                consecutiveCan = 0;
             }
 
             retries++;
@@ -296,24 +315,27 @@ public static class SerialFileTransferEngine
             throw new IOException($"ZModem: Expected ZRPOS (9), received frame type {posType}.");
         }
 
-        // 5. Send ZDATA header + ZDLE-escaped 1024B subpackets
+        // 5. Send ZDATA header + ZDLE-escaped 1024B subpackets (skip ZDATA for 0-byte files)
         var offset = (int)Math.Clamp(startPos, 0, data.Length);
-        await transport.WriteAsync(BuildZBinHeader(ZDATA, (uint)offset), ct).ConfigureAwait(false);
-
         var packet = 0;
-        const int subpacketSize = 1024;
-        while (offset < data.Length)
+        if (offset < data.Length)
         {
-            ct.ThrowIfCancellationRequested();
-            var len = Math.Min(subpacketSize, data.Length - offset);
-            var isLast = offset + len >= data.Length;
-            var subpacket = BuildZDataSubpacket(data.Span.Slice(offset, len), isLast ? ZCRCE : ZCRCG);
-            await transport.WriteAsync(subpacket, ct).ConfigureAwait(false);
-            offset += len;
-            packet++;
+            await transport.WriteAsync(BuildZBinHeader(ZDATA, (uint)offset), ct).ConfigureAwait(false);
 
-            var bps = offset / Math.Max(0.001, sw.Elapsed.TotalSeconds);
-            progress?.Report(new FileTransferProgress(offset, data.Length, packet, 0, bps, $"ZModem: Subpacket #{packet}"));
+            const int subpacketSize = 1024;
+            while (offset < data.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                var len = Math.Min(subpacketSize, data.Length - offset);
+                var isLast = offset + len >= data.Length;
+                var subpacket = BuildZDataSubpacket(data.Span.Slice(offset, len), isLast ? ZCRCE : ZCRCG);
+                await transport.WriteAsync(subpacket, ct).ConfigureAwait(false);
+                offset += len;
+                packet++;
+
+                var bps = offset / Math.Max(0.001, sw.Elapsed.TotalSeconds);
+                progress?.Report(new FileTransferProgress(offset, data.Length, packet, 0, bps, $"ZModem: Subpacket #{packet}"));
+            }
         }
 
         // 6. Send ZEOF and await ZRINIT
@@ -423,16 +445,33 @@ public static class SerialFileTransferEngine
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
 
-        // Scan for ZDLE followed by ZHEX ('B') or ZBIN ('A')
+        // Scan for ZDLE followed by ZHEX ('B'), ZBIN ('A'), or ZBIN32 ('C')
+        var consecutiveCan = 0;
         while (true)
         {
             var b = await ReadOneByteAsync(transport, timeoutCts.Token).ConfigureAwait(false);
             if (b != ZDLE)
             {
+                consecutiveCan = 0;
                 continue;
             }
 
+            if (++consecutiveCan >= 5)
+            {
+                throw new OperationCanceledException("ZModem transfer canceled by remote receiver (ZCAN).");
+            }
+
             var kind = await ReadOneByteAsync(transport, timeoutCts.Token).ConfigureAwait(false);
+            if (kind == ZDLE)
+            {
+                if (++consecutiveCan >= 5)
+                {
+                    throw new OperationCanceledException("ZModem transfer canceled by remote receiver (ZCAN).");
+                }
+                continue;
+            }
+
+            consecutiveCan = 0;
             if (kind == ZHEX)
             {
                 var hexChars = new byte[14];
@@ -441,8 +480,16 @@ public static class SerialFileTransferEngine
                     hexChars[i] = await ReadOneByteAsync(transport, timeoutCts.Token).ConfigureAwait(false);
                 }
 
-                var hexStr = Encoding.ASCII.GetString(hexChars);
-                var raw = Convert.FromHexString(hexStr);
+                byte[] raw;
+                try
+                {
+                    raw = Convert.FromHexString(Encoding.ASCII.GetString(hexChars));
+                }
+                catch (FormatException)
+                {
+                    continue;
+                }
+
                 var expectedCrc = (ushort)((raw[5] << 8) | raw[6]);
                 var actualCrc = ChecksumCalculator.ComputeCrc16Ccitt(raw.AsSpan(0, 5), initial: 0x0000);
                 if (expectedCrc != actualCrc)
@@ -472,6 +519,25 @@ public static class SerialFileTransferEngine
                 var param = (uint)(raw[1] | (raw[2] << 8) | (raw[3] << 16) | (raw[4] << 24));
                 return (raw[0], param);
             }
+
+            if (kind == ZBIN32)
+            {
+                var raw = new byte[9];
+                for (var i = 0; i < 9; i++)
+                {
+                    raw[i] = await ReadZdleByteAsync(transport, timeoutCts.Token).ConfigureAwait(false);
+                }
+
+                var expectedCrc = (uint)(raw[5] | (raw[6] << 8) | (raw[7] << 16) | (raw[8] << 24));
+                var actualCrc = ChecksumCalculator.ComputeCrc32(raw.AsSpan(0, 5));
+                if (expectedCrc != actualCrc)
+                {
+                    throw new IOException("ZModem ZBIN32 header CRC mismatch.");
+                }
+
+                var param = (uint)(raw[1] | (raw[2] << 8) | (raw[3] << 16) | (raw[4] << 24));
+                return (raw[0], param);
+            }
         }
     }
 
@@ -487,6 +553,40 @@ public static class SerialFileTransferEngine
         return b;
     }
 
+    private static async Task<byte> WaitForHandshakeByteAsync(ISerialTransport transport, TimeSpan timeout, CancellationToken ct)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
+        var consecutiveCan = 0;
+        while (true)
+        {
+            byte b;
+            try
+            {
+                b = await ReadOneByteAsync(transport, timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException("Timed out waiting for receiver handshake ('C' / NAK).");
+            }
+
+            if (b is CharC or NAK)
+            {
+                return b;
+            }
+
+            if (b == CAN && ++consecutiveCan >= 2)
+            {
+                throw new OperationCanceledException("Transfer canceled by remote receiver (CAN).");
+            }
+
+            if (b != CAN)
+            {
+                consecutiveCan = 0;
+            }
+        }
+    }
+
     private static async Task<byte> ReadSingleControlByteAsync(ISerialTransport transport, TimeSpan timeout, CancellationToken ct)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -499,6 +599,7 @@ public static class SerialFileTransferEngine
         var buf = new byte[1];
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             var n = await transport.ReadAsync(buf, ct).ConfigureAwait(false);
             if (n > 0)
             {

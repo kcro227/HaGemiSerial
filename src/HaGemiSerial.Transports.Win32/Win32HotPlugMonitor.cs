@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using HaGemiSerial.Core.Abstractions;
 using HaGemiSerial.Transports.Win32.Interop;
 
@@ -8,14 +9,16 @@ namespace HaGemiSerial.Transports.Win32;
 /// Monitors Windows USB/COM hot-plug events via a lightweight hidden HWND_MESSAGE window
 /// subscribed to WM_DEVICECHANGE for GUID_DEVINTERFACE_COMPORT.
 /// </summary>
-public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
+public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
 {
+    [GeneratedRegex(@"\bCOM\d+\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ComPortExtractRegex();
+
     private readonly Lock _sync = new();
     private readonly string _className = $"HaGemiSerialHotPlug_{Guid.NewGuid():N}";
     private readonly User32HotPlug.WndProcDelegate _wndProc;
 
     private Thread? _pumpThread;
-    private ManualResetEventSlim? _readyEvent;
     private nint _hwnd;
     private nint _notifyHandle;
     private volatile bool _running;
@@ -32,6 +35,7 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
 
     public void Start()
     {
+        ManualResetEventSlim readyEvent;
         using (_sync.EnterScope())
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -40,9 +44,9 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 return;
             }
 
-            _readyEvent = new ManualResetEventSlim(false);
+            readyEvent = new ManualResetEventSlim(false);
             _running = true;
-            _pumpThread = new Thread(RunMessageLoop)
+            _pumpThread = new Thread(() => RunMessageLoop(readyEvent))
             {
                 IsBackground = true,
                 Name = "HaGemiSerial-HotPlugPump",
@@ -50,7 +54,8 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
             _pumpThread.Start();
         }
 
-        _readyEvent?.Wait(TimeSpan.FromSeconds(2));
+        // Wait on local event (never disposed out from under the background thread)
+        readyEvent.Wait(TimeSpan.FromSeconds(2));
     }
 
     public void Stop()
@@ -76,22 +81,24 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
         }
 
         thread?.Join(TimeSpan.FromSeconds(2));
-        _readyEvent?.Dispose();
-        _readyEvent = null;
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        using (_sync.EnterScope())
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
         }
 
-        _disposed = true;
         Stop();
     }
 
-    private void RunMessageLoop()
+    private void RunMessageLoop(ManualResetEventSlim readyEvent)
     {
         var hInstance = User32HotPlug.GetModuleHandle(null);
         nint classNamePtr = nint.Zero;
@@ -114,7 +121,7 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 return;
             }
 
-            _hwnd = User32HotPlug.CreateWindowEx(
+            var createdHwnd = User32HotPlug.CreateWindowEx(
                 0,
                 _className,
                 "HaGemiSerialHotPlug",
@@ -128,9 +135,19 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 hInstance,
                 nint.Zero);
 
-            if (_hwnd == nint.Zero)
+            if (createdHwnd == nint.Zero)
             {
                 return;
+            }
+
+            // Atomically publish HWND and check whether Stop() already ran before HWND existed
+            using (_sync.EnterScope())
+            {
+                _hwnd = createdHwnd;
+                if (!_running)
+                {
+                    return;
+                }
             }
 
             var filter = new User32HotPlug.DEV_BROADCAST_DEVICEINTERFACE
@@ -141,25 +158,25 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
             };
 
             _notifyHandle = User32HotPlug.RegisterDeviceNotification(
-                _hwnd,
+                createdHwnd,
                 &filter,
                 User32HotPlug.DEVICE_NOTIFY_WINDOW_HANDLE);
 
-            _readyEvent?.Set();
+            readyEvent.Set();
 
-            while (User32HotPlug.GetMessage(out var msg, nint.Zero, 0, 0) > 0)
+            while (_running && User32HotPlug.GetMessage(out var msg, nint.Zero, 0, 0) > 0)
             {
                 User32HotPlug.DispatchMessage(ref msg);
             }
         }
         finally
         {
-            _readyEvent?.Set();
+            readyEvent.Set();
 
-            if (_notifyHandle != nint.Zero)
+            var notify = Interlocked.Exchange(ref _notifyHandle, nint.Zero);
+            if (notify != nint.Zero)
             {
-                User32HotPlug.UnregisterDeviceNotification(_notifyHandle);
-                _notifyHandle = nint.Zero;
+                User32HotPlug.UnregisterDeviceNotification(notify);
             }
 
             var hwnd = Interlocked.Exchange(ref _hwnd, nint.Zero);
@@ -177,6 +194,15 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
             {
                 Marshal.FreeHGlobal(classNamePtr);
             }
+
+            using (_sync.EnterScope())
+            {
+                _running = false;
+                if (ReferenceEquals(_pumpThread, Thread.CurrentThread))
+                {
+                    _pumpThread = null;
+                }
+            }
         }
     }
 
@@ -184,6 +210,12 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
     {
         if (msg == User32HotPlug.WM_CLOSE)
         {
+            var notify = Interlocked.Exchange(ref _notifyHandle, nint.Zero);
+            if (notify != nint.Zero)
+            {
+                User32HotPlug.UnregisterDeviceNotification(notify);
+            }
+
             var hwnd = Interlocked.Exchange(ref _hwnd, nint.Zero);
             if (hwnd != nint.Zero)
             {
@@ -224,10 +256,27 @@ public sealed unsafe class Win32HotPlugMonitor : IDeviceHotPlugMonitor
         if (lParam != nint.Zero)
         {
             var hdr = *(User32HotPlug.DEV_BROADCAST_HDR*)lParam;
-            if (hdr.dbch_devicetype == User32HotPlug.DBT_DEVTYP_PORT)
+            if (hdr.dbch_devicetype == User32HotPlug.DBT_DEVTYP_PORT && hdr.dbch_size > (uint)sizeof(User32HotPlug.DEV_BROADCAST_HDR))
             {
+                var maxChars = (int)((hdr.dbch_size - (uint)sizeof(User32HotPlug.DEV_BROADCAST_HDR)) / 2);
                 var namePtr = lParam + sizeof(User32HotPlug.DEV_BROADCAST_HDR);
-                portName = Marshal.PtrToStringUni(namePtr);
+                var raw = Marshal.PtrToStringUni(namePtr, maxChars);
+                var nul = raw.IndexOf('\0');
+                portName = nul >= 0 ? raw[..nul] : raw;
+            }
+            else if (hdr.dbch_devicetype == User32HotPlug.DBT_DEVTYP_DEVICEINTERFACE)
+            {
+                // Offset of dbcc_name in DEV_BROADCAST_DEVICEINTERFACE is 28 bytes (size:4 + type:4 + reserved:4 + guid:16)
+                const int dbccNameOffset = 28;
+                if (hdr.dbch_size > dbccNameOffset)
+                {
+                    var maxChars = (int)((hdr.dbch_size - dbccNameOffset) / 2);
+                    var raw = Marshal.PtrToStringUni(lParam + dbccNameOffset, maxChars);
+                    var nul = raw.IndexOf('\0');
+                    var devPath = nul >= 0 ? raw[..nul] : raw;
+                    var m = ComPortExtractRegex().Match(devPath);
+                    portName = m.Success ? m.Value.ToUpperInvariant() : devPath;
+                }
             }
         }
 

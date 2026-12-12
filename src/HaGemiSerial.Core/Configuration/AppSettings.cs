@@ -204,6 +204,7 @@ public sealed partial class AppJsonSerializerContext : JsonSerializerContext;
 
 public sealed class AppConfigStore
 {
+    private readonly Lock _fileSync = new();
     private readonly string _settingsPath;
 
     public AppConfigStore(string? directoryPath = null)
@@ -220,80 +221,120 @@ public sealed class AppConfigStore
 
     public AppSettings Load()
     {
-        try
+        using (_fileSync.EnterScope())
         {
-            if (!File.Exists(_settingsPath))
+            try
             {
-                return AppSettings.CreateDefault();
-            }
-
-            var json = File.ReadAllText(_settingsPath);
-            var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings);
-            if (loaded is null)
-            {
-                return AppSettings.CreateDefault();
-            }
-
-            // Ensure default lists if upgrading from minimal config
-            var hasSidebarWidthUser = false;
-            var hasLeftDrawerWidth = false;
-            using (var document = JsonDocument.Parse(json))
-            {
-                hasSidebarWidthUser = document.RootElement.TryGetProperty("sidebarWidthUser", out _);
-                hasLeftDrawerWidth = document.RootElement.TryGetProperty("leftDrawerWidth", out _);
-            }
-
-            // Earlier C# builds persisted a width without recording whether it came from a drag.
-            // Their untouched defaults were 285 px or 300 px; missing leftDrawerWidth means adaptive.
-            if (!hasSidebarWidthUser)
-            {
-                var isCustomWidth = hasLeftDrawerWidth
-                    && Math.Abs(loaded.LeftDrawerWidth - 285.0) > 0.01
-                    && Math.Abs(loaded.LeftDrawerWidth - 300.0) > 0.01;
-                loaded = loaded with { SidebarWidthUser = isCustomWidth };
-            }
-
-            if (loaded.HighlightRules.Count == 0 && loaded.QuickCommands.Count == 0)
-            {
-                var def = AppSettings.CreateDefault();
-                return loaded with
+                if (!File.Exists(_settingsPath))
                 {
-                    HighlightRules = def.HighlightRules,
-                    QuickCommands = def.QuickCommands,
-                    ProtocolRules = def.ProtocolRules,
-                    AutoReplyRules = def.AutoReplyRules,
-                };
-            }
+                    return AppSettings.CreateDefault();
+                }
 
-            return loaded;
-        }
-        catch
-        {
-            return AppSettings.CreateDefault();
+                var json = File.ReadAllText(_settingsPath);
+                var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings);
+                if (loaded is null)
+                {
+                    BackupCorruptSettingsFile();
+                    return AppSettings.CreateDefault();
+                }
+
+                bool hasSidebarWidthUser;
+                bool hasLeftDrawerWidth;
+                bool hasHighlightGroups;
+                bool hasHighlightRules;
+                bool hasQuickCommands;
+                bool hasProtocolRules;
+                bool hasAutoReplyRules;
+                using (var document = JsonDocument.Parse(json))
+                {
+                    var root = document.RootElement;
+                    hasSidebarWidthUser = root.TryGetProperty("sidebarWidthUser", out _);
+                    hasLeftDrawerWidth = root.TryGetProperty("leftDrawerWidth", out _);
+                    hasHighlightGroups = root.TryGetProperty("highlightRuleGroups", out _);
+                    hasHighlightRules = root.TryGetProperty("highlightRules", out _);
+                    hasQuickCommands = root.TryGetProperty("quickCommands", out _);
+                    hasProtocolRules = root.TryGetProperty("protocolRules", out _);
+                    hasAutoReplyRules = root.TryGetProperty("autoReplyRules", out _);
+                }
+
+                loaded = Sanitize(loaded, fromExternalImport: false);
+
+                // Earlier C# builds persisted a width without recording whether it came from a drag.
+                if (!hasSidebarWidthUser)
+                {
+                    var isCustomWidth = hasLeftDrawerWidth
+                        && Math.Abs(loaded.LeftDrawerWidth - 285.0) > 0.01
+                        && Math.Abs(loaded.LeftDrawerWidth - 300.0) > 0.01;
+                    loaded = loaded with { SidebarWidthUser = isCustomWidth };
+                }
+
+                // Only fill missing default sections when upgrading from minimal configs (never wipe explicit empty arrays)
+                if (!hasHighlightGroups && !hasHighlightRules && !hasQuickCommands)
+                {
+                    var def = AppSettings.CreateDefault();
+                    loaded = loaded with
+                    {
+                        HighlightRuleGroups = def.HighlightRuleGroups,
+                        HighlightRules = def.HighlightRules,
+                        QuickCommands = def.QuickCommands,
+                        ProtocolRules = hasProtocolRules ? loaded.ProtocolRules : def.ProtocolRules,
+                        AutoReplyRules = hasAutoReplyRules ? loaded.AutoReplyRules : def.AutoReplyRules,
+                    };
+                }
+
+                return loaded;
+            }
+            catch
+            {
+                BackupCorruptSettingsFile();
+                return AppSettings.CreateDefault();
+            }
         }
     }
 
     public void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var tmp = $"{_settingsPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-        var json = JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings);
-        try
+        using (_fileSync.EnterScope())
         {
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, _settingsPath, overwrite: true);
-        }
-        catch
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup fault */ }
-            throw;
+            var sanitized = Sanitize(settings, fromExternalImport: false);
+            var tmp = $"{_settingsPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            var json = JsonSerializer.Serialize(sanitized, AppJsonSerializerContext.Default.AppSettings);
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                using (var sw = new StreamWriter(fs, System.Text.Encoding.UTF8))
+                {
+                    sw.Write(json);
+                    sw.Flush();
+                    fs.Flush(flushToDisk: true);
+                }
+
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        File.Move(tmp, _settingsPath, overwrite: true);
+                        return;
+                    }
+                    catch (IOException) when (attempt < 2)
+                    {
+                        Thread.Sleep(25 * (attempt + 1));
+                    }
+                }
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup fault */ }
+                throw;
+            }
         }
     }
 
     public static string ExportSettingsJson(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return JsonSerializer.Serialize(settings, AppJsonSerializerContext.Default.AppSettings);
+        return JsonSerializer.Serialize(Sanitize(settings, fromExternalImport: false), AppJsonSerializerContext.Default.AppSettings);
     }
 
     public static AppSettings ImportSettingsJson(string json)
@@ -305,17 +346,96 @@ public sealed class AppConfigStore
 
         var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings)
                      ?? throw new InvalidDataException("无法解析配置 JSON。");
-        return loaded;
+        return Sanitize(loaded, fromExternalImport: true);
     }
 
     public static string ExportHighlightRules(IEnumerable<HighlightRule> rules) =>
         JsonSerializer.Serialize(
-            new HighlightRuleSetExport { Rules = [.. rules] },
+            new HighlightRuleSetExport { Rules = [.. rules.Where(r => r is not null)] },
             AppJsonSerializerContext.Default.HighlightRuleSetExport);
 
     public static List<HighlightRule> ImportHighlightRules(string json)
     {
         var parsed = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.HighlightRuleSetExport);
-        return parsed?.Rules ?? [];
+        return parsed?.Rules?.Where(r => r is not null).ToList() ?? [];
+    }
+
+    public static AppSettings Sanitize(AppSettings settings, bool fromExternalImport)
+    {
+        var bgPath = settings.BackgroundImagePath ?? string.Empty;
+        // Reject UNC network paths (\\server\share) to prevent outbound SMB/NTLM credential leakage
+        if (bgPath.TrimStart().StartsWith(@"\\", StringComparison.Ordinal) || bgPath.TrimStart().StartsWith("//", StringComparison.Ordinal))
+        {
+            bgPath = string.Empty;
+        }
+
+        var framing = settings.DefaultFramingOptions ?? new FramingOptions();
+        framing = framing with
+        {
+            HeaderBytes = framing.HeaderBytes ?? [],
+            FooterBytes = framing.FooterBytes ?? [],
+            MaxFrameLength = Math.Clamp(framing.MaxFrameLength, 64, 16 * 1024 * 1024),
+            FixedLengthBytes = Math.Clamp(framing.FixedLengthBytes, 1, 1024 * 1024),
+            TimeoutMs = Math.Clamp(framing.TimeoutMs, 1, 60_000),
+        };
+
+        var autoReplies = (settings.AutoReplyRules ?? [])
+            .Where(r => r is not null)
+            .Select(r => fromExternalImport && r.UseScript ? r with { IsEnabled = false } : r)
+            .ToList();
+
+        var groups = (settings.HighlightRuleGroups ?? [])
+            .Where(g => g is not null)
+            .Select(g => g with { Rules = (g.Rules ?? []).Where(r => r is not null).ToList() })
+            .ToList();
+
+        var protocols = (settings.ProtocolRules ?? [])
+            .Where(p => p is not null)
+            .Select(p => p with { Fields = (p.Fields ?? []).Where(f => f is not null).ToList() })
+            .ToList();
+
+        return settings with
+        {
+            Language = string.IsNullOrWhiteSpace(settings.Language) ? "zh-CN" : settings.Language,
+            ThemePreset = string.IsNullOrWhiteSpace(settings.ThemePreset) ? "VS Code Dark+" : settings.ThemePreset,
+            AccentPreset = string.IsNullOrWhiteSpace(settings.AccentPreset) ? "TechBlue" : settings.AccentPreset,
+            BackgroundImagePath = bgPath,
+            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.05, 1.0),
+            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 40.0),
+            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0),
+            TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 9.0, 36.0),
+            RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
+            RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 4, 1024),
+            LeftDrawerWidth = Math.Clamp(settings.LeftDrawerWidth, 200.0, 620.0),
+            TxPaneHeight = Math.Clamp(settings.TxPaneHeight, 64.0, 480.0),
+            WindowWidth = Math.Clamp(settings.WindowWidth, 1024.0, 7680.0),
+            WindowHeight = Math.Clamp(settings.WindowHeight, 640.0, 4320.0),
+            SendHistoryLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500),
+            PortAliases = settings.PortAliases ?? [],
+            DefaultPortSettings = settings.DefaultPortSettings ?? new SerialPortSettings(),
+            DefaultFramingOptions = framing,
+            HighlightRuleGroups = groups,
+            HighlightRules = (settings.HighlightRules ?? []).Where(r => r is not null).ToList(),
+            QuickCommands = (settings.QuickCommands ?? []).Where(q => q is not null).ToList(),
+            ProtocolRules = protocols,
+            AutoReplyRules = autoReplies,
+            SendHistory = (settings.SendHistory ?? []).Where(h => !string.IsNullOrEmpty(h)).ToList(),
+        };
+    }
+
+    private void BackupCorruptSettingsFile()
+    {
+        try
+        {
+            if (File.Exists(_settingsPath))
+            {
+                var bak = $"{_settingsPath}.corrupt.bak";
+                File.Copy(_settingsPath, bak, overwrite: true);
+            }
+        }
+        catch
+        {
+            // Best-effort backup
+        }
     }
 }

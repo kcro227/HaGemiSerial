@@ -501,6 +501,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnSidebarSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_draggingSidebar)
+        {
+            _draggingSidebar = false;
+            _draggingJunction = false;
+            SetSidebarSashHighlighted(false);
+            PrimaryGroupView.SetTxSashHighlighted(false);
+            SidebarDragSplitter.Cursor = CursorHorizontal;
+        }
+    }
+
     private void UpdateSidebarJunctionHover(Point windowPoint)
     {
         var nearJunction = IsNearTxJunction(windowPoint);
@@ -620,7 +632,7 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     return;
                 case Key.S:
-                    _ = (vm.IsSplitActive && vm.SecondaryGroup.ActiveTab == vm.ActiveSession ? SecondaryGroupView : PrimaryGroupView).SaveRxDisplayAsync();
+                    _ = SaveActiveRxSafeAsync(vm);
                     e.Handled = true;
                     return;
                 case Key.W:
@@ -634,6 +646,19 @@ public partial class MainWindow : Window
         {
             vm.ActiveSession?.ToggleConnectionCommand.Execute(null);
             e.Handled = true;
+        }
+    }
+
+    private async Task SaveActiveRxSafeAsync(MainWindowViewModel vm)
+    {
+        try
+        {
+            var view = vm.IsSplitActive && vm.SecondaryGroup.ActiveTab == vm.ActiveSession ? SecondaryGroupView : PrimaryGroupView;
+            await view.SaveRxDisplayAsync();
+        }
+        catch (Exception ex)
+        {
+            vm.ShowToast($"保存失败: {ex.Message}", ToastKind.Error);
         }
     }
 

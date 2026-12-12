@@ -200,7 +200,7 @@ public partial class EditorGroupView : UserControl
             TerminalControl.ApplyDisplayOptions(
                 s.EncodingName,
                 s.EnableAnsiColors,
-                s.ShowTimestamp,
+                _activeSession?.ShowTimestamp ?? s.ShowTimestamp,
                 s.TimestampFormat,
                 s.TimestampCustomTemplate,
                 s.ShowGapMarker,
@@ -294,12 +294,18 @@ public partial class EditorGroupView : UserControl
 
     private async void OnVmSearch(object? sender, (string Query, bool Forward) args)
     {
+        var targetSession = _activeSession;
+        if (targetSession is null)
+        {
+            return;
+        }
+
         try
         {
-            var (count, current) = await TerminalControl.SearchAsync(args.Query, args.Forward);
-            if (_activeSession is not null)
+            var (count, current, cancelled) = await TerminalControl.SearchAsync(args.Query, args.Forward);
+            if (!cancelled && ReferenceEquals(targetSession, _activeSession))
             {
-                _activeSession.SearchMatchBadge = count > 0 ? $"{current}/{count}" : (string.IsNullOrWhiteSpace(args.Query) ? "—" : "0/0");
+                targetSession.SearchMatchBadge = count > 0 ? $"{current}/{count}" : (string.IsNullOrWhiteSpace(args.Query) ? "—" : "0/0");
             }
         }
         catch
@@ -483,6 +489,12 @@ public partial class EditorGroupView : UserControl
     {
         if (_dragTab is null || sender is not Border tabBorder)
         {
+            return;
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            ResetTabDragState();
             return;
         }
 
@@ -882,6 +894,22 @@ public partial class EditorGroupView : UserControl
             _draggingTx = false;
             _draggingTxJunction = false;
             e.Pointer.Capture(null);
+            SetTxSashHighlighted(false);
+            if (TopLevel.GetTopLevel(this) is MainWindow mw)
+            {
+                mw.SetSidebarSashHighlighted(false);
+            }
+
+            TxDragSplitter.Cursor = CursorVertical;
+        }
+    }
+
+    private void OnTxSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_draggingTx)
+        {
+            _draggingTx = false;
+            _draggingTxJunction = false;
             SetTxSashHighlighted(false);
             if (TopLevel.GetTopLevel(this) is MainWindow mw)
             {

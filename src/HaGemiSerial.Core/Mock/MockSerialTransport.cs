@@ -44,9 +44,14 @@ public sealed record MockSerialOptions
 /// </summary>
 public sealed class MockSerialTransport : ISerialTransport
 {
+    private readonly Lock _loopbackRemainderLock = new();
     private readonly MockSerialOptions _options;
     private readonly byte[] _patternBlock;
     private readonly Channel<(byte[] Buffer, int Length)> _loopbackChannel;
+
+    private byte[]? _pendingLoopbackBuffer;
+    private int _pendingLoopbackOffset;
+    private int _pendingLoopbackLength;
 
     private SerialPortSettings _currentSettings = new();
     private SerialPinStates _pinStates = new(Dtr: true, Rts: true, Cts: true, Dsr: true, Dcd: true, Ri: false);
@@ -61,10 +66,11 @@ public sealed class MockSerialTransport : ISerialTransport
     {
         _options = options ?? new MockSerialOptions();
         _patternBlock = BuildPatternBlock(_options.UseAsciiTelemetryLines);
-        _loopbackChannel = Channel.CreateUnbounded<(byte[], int)>(new UnboundedChannelOptions
+        _loopbackChannel = Channel.CreateBounded<(byte[], int)>(new BoundedChannelOptions(2048)
         {
-            SingleReader = true,
+            SingleReader = false,
             SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropWrite,
         });
     }
 
@@ -84,8 +90,10 @@ public sealed class MockSerialTransport : ISerialTransport
     {
         ArgumentNullException.ThrowIfNull(settings);
         _currentSettings = settings;
-        _sessionCts?.Dispose();
-        _sessionCts = new CancellationTokenSource();
+        var prevCts = Interlocked.Exchange(ref _sessionCts, new CancellationTokenSource());
+        prevCts?.Cancel();
+        prevCts?.Dispose();
+        DrainLoopback();
         _startTimestamp = Stopwatch.GetTimestamp();
         _generatedBytes = 0;
         _patternOffset = 0;
@@ -121,15 +129,25 @@ public sealed class MockSerialTransport : ISerialTransport
             throw new InvalidOperationException("MockSerialTransport is not open.");
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken,
-            _sessionCts?.Token ?? CancellationToken.None);
+        var sessionToken = CancellationToken.None;
+        var cts = Volatile.Read(ref _sessionCts);
+        if (cts is not null)
+        {
+            try { sessionToken = cts.Token; } catch (ObjectDisposedException) { throw new OperationCanceledException(cancellationToken); }
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionToken);
         var ct = linked.Token;
 
-        // Prioritize loopback echoed data immediately
+        // Prioritize unread remainder from a previous partial loopback read, then newly queued loopback data
+        if (TryReadPendingLoopback(buffer.Span, out var remCount))
+        {
+            return remCount;
+        }
+
         if (_loopbackChannel.Reader.TryRead(out var echoed))
         {
-            return CopyAndReturnLoopback(echoed, buffer.Span);
+            return CopyOrStashLoopback(echoed, buffer.Span);
         }
 
         var targetBps = _options.ResolveTargetBytesPerSecond();
@@ -137,7 +155,7 @@ public sealed class MockSerialTransport : ISerialTransport
         {
             // Pure loopback mode: wait until WriteAsync supplies bytes
             var item = await _loopbackChannel.Reader.ReadAsync(ct).ConfigureAwait(false);
-            return CopyAndReturnLoopback(item, buffer.Span);
+            return CopyOrStashLoopback(item, buffer.Span);
         }
 
         // Token-bucket pacing with high-resolution Stopwatch
@@ -146,9 +164,14 @@ public sealed class MockSerialTransport : ISerialTransport
         {
             ct.ThrowIfCancellationRequested();
 
+            if (TryReadPendingLoopback(buffer.Span, out remCount))
+            {
+                return remCount;
+            }
+
             if (_loopbackChannel.Reader.TryRead(out var loopbackItem))
             {
-                return CopyAndReturnLoopback(loopbackItem, buffer.Span);
+                return CopyOrStashLoopback(loopbackItem, buffer.Span);
             }
 
             var elapsedSec = (Stopwatch.GetTimestamp() - _startTimestamp) / (double)Stopwatch.Frequency;
@@ -188,7 +211,10 @@ public sealed class MockSerialTransport : ISerialTransport
         {
             var rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
             buffer.Span.CopyTo(rented);
-            _loopbackChannel.Writer.TryWrite((rented, buffer.Length));
+            if (!_loopbackChannel.Writer.TryWrite((rented, buffer.Length)))
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         return ValueTask.CompletedTask;
@@ -232,24 +258,67 @@ public sealed class MockSerialTransport : ISerialTransport
     public ValueTask DisposeAsync()
     {
         _isOpen = false;
-        _sessionCts?.Cancel();
-        _sessionCts?.Dispose();
+        var cts = Interlocked.Exchange(ref _sessionCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
         DrainLoopback();
         return ValueTask.CompletedTask;
     }
 
-    private static int CopyAndReturnLoopback((byte[] Buffer, int Length) item, Span<byte> destination)
+    private bool TryReadPendingLoopback(Span<byte> destination, out int bytesCopied)
     {
-        try
+        using (_loopbackRemainderLock.EnterScope())
         {
-            var count = Math.Min(item.Length, destination.Length);
-            item.Buffer.AsSpan(0, count).CopyTo(destination);
-            return count;
+            if (_pendingLoopbackBuffer is null)
+            {
+                bytesCopied = 0;
+                return false;
+            }
+
+            var avail = _pendingLoopbackLength - _pendingLoopbackOffset;
+            var take = Math.Min(avail, destination.Length);
+            _pendingLoopbackBuffer.AsSpan(_pendingLoopbackOffset, take).CopyTo(destination);
+            _pendingLoopbackOffset += take;
+            if (_pendingLoopbackOffset >= _pendingLoopbackLength)
+            {
+                ArrayPool<byte>.Shared.Return(_pendingLoopbackBuffer);
+                _pendingLoopbackBuffer = null;
+                _pendingLoopbackOffset = 0;
+                _pendingLoopbackLength = 0;
+            }
+
+            bytesCopied = take;
+            return true;
         }
-        finally
+    }
+
+    private int CopyOrStashLoopback((byte[] Buffer, int Length) item, Span<byte> destination)
+    {
+        var count = Math.Min(item.Length, destination.Length);
+        item.Buffer.AsSpan(0, count).CopyTo(destination);
+        if (count < item.Length)
+        {
+            using (_loopbackRemainderLock.EnterScope())
+            {
+                if (_pendingLoopbackBuffer is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(_pendingLoopbackBuffer);
+                }
+
+                _pendingLoopbackBuffer = item.Buffer;
+                _pendingLoopbackOffset = count;
+                _pendingLoopbackLength = item.Length;
+            }
+        }
+        else
         {
             ArrayPool<byte>.Shared.Return(item.Buffer);
         }
+
+        return count;
     }
 
     private void FillFromPattern(Span<byte> destination)
@@ -271,6 +340,17 @@ public sealed class MockSerialTransport : ISerialTransport
 
     private void DrainLoopback()
     {
+        using (_loopbackRemainderLock.EnterScope())
+        {
+            if (_pendingLoopbackBuffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(_pendingLoopbackBuffer);
+                _pendingLoopbackBuffer = null;
+                _pendingLoopbackOffset = 0;
+                _pendingLoopbackLength = 0;
+            }
+        }
+
         while (_loopbackChannel.Reader.TryRead(out var item))
         {
             ArrayPool<byte>.Shared.Return(item.Buffer);

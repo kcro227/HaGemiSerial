@@ -36,12 +36,13 @@ public sealed class ProtocolParserEngine
         ArgumentNullException.ThrowIfNull(rules);
         var list = new List<CompiledProtocolRule>();
 
-        foreach (var cfg in rules.Where(r => r.IsEnabled))
+        foreach (var cfg in rules.Where(r => r is not null && r.IsEnabled))
         {
             try
             {
                 var header = PayloadCodec.ParseHex(cfg.HeaderHex);
-                list.Add(new CompiledProtocolRule(cfg, header));
+                var safeCfg = cfg with { Fields = (cfg.Fields ?? []).Where(f => f is not null).ToList() };
+                list.Add(new CompiledProtocolRule(safeCfg, header));
             }
             catch (FormatException)
             {
@@ -80,13 +81,14 @@ public sealed class ProtocolParserEngine
 
             foreach (var f in cfg.Fields)
             {
-                if (f.ByteOffset < 0 || f.ByteOffset >= frame.Length)
+                if (f is null || f.ByteOffset < 0 || f.ByteOffset >= frame.Length)
                 {
                     continue;
                 }
 
                 var fieldLen = ResolveFieldLength(f);
-                if (f.ByteOffset + fieldLen > frame.Length)
+                // Avoid signed 32-bit overflow when f.ByteOffset + fieldLen exceeds int.MaxValue
+                if (fieldLen > frame.Length - f.ByteOffset)
                 {
                     continue;
                 }
@@ -94,11 +96,11 @@ public sealed class ProtocolParserEngine
                 var slice = frame.Slice(f.ByteOffset, fieldLen);
                 var valueText = DecodeFieldValue(slice, f);
                 fields.Add(new ParsedFieldValue(
-                    f.Name,
-                    f.DataType,
+                    f.Name ?? string.Empty,
+                    f.DataType ?? "hex",
                     PayloadCodec.ToSpacedHex(slice),
                     valueText,
-                    f.Unit));
+                    f.Unit ?? string.Empty));
             }
 
             result = new ParsedFrameResult(
@@ -113,7 +115,7 @@ public sealed class ProtocolParserEngine
         return false;
     }
 
-    private static int ResolveFieldLength(ProtocolFieldConfig field) => field.DataType.ToLowerInvariant() switch
+    private static int ResolveFieldLength(ProtocolFieldConfig field) => (field.DataType ?? string.Empty).ToLowerInvariant() switch
     {
         "uint8" or "int8" => 1,
         "uint16" or "int16" => 2,
@@ -124,7 +126,7 @@ public sealed class ProtocolParserEngine
 
     private static string DecodeFieldValue(ReadOnlySpan<byte> slice, ProtocolFieldConfig field)
     {
-        var type = field.DataType.ToLowerInvariant();
+        var type = (field.DataType ?? string.Empty).ToLowerInvariant();
         var scale = Math.Abs(field.Scale) < 1e-12 ? 1.0 : field.Scale;
         var hasScale = Math.Abs(scale - 1.0) > 1e-12;
 

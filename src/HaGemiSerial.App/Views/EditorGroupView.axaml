@@ -324,6 +324,7 @@
               PointerPressed="OnTxSplitterPointerPressed"
               PointerMoved="OnTxSplitterPointerMoved"
               PointerReleased="OnTxSplitterPointerReleased"
+              PointerCaptureLost="OnTxSplitterPointerCaptureLost"
               PointerEntered="OnTxSplitterPointerEntered"
               PointerExited="OnTxSplitterPointerExited"
               ToolTip.Tip="拖动调整发送区高度（左侧交汇处可同时调整侧栏宽度，拖到底自动折叠）">

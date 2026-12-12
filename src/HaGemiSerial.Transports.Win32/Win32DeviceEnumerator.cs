@@ -109,9 +109,13 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
         {
             var buf = stackalloc byte[256];
             uint size = 256;
-            if (SetupApiInterop.RegQueryValueEx(hKey, "PortName", nint.Zero, out _, buf, ref size) == 0 && size >= 2)
+            if (SetupApiInterop.RegQueryValueEx(hKey, "PortName", nint.Zero, out var type, buf, ref size) == 0
+                && (type == 1 || type == 2) // REG_SZ or REG_EXPAND_SZ
+                && size >= 2)
             {
-                return Marshal.PtrToStringUni((nint)buf, (int)(size / 2)).TrimEnd('\0');
+                var raw = Marshal.PtrToStringUni((nint)buf, (int)(size / 2));
+                var nul = raw.IndexOf('\0');
+                return nul >= 0 ? raw[..nul] : raw;
             }
 
             return null;
@@ -124,26 +128,59 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
 
     private static string? ReadDeviceStringProperty(nint hDevInfo, ref SetupApiInterop.SP_DEVINFO_DATA devInfo, uint property)
     {
-        var buf = stackalloc byte[1024];
-        if (!SetupApiInterop.SetupDiGetDeviceRegistryProperty(
+        var stackBuf = stackalloc byte[1024];
+        if (SetupApiInterop.SetupDiGetDeviceRegistryProperty(
                 hDevInfo,
                 ref devInfo,
                 property,
-                out _,
-                buf,
+                out var regType,
+                stackBuf,
                 1024,
                 out var requiredSize))
+        {
+            return DecodeRegistryString(stackBuf, (int)Math.Min(requiredSize, 1024), regType);
+        }
+
+        var err = Marshal.GetLastWin32Error();
+        if (err != Kernel32Serial.ERROR_INSUFFICIENT_BUFFER || requiredSize < 2 || requiredSize > 65536)
         {
             return null;
         }
 
-        var charLen = (int)Math.Min(requiredSize, 1024) / 2;
+        var heapBuf = new byte[requiredSize];
+        fixed (byte* pHeap = heapBuf)
+        {
+            if (!SetupApiInterop.SetupDiGetDeviceRegistryProperty(
+                    hDevInfo,
+                    ref devInfo,
+                    property,
+                    out regType,
+                    pHeap,
+                    requiredSize,
+                    out var actualSize))
+            {
+                return null;
+            }
+
+            return DecodeRegistryString(pHeap, (int)Math.Min(actualSize, requiredSize), regType);
+        }
+    }
+
+    private static string? DecodeRegistryString(byte* buffer, int byteCount, uint regType)
+    {
+        var charLen = byteCount / 2;
         if (charLen <= 0)
         {
             return null;
         }
 
-        var raw = Marshal.PtrToStringUni((nint)buf, charLen);
+        var raw = Marshal.PtrToStringUni((nint)buffer, charLen);
+        if (regType == 7) // REG_MULTI_SZ: join all NUL-separated entries with spaces so VID/PID scanners see all IDs
+        {
+            var joined = raw.Replace('\0', ' ').Trim();
+            return joined.Length > 0 ? joined : null;
+        }
+
         var nul = raw.IndexOf('\0');
         return nul >= 0 ? raw[..nul] : raw;
     }

@@ -128,6 +128,9 @@ public sealed class VirtualTerminalControl : Control
             if (_isInteractiveTerminalMode != value)
             {
                 _isInteractiveTerminalMode = value;
+                _isSelecting = false;
+                _selAnchor = (-1, -1);
+                _selActive = (-1, -1);
                 SyncVtScreenSize();
                 RefreshFromBuffer(force: true);
             }
@@ -429,7 +432,7 @@ public sealed class VirtualTerminalControl : Control
         return (_searchMatches.Count, _currentSearchMatchIdx + 1);
     }
 
-    public async Task<(int MatchCount, int CurrentNumber)> SearchAsync(string query, bool forward = true)
+    public async Task<(int MatchCount, int CurrentNumber, bool Cancelled)> SearchAsync(string query, bool forward = true)
     {
         _searchCts?.Cancel();
         _searchCts?.Dispose();
@@ -444,7 +447,7 @@ public sealed class VirtualTerminalControl : Control
         if (string.IsNullOrWhiteSpace(_searchQuery) || _ringBuffer is null)
         {
             InvalidateVisual();
-            return (0, 0);
+            return (0, 0, false);
         }
 
         var rb = _ringBuffer;
@@ -487,12 +490,12 @@ public sealed class VirtualTerminalControl : Control
         }
         catch (OperationCanceledException)
         {
-            return (_searchMatches.Count, _currentSearchMatchIdx >= 0 ? _currentSearchMatchIdx + 1 : 0);
+            return (0, 0, true);
         }
 
         if (ct.IsCancellationRequested)
         {
-            return (_searchMatches.Count, _currentSearchMatchIdx >= 0 ? _currentSearchMatchIdx + 1 : 0);
+            return (0, 0, true);
         }
 
         _searchMatches.Clear();
@@ -500,12 +503,12 @@ public sealed class VirtualTerminalControl : Control
         if (_searchMatches.Count == 0)
         {
             InvalidateVisual();
-            return (0, 0);
+            return (0, 0, false);
         }
 
         _currentSearchMatchIdx = forward ? _searchMatches.Count - 1 : 0;
         ScrollToRowCentered(_searchMatches[_currentSearchMatchIdx]);
-        return (_searchMatches.Count, _currentSearchMatchIdx + 1);
+        return (_searchMatches.Count, _currentSearchMatchIdx + 1, false);
     }
 
     private static string FormatHexInline(ReadOnlySpan<byte> data)
@@ -1157,6 +1160,11 @@ public sealed class VirtualTerminalControl : Control
             return cached;
         }
 
+        if (_brushCache.Count >= 512)
+        {
+            _brushCache.Clear();
+        }
+
         var c = Color.TryParse(baseKey, out var parsed) ? parsed : Color.Parse("#F14C4C");
         var brush = new SolidColorBrush(Color.FromArgb(41, c.R, c.G, c.B)); // ~16% alpha, matching FeiyuSerial
         _brushCache[tintKey] = brush;
@@ -1215,6 +1223,17 @@ public sealed class VirtualTerminalControl : Control
             return;
         }
 
+        // In VT100 interactive terminal mode, do not create invisible ring-buffer selections that intercept Ctrl+C (0x03)
+        if (_isInteractiveTerminalMode)
+        {
+            _selAnchor = (-1, -1);
+            _selActive = (-1, -1);
+            _isSelecting = false;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         var pos = HitTestCell(e.GetPosition(this));
         if (e.ClickCount >= 2)
         {
@@ -1258,14 +1277,26 @@ public sealed class VirtualTerminalControl : Control
         }
     }
 
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (_isSelecting)
+        {
+            _isSelecting = false;
+            InvalidateVisual();
+        }
+    }
+
     protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.C)
         {
-            var selected = GetSelectedText();
+            var selected = _isInteractiveTerminalMode ? string.Empty : GetSelectedText();
             if (!string.IsNullOrEmpty(selected))
             {
+                // Set e.Handled BEFORE await so routed event does not bubble unhandled
+                e.Handled = true;
                 try
                 {
                     var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -1280,7 +1311,6 @@ public sealed class VirtualTerminalControl : Control
                     // Ignore transient Win32 clipboard lock faults
                 }
 
-                e.Handled = true;
                 return;
             }
             else if (_isInteractiveTerminalMode)
@@ -1292,9 +1322,12 @@ public sealed class VirtualTerminalControl : Control
         }
         else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.A)
         {
-            SelectAll();
-            e.Handled = true;
-            return;
+            if (!_isInteractiveTerminalMode)
+            {
+                SelectAll();
+                e.Handled = true;
+                return;
+            }
         }
         else if (e.Key == Key.End && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
@@ -1307,6 +1340,8 @@ public sealed class VirtualTerminalControl : Control
         {
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
             {
+                // Set e.Handled BEFORE await so routed event does not bubble unhandled
+                e.Handled = true;
                 try
                 {
                     var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -1328,7 +1363,6 @@ public sealed class VirtualTerminalControl : Control
                     // Ignore transient Win32 clipboard lock faults
                 }
 
-                e.Handled = true;
                 return;
             }
 
@@ -1611,6 +1645,11 @@ public sealed class VirtualTerminalControl : Control
         if (_brushCache.TryGetValue(key, out var cached))
         {
             return cached;
+        }
+
+        if (_brushCache.Count >= 512)
+        {
+            _brushCache.Clear();
         }
 
         var color = Color.TryParse(key, out var parsed) ? parsed : Color.Parse(fallbackHex);

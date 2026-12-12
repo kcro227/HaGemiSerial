@@ -23,37 +23,45 @@ public sealed class AutoResponderService
         public Regex? Regex { get; init; }
         public byte[]? HexPattern { get; init; }
         public byte[]? StaticReply { get; init; }
-        public ConcurrentQueue<long> TriggerTimestamps { get; } = new();
+        public Lock RateLimitLock { get; } = new();
+        public Queue<long> TriggerTimestamps { get; } = new();
         public long TriggerCount;
     }
 
     private volatile CompiledAutoRule[] _rules = [];
+    private long _totalTriggered;
 
-    public long TotalTriggered { get; private set; }
+    public long TotalTriggered => Volatile.Read(ref _totalTriggered);
 
     public void UpdateRules(IEnumerable<AutoReplyRuleConfig> rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var list = new List<CompiledAutoRule>();
 
-        foreach (var cfg in rules.Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.MatchPattern)))
+        foreach (var cfg in rules.Where(r => r is not null && r.IsEnabled && !string.IsNullOrEmpty(r.MatchPattern)))
         {
             Regex? rx = null;
             byte[]? hexPat = null;
             byte[]? staticReply = null;
+            var mode = cfg.MatchMode ?? "PlainText";
 
-            if (cfg.MatchMode.Equals("Regex", StringComparison.OrdinalIgnoreCase))
+            if (mode.Equals("Regex", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    rx = new Regex(cfg.MatchPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20));
+                    rx = new Regex(cfg.MatchPattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20));
+                }
+                catch (NotSupportedException)
+                {
+                    try { rx = new Regex(cfg.MatchPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(20)); }
+                    catch (ArgumentException) { continue; }
                 }
                 catch (ArgumentException)
                 {
                     continue;
                 }
             }
-            else if (cfg.MatchMode.Equals("Hex", StringComparison.OrdinalIgnoreCase))
+            else if (mode.Equals("Hex", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
@@ -155,7 +163,7 @@ public sealed class AutoResponderService
             if (replyPayload is { Length: > 0 })
             {
                 Interlocked.Increment(ref entry.TriggerCount);
-                TotalTriggered++;
+                Interlocked.Increment(ref _totalTriggered);
                 actions.Add(new AutoReplyAction(
                     entry.Config.Name,
                     Math.Clamp(entry.Config.DelayMs, 0, 30_000),
@@ -171,18 +179,21 @@ public sealed class AutoResponderService
         var maxPerSec = Math.Max(1, entry.Config.MaxTriggersPerSecond);
         var windowCutoff = nowTicks - Stopwatch.Frequency;
 
-        while (entry.TriggerTimestamps.TryPeek(out var oldest) && oldest < windowCutoff)
+        using (entry.RateLimitLock.EnterScope())
         {
-            entry.TriggerTimestamps.TryDequeue(out _);
-        }
+            while (entry.TriggerTimestamps.Count > 0 && entry.TriggerTimestamps.Peek() < windowCutoff)
+            {
+                entry.TriggerTimestamps.Dequeue();
+            }
 
-        if (entry.TriggerTimestamps.Count >= maxPerSec)
-        {
-            return false;
-        }
+            if (entry.TriggerTimestamps.Count >= maxPerSec)
+            {
+                return false;
+            }
 
-        entry.TriggerTimestamps.Enqueue(nowTicks);
-        return true;
+            entry.TriggerTimestamps.Enqueue(nowTicks);
+            return true;
+        }
     }
 
     private static byte[]? ExecuteSandboxedScript(string scriptCode, string text, ReadOnlySpan<byte> rawBytes)
@@ -197,6 +208,8 @@ public sealed class AutoResponderService
             using var engine = new Engine(opts =>
             {
                 opts.TimeoutInterval(TimeSpan.FromMilliseconds(100));
+                opts.RegexTimeoutInterval(TimeSpan.FromMilliseconds(20));
+                opts.LimitRecursion(32);
                 opts.MaxStatements(500);
                 opts.LimitMemory(4 * 1024 * 1024);
                 opts.Strict();
@@ -212,7 +225,7 @@ public sealed class AutoResponderService
             engine.SetValue("hex", PayloadCodec.ToSpacedHex(rawBytes, 1024));
             engine.SetValue("bytes", byteArray);
 
-            var wrapped = $"(function(){{ {scriptCode} }})()";
+            var wrapped = $"(function(){{\n{scriptCode}\n}})()";
             var val = engine.Evaluate(wrapped);
 
             if (val.IsNull() || val.IsUndefined())

@@ -56,10 +56,16 @@ public sealed partial class MainWindowViewModel
         var items = FilteredQuickCommands.ToArray();
         if (items.Length == 0) return;
 
+        var targetDoc = ActiveSession;
+        if (targetDoc is null)
+        {
+            return;
+        }
+
         _sequenceCts?.Dispose();
         _sequenceCts = new CancellationTokenSource();
         var ct = _sequenceCts.Token;
-        var session = ActiveSession.Session;
+        var session = targetDoc.Session;
 
         IsSequenceRunning = true;
         try
@@ -67,6 +73,12 @@ public sealed partial class MainWindowViewModel
             for (var i = 0; i < items.Length; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                if (!targetDoc.IsConnected || !Sessions.Contains(targetDoc))
+                {
+                    ShowToast("目标连接已关闭或断开，已停止顺序发送", ToastKind.Warn);
+                    return;
+                }
+
                 var item = items[i];
                 SequenceStatusText = $"[{i + 1}/{items.Length}] 发送 {item.Name}";
 
@@ -90,7 +102,13 @@ public sealed partial class MainWindowViewModel
 
                 try
                 {
-                    await SendQuickCommandAsync(item);
+                    await targetDoc.SendCustomPayloadAsync(
+                        item.Payload,
+                        item.IsHex,
+                        item.EnableEscape,
+                        item.LineEnding,
+                        item.ChecksumMode,
+                        recordHistory: true);
                     if (waitTcs is not null)
                     {
                         SequenceStatusText = $"[{i + 1}/{items.Length}] 等待 \"{keyword}\" ({item.WaitTimeoutMs}ms)...";

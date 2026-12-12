@@ -16,9 +16,11 @@ public sealed class StreamFramer
     private long _frameStartTimestampTicks;
     private bool _inHeaderFrame;
 
+    public const int AbsoluteMaxFrameLength = 16 * 1024 * 1024;
+
     public StreamFramer(FramingOptions? options = null)
     {
-        _options = options ?? new FramingOptions();
+        _options = SanitizeOptions(options ?? new FramingOptions());
         _buffer = new byte[Math.Max(4096, _options.MaxFrameLength)];
     }
 
@@ -27,14 +29,32 @@ public sealed class StreamFramer
 
     public void UpdateOptions(FramingOptions options)
     {
-        _options = options;
-        var required = Math.Max(4096, options.MaxFrameLength);
+        _options = SanitizeOptions(options);
+        var required = Math.Max(4096, _options.MaxFrameLength);
         if (_buffer.Length < required)
         {
             Array.Resize(ref _buffer, required);
         }
 
         Reset();
+    }
+
+    private static FramingOptions SanitizeOptions(FramingOptions options)
+    {
+        var header = options.HeaderBytes ?? [];
+        var footer = options.FooterBytes ?? [];
+        var minFrame = Math.Max(1, header.Length + footer.Length);
+        var maxFrame = Math.Clamp(Math.Max(minFrame, options.MaxFrameLength), 1, AbsoluteMaxFrameLength);
+        var fixedLen = Math.Clamp(options.FixedLengthBytes, 1, maxFrame);
+        var timeoutMs = Math.Clamp(options.TimeoutMs, 1, 60_000);
+        return options with
+        {
+            HeaderBytes = header,
+            FooterBytes = footer,
+            MaxFrameLength = maxFrame,
+            FixedLengthBytes = fixedLen,
+            TimeoutMs = timeoutMs,
+        };
     }
 
     public void Reset()
@@ -196,8 +216,8 @@ public sealed class StreamFramer
 
     private void FeedDelimiter(ReadOnlySpan<byte> chunk, long timestampTicks, FrameEmittedHandler onFrame)
     {
-        var header = _options.HeaderBytes;
-        var footer = _options.FooterBytes;
+        var header = _options.HeaderBytes ?? [];
+        var footer = _options.FooterBytes ?? [];
         var max = Math.Max(1, _options.MaxFrameLength);
 
         if (header.Length == 0 && footer.Length == 0)
@@ -231,8 +251,8 @@ public sealed class StreamFramer
                 }
                 else if (_count >= max)
                 {
-                    // Keep tail bytes that could start a header
-                    var keep = Math.Max(0, header.Length - 1);
+                    // Keep tail bytes that could start a header (clamped to _count to prevent negative slice)
+                    var keep = Math.Clamp(header.Length - 1, 0, _count);
                     if (keep > 0)
                     {
                         _buffer.AsSpan(_count - keep, keep).CopyTo(_buffer.AsSpan(0, keep));
@@ -281,12 +301,17 @@ public sealed class StreamFramer
         var remaining = data;
         while (!remaining.IsEmpty)
         {
+            if (_count >= max)
+            {
+                EmitPending(_frameStartTimestampTicks != 0 ? _frameStartTimestampTicks : timestampTicks, onFrame);
+            }
+
             if (_count == 0)
             {
                 _frameStartTimestampTicks = timestampTicks;
             }
 
-            var space = max - _count;
+            var space = Math.Max(1, max - _count);
             var take = Math.Min(space, remaining.Length);
             remaining[..take].CopyTo(_buffer.AsSpan(_count, take));
             _count += take;

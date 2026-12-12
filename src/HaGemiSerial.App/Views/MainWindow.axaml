@@ -183,6 +183,7 @@
                   PointerPressed="OnSidebarSplitterPointerPressed"
                   PointerMoved="OnSidebarSplitterPointerMoved"
                   PointerReleased="OnSidebarSplitterPointerReleased"
+                  PointerCaptureLost="OnSidebarSplitterPointerCaptureLost"
                   PointerEntered="OnSidebarSplitterPointerEntered"
                   PointerExited="OnSidebarSplitterPointerExited"
                   ToolTip.Tip="拖动调整侧栏宽度（交汇处可同时调整发送区高度，小于 120px 自动收起）">

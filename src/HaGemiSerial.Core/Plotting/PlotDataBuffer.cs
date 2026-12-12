@@ -100,52 +100,61 @@ public sealed class PlotDataBuffer
             return 0;
         }
 
-        var namedMatches = 0;
+        var named = new List<(string Key, double Value)>(8);
         var plainValues = new List<double>(8);
+
+        foreach (var raw in parts)
+        {
+            var sep = raw.IndexOfAny([':', '=']);
+            if (sep > 0 && sep + 1 < raw.Length)
+            {
+                var key = raw[..sep].Trim();
+                var valSpan = raw.AsSpan(sep + 1).Trim();
+                if (IsValidChannelKey(key)
+                    && double.TryParse(valSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out var val)
+                    && double.IsFinite(val))
+                {
+                    named.Add((key, val));
+                    continue;
+                }
+            }
+
+            if (named.Count == 0
+                && double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var plain)
+                && double.IsFinite(plain))
+            {
+                if (plainValues.Count < MaxChannels)
+                {
+                    plainValues.Add(plain);
+                }
+            }
+        }
+
+        if (named.Count == 0 && plainValues.Count == 0)
+        {
+            return 0;
+        }
 
         using (_sync.EnterScope())
         {
-            foreach (var raw in parts)
+            if (named.Count > 0)
             {
-                var sep = raw.IndexOfAny([':', '=']);
-                if (sep > 0 && sep + 1 < raw.Length)
+                foreach (var (key, val) in named)
                 {
-                    var key = raw[..sep].Trim();
-                    var valSpan = raw.AsSpan(sep + 1).Trim();
-                    if (IsValidChannelKey(key) && double.TryParse(valSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-                    {
-                        PushInternal(key, val);
-                        namedMatches++;
-                        continue;
-                    }
-                }
-
-                if (namedMatches == 0 && double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var plain))
-                {
-                    if (plainValues.Count < MaxChannels)
-                    {
-                        plainValues.Add(plain);
-                    }
-                }
-            }
-
-            if (namedMatches == 0 && plainValues.Count > 0)
-            {
-                for (var i = 0; i < plainValues.Count; i++)
-                {
-                    PushInternal($"CH{i + 1}", plainValues[i]);
+                    PushInternal(key, val);
                 }
 
                 Interlocked.Increment(ref _version);
-                return plainValues.Count;
+                return named.Count;
             }
 
-            if (namedMatches > 0)
+            for (var i = 0; i < plainValues.Count; i++)
             {
-                Interlocked.Increment(ref _version);
+                PushInternal($"CH{i + 1}", plainValues[i]);
             }
 
-            return namedMatches;
+            Interlocked.Increment(ref _version);
+            return plainValues.Count;
         }
     }
 

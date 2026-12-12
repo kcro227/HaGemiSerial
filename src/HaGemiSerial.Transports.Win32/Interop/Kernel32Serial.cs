@@ -10,12 +10,17 @@ internal static unsafe partial class Kernel32Serial
     public const uint FILE_FLAG_OVERLAPPED = 0x40000000;
     public static readonly nint INVALID_HANDLE_VALUE = new(-1);
 
+    public const int ERROR_FILE_NOT_FOUND = 2;
     public const int ERROR_ACCESS_DENIED = 5;
     public const int ERROR_INVALID_HANDLE = 6;
+    public const int ERROR_NOT_READY = 21;
     public const int ERROR_BAD_COMMAND = 22;
     public const int ERROR_GEN_FAILURE = 31;
+    public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const int ERROR_NO_SUCH_DEVICE = 433;
     public const int ERROR_OPERATION_ABORTED = 995;
     public const int ERROR_IO_PENDING = 997;
+    public const int ERROR_IO_DEVICE = 1117;
     public const int ERROR_DEVICE_NOT_CONNECTED = 1167;
 
     public const uint PURGE_TXABORT = 0x0001;
@@ -150,7 +155,7 @@ internal static unsafe partial class Kernel32Serial
         nint hFile,
         byte* lpBuffer,
         uint nNumberOfBytesToRead,
-        out uint lpNumberOfBytesRead,
+        uint* lpNumberOfBytesRead,
         OVERLAPPED* lpOverlapped);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -159,7 +164,7 @@ internal static unsafe partial class Kernel32Serial
         nint hFile,
         byte* lpBuffer,
         uint nNumberOfBytesToWrite,
-        out uint lpNumberOfBytesWritten,
+        uint* lpNumberOfBytesWritten,
         OVERLAPPED* lpOverlapped);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -186,5 +191,16 @@ internal static unsafe partial class Kernel32Serial
     public static partial bool ResetEvent(nint hEvent);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetEvent(nint hEvent);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     public static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    public static partial uint WaitForMultipleObjects(
+        uint nCount,
+        nint* lpHandles,
+        [MarshalAs(UnmanagedType.Bool)] bool bWaitAll,
+        uint dwMilliseconds);
 }
