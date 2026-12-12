@@ -22,6 +22,7 @@ internal enum VisualVerificationScene
     SplitClosed,
     SplitVertical,
     FilesEmpty,
+    SettingsTheme,
 }
 
 internal sealed class VisualVerificationOptions
@@ -142,7 +143,7 @@ internal sealed class VisualVerificationOptions
         MainWindowViewModel viewModel,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty))
+        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme))
         {
             viewModel.AddNewSession();
         }
@@ -150,6 +151,10 @@ internal sealed class VisualVerificationOptions
         if (Scene == VisualVerificationScene.FilesEmpty)
         {
             viewModel.SelectActivityCommand.Execute("3");
+        }
+        else if (Scene == VisualVerificationScene.SettingsTheme)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
         }
 
         if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
