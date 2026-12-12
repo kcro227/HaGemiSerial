@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              xmlns:services="using:HaGemiSerial.App.Services"
+             xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer IsVisible="True">
@@ -65,22 +66,22 @@
 
           <!-- Custom Theme Creator & Live Surface Colors -->
           <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-          <TextBlock Text="自定义主题配色" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
+          <TextBlock Text="自定义主题配色（点击色块打开调色板）" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="74,Auto,*">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="窗口底色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="0" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomDeepSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="0" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomDeepHex}" FallbackHex="#181818" AllowEmpty="True" />
             <TextBox Grid.Row="0" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomDeepHex}" PlaceholderText="#181818（留空用默认）" />
 
             <TextBlock Grid.Row="1" Grid.Column="0" Text="侧栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="1" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomSidebarSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="1" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomSidebarHex}" FallbackHex="#252526" AllowEmpty="True" />
             <TextBox Grid.Row="1" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomSidebarHex}" PlaceholderText="#252526（留空用默认）" />
 
             <TextBlock Grid.Row="2" Grid.Column="0" Text="接收区背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="2" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomEditorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="2" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomEditorHex}" FallbackHex="#1E1E1E" AllowEmpty="True" />
             <TextBox Grid.Row="2" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomEditorHex}" PlaceholderText="#1E1E1E（留空用默认）" />
 
             <TextBlock Grid.Row="3" Grid.Column="0" Text="标题栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="3" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding CustomTitlebarSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="3" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomTitlebarHex}" FallbackHex="#323233" AllowEmpty="True" />
             <TextBox Grid.Row="3" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomTitlebarHex}" PlaceholderText="#323233（留空用默认）" />
           </Grid>
           <Grid ColumnDefinitions="*,5,Auto,4,Auto">
@@ -135,30 +136,31 @@
                       ItemsSource="{x:Static vm:MainWindowViewModel.AccentPresetNames}" SelectedItem="{Binding SelectedAccentPreset}" />
 
             <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Settings.CustomAccent}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomAccentHex}" />
+            <ctrl:ColorSwatchPicker Grid.Row="1" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomAccentHex}" FallbackHex="#0E639C" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomAccentHex}" />
 
             <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Settings.RxColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="2" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding RxColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="2" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding RxColorHex}" FallbackHex="#E7E7E7" />
             <TextBox Grid.Row="2" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding RxColorHex}" />
 
             <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Settings.TxColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="3" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding TxColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="3" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding TxColorHex}" FallbackHex="#569CD6" />
             <TextBox Grid.Row="3" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding TxColorHex}" />
 
             <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Settings.SysColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="4" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding SysColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="4" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding SysColorHex}" FallbackHex="#8F8F8F" />
             <TextBox Grid.Row="4" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding SysColorHex}" />
 
             <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource Loc.Settings.TsColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="5" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding TimestampColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="5" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding TimestampColorHex}" FallbackHex="#6A9955" />
             <TextBox Grid.Row="5" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding TimestampColorHex}" />
 
             <TextBlock Grid.Row="6" Grid.Column="0" Text="{DynamicResource Loc.Settings.RxMarkColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="6" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding RxMarkColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="6" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding RxMarkColorHex}" FallbackHex="#8F8F8F" />
             <TextBox Grid.Row="6" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding RxMarkColorHex}" />
 
             <TextBlock Grid.Row="7" Grid.Column="0" Text="{DynamicResource Loc.Settings.TxMarkColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Border Grid.Row="7" Grid.Column="1" Width="14" Height="14" CornerRadius="3" Margin="0,0,5,0" Background="{Binding TxMarkColorSwatch}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+            <ctrl:ColorSwatchPicker Grid.Row="7" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding TxMarkColorHex}" FallbackHex="#569CD6" />
             <TextBox Grid.Row="7" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding TxMarkColorHex}" />
           </Grid>
         </StackPanel>

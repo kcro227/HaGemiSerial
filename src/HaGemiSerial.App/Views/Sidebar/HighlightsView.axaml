@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -108,10 +109,7 @@
 
             <Grid ColumnDefinitions="50,6,Auto,6,*" IsVisible="{Binding IsEditingRuleHighlight}">
               <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rules.Color}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <Border Grid.Column="2" Width="16" Height="16" CornerRadius="4"
-                      Background="{Binding EditingRuleColorBrush}"
-                      BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
-                      VerticalAlignment="Center" />
+              <ctrl:ColorSwatchPicker Grid.Column="2" HexColor="{Binding EditingRuleColorHex}" FallbackHex="#F14C4C" />
               <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                        Text="{Binding EditingRuleColorHex}" PlaceholderText="#F14C4C" />
             </Grid>

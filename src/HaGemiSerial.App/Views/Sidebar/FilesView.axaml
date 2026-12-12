@@ -111,7 +111,8 @@
                    IsVisible="{Binding LogErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
         <Grid ColumnDefinitions="*,6,Auto">
-          <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+          <Button Grid.Column="0" Classes="accent" Classes.danger="{Binding IsLoggingToDisk}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Command="{Binding ToggleDiskLoggingCommand}">
             <Panel>
               <TextBlock Text="{DynamicResource Loc.Rec.Start}" IsVisible="{Binding !IsLoggingToDisk}" />
