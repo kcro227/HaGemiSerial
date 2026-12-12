@@ -385,6 +385,19 @@ public sealed class ParityBehaviorTests
                 Assert.False(ws.IsSplitActive);
                 Assert.Empty(ws.SecondaryGroup.Tabs);
                 Assert.Equal(2, ws.PrimaryGroup.Tabs.Count);
+
+                // Dynamic 4-way split: Bottom -> Vertical split, Left -> Horizontal split with dragged tab on left
+                ws.SplitOrMoveTabByDirection(second, SplitDropDirection.Bottom);
+                Assert.True(ws.IsSplitActive);
+                Assert.True(ws.IsVerticalSplit);
+                Assert.Contains(second, ws.SecondaryGroup.Tabs);
+
+                ws.MergeSecondaryPaneAway();
+                ws.SplitOrMoveTabByDirection(second, SplitDropDirection.Left);
+                Assert.True(ws.IsSplitActive);
+                Assert.False(ws.IsVerticalSplit);
+                Assert.Contains(second, ws.PrimaryGroup.Tabs);
+                Assert.Contains(first, ws.SecondaryGroup.Tabs);
             }
 
             await using (var reloaded = new MainWindowViewModel(

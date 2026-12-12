@@ -62,17 +62,16 @@
 
       <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
 
-      <!-- Active session hint when no tab is selected -->
-      <Border IsVisible="{Binding ActiveSession, Converter={x:Static ObjectConverters.IsNull}}"
+      <!-- Subtle hint when no serial port is connected (all recording config options stay visible & editable, matching FeiyuSerial) -->
+      <Border IsVisible="{Binding !SidebarSession.IsConnected}"
               Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
               BorderThickness="1" CornerRadius="8" Padding="9,7">
         <TextBlock Text="{DynamicResource Loc.Rec.NeedConn}"
                    FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
       </Border>
 
-      <!-- Active Session Recording Controls -->
-      <StackPanel Spacing="7" DataContext="{Binding ActiveSession}"
-                  IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
+      <!-- Recording Configuration Controls (always visible & editable even without an opened port) -->
+      <StackPanel Spacing="7" DataContext="{Binding SidebarSession}">
 
         <TextBlock Text="{DynamicResource Loc.Rec.FilePath}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
         <Grid ColumnDefinitions="*,5,Auto">

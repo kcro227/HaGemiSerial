@@ -260,6 +260,7 @@
                   <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
                   <Separator />
                   <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
+                  <MenuItem Header="粘贴并发送 (Ctrl+V)" Click="OnPasteRxClick" />
                 </ContextMenu>
               </ctrl:VirtualTerminalControl.ContextMenu>
             </ctrl:VirtualTerminalControl>
@@ -452,11 +453,18 @@
       </Grid>
     </Border>
 
-    <!-- Tab Drag-to-Split Visual Drop Hint Overlay -->
+    <!-- Dynamic 4-Way Tab Drag-to-Split Animated Drop Hint Overlay -->
     <Border Name="SplitDropOverlay" IsVisible="False" IsHitTestVisible="False"
-            HorizontalAlignment="Right" Width="280" Margin="0,48,8,12"
-            Background="#24007ACC" BorderBrush="{DynamicResource Brush.Focus}"
+            HorizontalAlignment="Right" VerticalAlignment="Stretch"
+            Width="280" Margin="8,44,8,12" Opacity="0"
+            Background="#2A007ACC" BorderBrush="{DynamicResource Brush.Focus}"
             BorderThickness="2" CornerRadius="10" ZIndex="50">
+      <Border.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+          <ThicknessTransition Property="Margin" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        </Transitions>
+      </Border.Transitions>
       <TextBlock Name="SplitDropHintText" Text="松开向右分栏"
                  HorizontalAlignment="Center" VerticalAlignment="Center"
                  FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />

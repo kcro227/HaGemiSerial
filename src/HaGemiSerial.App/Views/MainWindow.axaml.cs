@@ -24,12 +24,19 @@ public partial class MainWindow : Window
     private double _sidebarStartWidth;
     private double _junctionStartTxHeight;
 
-    // Split workspace sash state (proportional Star columns so resize & close never leave empty gaps)
+    // Split workspace sash state (proportional Star columns/rows + smooth iOS spring animations)
+    private static readonly Cursor CursorVerticalSplit = new(StandardCursorType.SizeNorthSouth);
     private MainWindowViewModel? _boundVm;
     private bool _draggingSplit;
-    private double _splitDragStartX;
-    private double _splitStartPrimaryWidth;
+    private double _splitDragStartPos;
+    private double _splitStartPrimarySize;
     private double _splitRatio = 0.5;
+    private DispatcherTimer? _splitAnimTimer;
+    private double _splitAnimStartRatio;
+    private double _splitAnimTargetRatio;
+    private DateTime _splitAnimStartUtc;
+    private double _splitAnimDurationMs = 220.0;
+    private bool _wasSplitActive;
 
     public MainWindow()
     {
@@ -56,6 +63,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopSplitAnimation();
         if (_boundVm is not null)
         {
             _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
@@ -67,27 +75,149 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.IsSplitActive))
+        if (e.PropertyName is nameof(MainWindowViewModel.IsSplitActive) or nameof(MainWindowViewModel.IsVerticalSplit))
         {
+            var isSplit = _boundVm?.IsSplitActive == true;
+            var justOpened = isSplit && !_wasSplitActive;
+            _wasSplitActive = isSplit;
+            if (justOpened && App.VisualVerification is null)
+            {
+                SecondaryGroupHost.Opacity = 0.0;
+                SecondaryGroupHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(0.96)");
+                UpdateSplitLayout(overrideRatio: 0.92);
+                StartSplitAnimation(0.92, _splitRatio, durationMs: 240.0);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_boundVm?.IsSplitActive == true)
+                    {
+                        SecondaryGroupHost.Opacity = 1.0;
+                        SecondaryGroupHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+                    }
+                }, DispatcherPriority.Render);
+            }
+            else
+            {
+                StopSplitAnimation();
+                SecondaryGroupHost.Opacity = 1.0;
+                SecondaryGroupHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+                UpdateSplitLayout();
+            }
+        }
+    }
+
+    public void SetSplitRatio(double ratio, bool animate = false)
+    {
+        var clamped = Math.Clamp(ratio, 0.2, 0.8);
+        if (animate && App.VisualVerification is null && _boundVm?.IsSplitActive == true)
+        {
+            var from = _splitRatio;
+            _splitRatio = clamped;
+            StartSplitAnimation(from, clamped, durationMs: 200.0);
+        }
+        else
+        {
+            StopSplitAnimation();
+            _splitRatio = clamped;
             UpdateSplitLayout();
         }
     }
 
-    public void SetSplitRatio(double ratio)
+    private void StartSplitAnimation(double fromRatio, double toRatio, double durationMs)
     {
-        _splitRatio = Math.Clamp(ratio, 0.2, 0.8);
-        UpdateSplitLayout();
+        StopSplitAnimation();
+        _splitAnimStartRatio = fromRatio;
+        _splitAnimTargetRatio = toRatio;
+        _splitAnimDurationMs = Math.Max(16.0, durationMs);
+        _splitAnimStartUtc = DateTime.UtcNow;
+
+        _splitAnimTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) =>
+        {
+            if (_boundVm?.IsSplitActive != true)
+            {
+                StopSplitAnimation();
+                return;
+            }
+
+            var elapsed = (DateTime.UtcNow - _splitAnimStartUtc).TotalMilliseconds;
+            var t = Math.Clamp(elapsed / _splitAnimDurationMs, 0.0, 1.0);
+            // iOS fluid ease-out cubic
+            var eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+            var current = _splitAnimStartRatio + (_splitAnimTargetRatio - _splitAnimStartRatio) * eased;
+            UpdateSplitLayout(overrideRatio: current);
+            if (t >= 1.0)
+            {
+                StopSplitAnimation();
+                UpdateSplitLayout();
+            }
+        });
+        _splitAnimTimer.Start();
     }
 
-    public void UpdateSplitLayout()
+    private void StopSplitAnimation()
+    {
+        if (_splitAnimTimer is not null)
+        {
+            _splitAnimTimer.Stop();
+            _splitAnimTimer = null;
+        }
+    }
+
+    public void UpdateSplitLayout(double? overrideRatio = null)
     {
         var isSplit = _boundVm?.IsSplitActive == true;
+        var isVertical = _boundVm?.IsVerticalSplit == true;
         if (isSplit)
         {
-            var ratio = Math.Clamp(_splitRatio, 0.2, 0.8);
-            WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
-            WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(8, GridUnitType.Pixel);
-            WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(1.0 - ratio, GridUnitType.Star);
+            var ratio = Math.Clamp(overrideRatio ?? _splitRatio, 0.08, 0.94);
+            if (isVertical)
+            {
+                WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+                WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(0, GridUnitType.Pixel);
+                WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(0, GridUnitType.Pixel);
+                WorkspaceSplitGrid.RowDefinitions[0].Height = new GridLength(ratio, GridUnitType.Star);
+                WorkspaceSplitGrid.RowDefinitions[1].Height = new GridLength(8, GridUnitType.Pixel);
+                WorkspaceSplitGrid.RowDefinitions[2].Height = new GridLength(1.0 - ratio, GridUnitType.Star);
+
+                Grid.SetColumn(SplitDragSplitter, 0);
+                Grid.SetRow(SplitDragSplitter, 1);
+                SplitDragSplitter.Width = double.NaN;
+                SplitDragSplitter.Height = 8;
+                SplitDragSplitter.Margin = new Thickness(8, 0);
+                SplitDragSplitter.Cursor = CursorVerticalSplit;
+
+                SplitSashLine.Width = double.NaN;
+                SplitSashLine.Height = 2;
+                SplitSashLine.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+                SplitSashLine.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+
+                Grid.SetColumn(SecondaryGroupHost, 0);
+                Grid.SetRow(SecondaryGroupHost, 2);
+            }
+            else
+            {
+                WorkspaceSplitGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+                WorkspaceSplitGrid.RowDefinitions[1].Height = new GridLength(0, GridUnitType.Pixel);
+                WorkspaceSplitGrid.RowDefinitions[2].Height = new GridLength(0, GridUnitType.Pixel);
+                WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
+                WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(8, GridUnitType.Pixel);
+                WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(1.0 - ratio, GridUnitType.Star);
+
+                Grid.SetColumn(SplitDragSplitter, 1);
+                Grid.SetRow(SplitDragSplitter, 0);
+                SplitDragSplitter.Width = 8;
+                SplitDragSplitter.Height = double.NaN;
+                SplitDragSplitter.Margin = new Thickness(0, 8);
+                SplitDragSplitter.Cursor = CursorHorizontal;
+
+                SplitSashLine.Width = 2;
+                SplitSashLine.Height = double.NaN;
+                SplitSashLine.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+                SplitSashLine.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
+
+                Grid.SetColumn(SecondaryGroupHost, 2);
+                Grid.SetRow(SecondaryGroupHost, 0);
+            }
+
             SplitDragSplitter.IsVisible = true;
             SecondaryGroupHost.IsVisible = true;
         }
@@ -100,6 +230,9 @@ public partial class MainWindow : Window
             WorkspaceSplitGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
             WorkspaceSplitGrid.ColumnDefinitions[1].Width = new GridLength(0, GridUnitType.Pixel);
             WorkspaceSplitGrid.ColumnDefinitions[2].Width = new GridLength(0, GridUnitType.Pixel);
+            WorkspaceSplitGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+            WorkspaceSplitGrid.RowDefinitions[1].Height = new GridLength(0, GridUnitType.Pixel);
+            WorkspaceSplitGrid.RowDefinitions[2].Height = new GridLength(0, GridUnitType.Pixel);
         }
 
         WorkspaceSplitGrid.InvalidateMeasure();
@@ -128,9 +261,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        StopSplitAnimation();
         _draggingSplit = true;
-        _splitDragStartX = e.GetPosition(WorkspaceSplitGrid).X;
-        _splitStartPrimaryWidth = PrimaryGroupView.Bounds.Width;
+        var pos = e.GetPosition(WorkspaceSplitGrid);
+        var isVertical = _boundVm.IsVerticalSplit;
+        _splitDragStartPos = isVertical ? pos.Y : pos.X;
+        _splitStartPrimarySize = isVertical ? PrimaryGroupView.Bounds.Height : PrimaryGroupView.Bounds.Width;
         SetSplitSashHighlighted(true);
         e.Pointer.Capture(SplitDragSplitter);
         e.Handled = true;
@@ -138,16 +274,18 @@ public partial class MainWindow : Window
 
     private void OnSplitSplitterPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_draggingSplit)
+        if (!_draggingSplit || _boundVm is null)
         {
             return;
         }
 
-        var totalWidth = Math.Max(1.0, WorkspaceSplitGrid.Bounds.Width - 8.0);
-        var minPane = Math.Min(220.0, totalWidth * 0.35);
-        var deltaX = e.GetPosition(WorkspaceSplitGrid).X - _splitDragStartX;
-        var wantPrimary = Math.Clamp(_splitStartPrimaryWidth + deltaX, minPane, Math.Max(minPane, totalWidth - minPane));
-        _splitRatio = Math.Clamp(wantPrimary / totalWidth, 0.2, 0.8);
+        var isVertical = _boundVm.IsVerticalSplit;
+        var pos = e.GetPosition(WorkspaceSplitGrid);
+        var totalSize = Math.Max(1.0, (isVertical ? WorkspaceSplitGrid.Bounds.Height : WorkspaceSplitGrid.Bounds.Width) - 8.0);
+        var minPane = Math.Min(isVertical ? 160.0 : 220.0, totalSize * 0.35);
+        var delta = (isVertical ? pos.Y : pos.X) - _splitDragStartPos;
+        var wantPrimary = Math.Clamp(_splitStartPrimarySize + delta, minPane, Math.Max(minPane, totalSize - minPane));
+        _splitRatio = Math.Clamp(wantPrimary / totalSize, 0.2, 0.8);
         UpdateSplitLayout();
     }
 
@@ -172,7 +310,7 @@ public partial class MainWindow : Window
     {
         if (_boundVm?.IsSplitActive == true)
         {
-            SetSplitRatio(0.5);
+            SetSplitRatio(0.5, animate: true);
             e.Handled = true;
         }
     }

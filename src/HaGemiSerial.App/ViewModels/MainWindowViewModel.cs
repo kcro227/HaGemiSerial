@@ -21,6 +21,15 @@ using HaGemiSerial.Transports.Win32;
 
 namespace HaGemiSerial.App.ViewModels;
 
+public enum SplitDropDirection
+{
+    None,
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
 public enum ToastKind
 {
     Info = 0,
@@ -306,6 +315,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _isLeftDrawerOpen = true;
     [ObservableProperty] private double _sidebarWidth = 285.0;
     [ObservableProperty] private bool _isSplitActive;
+    [ObservableProperty] private bool _isVerticalSplit;
     [ObservableProperty] private bool _isFocusMode;
     [ObservableProperty] private bool _isWindowMaximized;
 
@@ -512,6 +522,80 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             ShowToast(
                 LocalizationService.IsChinese ? $"已关闭 {port}" : $"Closed {port}",
                 ToastKind.Info);
+        }
+    }
+
+    public void SplitOrMoveTabByDirection(SessionDocumentViewModel tab, SplitDropDirection direction)
+    {
+        if (direction == SplitDropDirection.None)
+        {
+            return;
+        }
+
+        var wantVertical = direction is SplitDropDirection.Top or SplitDropDirection.Bottom;
+        var inPrimary = PrimaryGroup.Tabs.Contains(tab);
+        var inSecondary = SecondaryGroup.Tabs.Contains(tab);
+
+        // Dropping onto Primary side (Left in horizontal, Top in vertical) when already split
+        if (IsSplitActive && inSecondary && ((wantVertical && direction == SplitDropDirection.Top) || (!wantVertical && direction == SplitDropDirection.Left)))
+        {
+            MoveOrSplitTabToPane(tab, toSecondaryPane: false);
+            return;
+        }
+
+        // Dropping onto Secondary side (Right in horizontal, Bottom in vertical)
+        if (direction is SplitDropDirection.Right or SplitDropDirection.Bottom)
+        {
+            IsVerticalSplit = wantVertical;
+            if (!IsSplitActive)
+            {
+                OnGroupSplitTabRight(PrimaryGroup, tab);
+            }
+            else if (inPrimary)
+            {
+                MoveOrSplitTabToPane(tab, toSecondaryPane: true);
+            }
+            return;
+        }
+
+        // Dynamic Left / Top split when not yet split: dragged tab lands in Primary (Left/Top), other tabs move to Secondary (Right/Bottom)
+        if (!IsSplitActive && inPrimary)
+        {
+            IsVerticalSplit = wantVertical;
+            if (PrimaryGroup.Tabs.Count <= 1)
+            {
+                // Keep dragged tab in Left/Top, open a new session in Right/Bottom
+                var port = AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-10M") ?? AvailablePorts.FirstOrDefault();
+                IsSplitActive = true;
+                var newDoc = CreateDraft(port, MockThroughputPreset.Extreme10MBps);
+                Sessions.Add(newDoc);
+                SecondaryGroup.Tabs.Add(newDoc);
+                SecondaryGroup.ActiveTab = newDoc;
+                PrimaryGroup.ActiveTab = tab;
+                _focusedGroup = PrimaryGroup;
+                ActiveSession = tab;
+                return;
+            }
+
+            var others = PrimaryGroup.Tabs.Where(t => t != tab).ToList();
+            foreach (var other in others)
+            {
+                PrimaryGroup.Tabs.Remove(other);
+                SecondaryGroup.Tabs.Add(other);
+            }
+
+            PrimaryGroup.ActiveTab = tab;
+            SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
+            IsSplitActive = true;
+            _focusedGroup = PrimaryGroup;
+            ActiveSession = tab;
+            return;
+        }
+
+        // Already split: switching orientation (Horizontal <-> Vertical) when dropping on perpendicular edge
+        if (IsSplitActive)
+        {
+            IsVerticalSplit = wantVertical;
         }
     }
 
@@ -2121,6 +2205,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.ImmediateRenderEnabled = IsUnlimitedRefreshCap;
+        if (settingsSource is not null)
+        {
+            sessionVm.LogFilePath = settingsSource.LogFilePath;
+            sessionVm.LogWriteRaw = settingsSource.LogWriteRaw;
+            sessionVm.LogWriteText = settingsSource.LogWriteText;
+            sessionVm.LogWriteDisplay = settingsSource.LogWriteDisplay;
+            sessionVm.LogAppendMode = settingsSource.LogAppendMode;
+            sessionVm.LogTextFormatIndex = settingsSource.LogTextFormatIndex;
+            sessionVm.LogMaxFileSizeMb = settingsSource.LogMaxFileSizeMb;
+        }
         sessionVm.FirstOpened += OnFirstOpened;
         return sessionVm;
     }

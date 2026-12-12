@@ -20,6 +20,8 @@ internal enum VisualVerificationScene
     SplitDefault,
     SplitResized,
     SplitClosed,
+    SplitVertical,
+    FilesEmpty,
 }
 
 internal sealed class VisualVerificationOptions
@@ -140,17 +142,29 @@ internal sealed class VisualVerificationOptions
         MainWindowViewModel viewModel,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (Scene != VisualVerificationScene.DarkEmpty)
+        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty))
         {
             viewModel.AddNewSession();
         }
 
-        if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed)
+        if (Scene == VisualVerificationScene.FilesEmpty)
+        {
+            viewModel.SelectActivityCommand.Execute("3");
+        }
+
+        if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
         {
             viewModel.AddNewSession();
             if (viewModel.ActiveSession is not null)
             {
-                viewModel.MoveOrSplitTabToPane(viewModel.ActiveSession, toSecondaryPane: true);
+                if (Scene == VisualVerificationScene.SplitVertical)
+                {
+                    viewModel.SplitOrMoveTabByDirection(viewModel.ActiveSession, SplitDropDirection.Bottom);
+                }
+                else
+                {
+                    viewModel.MoveOrSplitTabToPane(viewModel.ActiveSession, toSecondaryPane: true);
+                }
             }
 
             if (window is MainWindow mw && Scene is VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed)

@@ -14,7 +14,7 @@ public partial class FilesView : UserControl
 
     private async void OnBrowseLogFileClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel viewModel || viewModel.ActiveSession is null)
+        if (DataContext is not MainWindowViewModel viewModel)
         {
             return;
         }
@@ -25,7 +25,8 @@ public partial class FilesView : UserControl
             return;
         }
 
-        var portName = viewModel.ActiveSession.SelectedPort?.PortName ?? "session";
+        var session = viewModel.SidebarSession;
+        var portName = session.SelectedPort?.PortName ?? "session";
         var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "选择记录文件路径",
@@ -36,7 +37,7 @@ public partial class FilesView : UserControl
         var localPath = file?.TryGetLocalPath();
         if (!string.IsNullOrEmpty(localPath))
         {
-            viewModel.ActiveSession.LogFilePath = localPath;
+            session.LogFilePath = localPath;
         }
     }
 

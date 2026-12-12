@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
@@ -32,12 +33,12 @@ public partial class EditorGroupView : UserControl
     private double _dragStartHeight;
     private double _dragStartSidebarWidth;
 
-    // Tab drag-to-split / cross-pane move state
+    // Tab drag-to-split / cross-pane move state (dynamic 4-way: Left / Right / Top / Bottom)
     private SessionDocumentViewModel? _dragTab;
     private Border? _dragTabBorder;
     private Point _tabDragStart;
     private bool _tabDragActive;
-    private bool? _tabDropToSecondary;
+    private SplitDropDirection _tabDropDirection;
 
     public EditorGroupView()
     {
@@ -235,7 +236,7 @@ public partial class EditorGroupView : UserControl
                 TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
                 if (_activeSession.IsTerminalMode)
                 {
-                    TerminalControl.Focus();
+                    Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
                 }
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
@@ -425,7 +426,7 @@ public partial class EditorGroupView : UserControl
         _dragTabBorder = tabBorder;
         _tabDragStart = e.GetPosition(this);
         _tabDragActive = false;
-        _tabDropToSecondary = null;
+        _tabDropDirection = SplitDropDirection.None;
         e.Handled = true;
     }
 
@@ -449,26 +450,102 @@ public partial class EditorGroupView : UserControl
             e.Pointer.Capture(tabBorder);
         }
 
-        var isSecondary = _groupVm?.IsSecondaryPane == true;
         var w = Math.Max(1, Bounds.Width);
-        if (!isSecondary)
+        var h = Math.Max(1, Bounds.Height);
+        var isSecondary = _groupVm?.IsSecondaryPane == true;
+        var mainVm = TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
+        var isSplit = mainVm?.IsSplitActive == true;
+        var isVertical = mainVm?.IsVerticalSplit == true;
+
+        var dir = SplitDropDirection.None;
+        if (isSecondary)
         {
-            var wantSplitRight = pos.X >= w * 0.5 || pos.Y >= 40;
-            _tabDropToSecondary = wantSplitRight ? true : null;
-            SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
-            SplitDropOverlay.Width = Math.Max(160, w * 0.48);
-            SplitDropHintText.Text = LocalizationService.IsChinese ? "松开向右分栏" : "Drop to Split Right";
-            SplitDropOverlay.IsVisible = wantSplitRight;
+            // Dragging back toward primary pane or perpendicular edge
+            if (!isVertical && pos.X < w * 0.30)
+            {
+                dir = SplitDropDirection.Left;
+            }
+            else if (isVertical && pos.Y < h * 0.30)
+            {
+                dir = SplitDropDirection.Top;
+            }
+            else if (!isVertical && pos.Y >= h * 0.68)
+            {
+                dir = SplitDropDirection.Bottom;
+            }
+            else if (isVertical && pos.X >= w * 0.72)
+            {
+                dir = SplitDropDirection.Right;
+            }
         }
-        else
+        else if (pos.Y >= 38 || pos.X < 36 || pos.X > w - 36)
         {
-            var wantMoveLeft = pos.X < 40;
-            _tabDropToSecondary = wantMoveLeft ? false : null;
-            SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-            SplitDropOverlay.Width = Math.Max(160, w * 0.48);
-            SplitDropHintText.Text = LocalizationService.IsChinese ? "松开移回主栏" : "Drop to Move Left";
-            SplitDropOverlay.IsVisible = wantMoveLeft;
+            // Dynamic 4-way split zone detection: Left / Right / Top / Bottom
+            if (pos.X < w * 0.28)
+            {
+                dir = SplitDropDirection.Left;
+            }
+            else if (pos.X > w * 0.72)
+            {
+                dir = SplitDropDirection.Right;
+            }
+            else if (pos.Y < h * 0.48)
+            {
+                dir = SplitDropDirection.Top;
+            }
+            else
+            {
+                dir = SplitDropDirection.Bottom;
+            }
         }
+
+        _tabDropDirection = dir;
+        if (dir == SplitDropDirection.None)
+        {
+            SplitDropOverlay.Opacity = 0;
+            SplitDropOverlay.IsVisible = false;
+            return;
+        }
+
+        var zh = LocalizationService.IsChinese;
+        switch (dir)
+        {
+            case SplitDropDirection.Left:
+                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
+                SplitDropOverlay.Width = Math.Max(150, w * 0.48);
+                SplitDropOverlay.Height = double.NaN;
+                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
+                SplitDropHintText.Text = isSecondary ? (zh ? "松开移回左栏" : "Drop to Move Left") : (zh ? "松开向左分栏" : "Drop to Split Left");
+                break;
+            case SplitDropDirection.Right:
+                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
+                SplitDropOverlay.Width = Math.Max(150, w * 0.48);
+                SplitDropOverlay.Height = double.NaN;
+                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
+                SplitDropHintText.Text = isSplit ? (zh ? "松开移入右栏" : "Drop to Move Right") : (zh ? "松开向右分栏" : "Drop to Split Right");
+                break;
+            case SplitDropDirection.Top:
+                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+                SplitDropOverlay.Width = double.NaN;
+                SplitDropOverlay.Height = Math.Max(120, (h - 56) * 0.48);
+                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
+                SplitDropHintText.Text = isSecondary ? (zh ? "松开移回上栏" : "Drop to Move Up") : (zh ? "松开向上分栏" : "Drop to Split Top");
+                break;
+            case SplitDropDirection.Bottom:
+                SplitDropOverlay.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+                SplitDropOverlay.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
+                SplitDropOverlay.Width = double.NaN;
+                SplitDropOverlay.Height = Math.Max(120, (h - 56) * 0.48);
+                SplitDropOverlay.Margin = new Thickness(8, 44, 8, 12);
+                SplitDropHintText.Text = isSplit ? (zh ? "松开移入下栏" : "Drop to Move Down") : (zh ? "松开向下分栏" : "Drop to Split Bottom");
+                break;
+        }
+
+        SplitDropOverlay.IsVisible = true;
+        SplitDropOverlay.Opacity = 1.0;
     }
 
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -479,16 +556,16 @@ public partial class EditorGroupView : UserControl
         }
 
         var tab = _dragTab;
-        var dropTarget = _tabDropToSecondary;
+        var dropDir = _tabDropDirection;
         var wasDragging = _tabDragActive;
 
         ResetTabDragState();
         if (wasDragging)
         {
             e.Pointer.Capture(null);
-            if (dropTarget.HasValue && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
+            if (dropDir != SplitDropDirection.None && TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
             {
-                mainVm.MoveOrSplitTabToPane(tab, dropTarget.Value);
+                mainVm.SplitOrMoveTabByDirection(tab, dropDir);
                 e.Handled = true;
             }
         }
@@ -509,7 +586,8 @@ public partial class EditorGroupView : UserControl
 
         _dragTab = null;
         _tabDragActive = false;
-        _tabDropToSecondary = null;
+        _tabDropDirection = SplitDropDirection.None;
+        SplitDropOverlay.Opacity = 0;
         SplitDropOverlay.IsVisible = false;
     }
 
@@ -715,6 +793,26 @@ public partial class EditorGroupView : UserControl
             if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel mainVm)
             {
                 mainVm.ShowToast($"已复制 {text.Length} 个字符");
+            }
+        }
+    }
+
+    private async void OnPasteRxClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeSession is null || !_activeSession.IsConnected)
+        {
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            var text = await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrEmpty(text))
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                await _activeSession.SendRawTerminalBytesAsync(bytes);
+                TerminalControl.Focus();
             }
         }
     }

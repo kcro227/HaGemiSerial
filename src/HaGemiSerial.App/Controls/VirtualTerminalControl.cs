@@ -503,7 +503,11 @@ public sealed class VirtualTerminalControl : Control
         var totalLines = GetEffectiveTotalLines();
         if (totalLines == 0)
         {
-            if (!string.IsNullOrEmpty(_emptyStateHint))
+            if (_isInteractiveTerminalMode)
+            {
+                DrawTerminalCursor(context, LeftPadding, TopPadding);
+            }
+            else if (!string.IsNullOrEmpty(_emptyStateHint))
             {
                 var emptyFt = new FormattedText(
                     _emptyStateHint,
@@ -545,7 +549,7 @@ public sealed class VirtualTerminalControl : Control
                 continue;
             }
 
-            if (record.Direction == FrameDirection.Tx && !_showTxInRx)
+            if (record.Direction == FrameDirection.Tx && !_showTxInRx && !_isInteractiveTerminalMode)
             {
                 continue;
             }
@@ -736,13 +740,41 @@ public sealed class VirtualTerminalControl : Control
                 var bodyOut = plainBody.Length > maxVisibleChars ? plainBody[..maxVisibleChars] : plainBody;
                 if (bodyOut.Length > 0)
                 {
-                    DrawBodySliceWithHighlights(
+                    cx = DrawBodySliceWithHighlights(
                         context, bodyOut, 0, cx, y, maxX,
                         baseBrush, null, baseTypeface, boldTypeface);
                 }
             }
 
+            if (_isInteractiveTerminalMode && row == totalLines - 1)
+            {
+                DrawTerminalCursor(context, Math.Min(cx, bounds.Width - Math.Max(8, _charWidth) - 4), y);
+            }
+
             y += _lineHeight;
+        }
+    }
+
+    private void DrawTerminalCursor(DrawingContext context, double x, double y)
+    {
+        var cursorW = Math.Max(7.0, _charWidth);
+        var rect = new Rect(x, y + 1, cursorW, Math.Max(10, _lineHeight - 2));
+        if (IsFocused)
+        {
+            context.FillRectangle(_txBrush, rect);
+        }
+        else
+        {
+            context.DrawRectangle(null, new Pen(_txBrush, 1.2), rect);
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsFocusedProperty && _isInteractiveTerminalMode)
+        {
+            InvalidateVisual();
         }
     }
 
@@ -1017,6 +1049,26 @@ public sealed class VirtualTerminalControl : Control
 
         if (_isInteractiveTerminalMode)
         {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is not null)
+                {
+                    var text = await clipboard.TryGetTextAsync();
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        var bytes = _encoding.GetBytes(text);
+                        if (bytes.Length > 0)
+                        {
+                            TerminalInputBytes?.Invoke(this, bytes);
+                        }
+                    }
+                }
+
+                e.Handled = true;
+                return;
+            }
+
             byte[]? seq = null;
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
@@ -1040,6 +1092,11 @@ public sealed class VirtualTerminalControl : Control
                     Key.Down => [0x1B, (byte)'[', (byte)'B'],
                     Key.Right => [0x1B, (byte)'[', (byte)'C'],
                     Key.Left => [0x1B, (byte)'[', (byte)'D'],
+                    Key.Home => [0x1B, (byte)'[', (byte)'H'],
+                    Key.End => [0x1B, (byte)'[', (byte)'F'],
+                    Key.Delete => [0x1B, (byte)'[', (byte)'3', (byte)'~'],
+                    Key.PageUp => [0x1B, (byte)'[', (byte)'5', (byte)'~'],
+                    Key.PageDown => [0x1B, (byte)'[', (byte)'6', (byte)'~'],
                     _ => null,
                 };
             }

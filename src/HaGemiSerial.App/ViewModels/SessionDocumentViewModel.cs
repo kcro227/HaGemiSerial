@@ -698,6 +698,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         try
         {
             await Session.SendAsync(bytes);
+            RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
