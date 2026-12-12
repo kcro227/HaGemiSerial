@@ -659,22 +659,34 @@ public sealed class ParityBehaviorTests
 
             Assert.True(s1.IsTxHidden);
             Assert.False(s1.IsTxVisible);
+            Assert.False(s1.ShowTxCard);
             Assert.False(s1.IsHistoryPopoverOpen);       // Must auto-close orphaned popover
             Assert.True(s1.IsLoopSendingWhileTxHidden);  // Must warn user loop-send is still active
 
-            // Persist hidden preference & verify newly created tabs inherit it
-            vm.UpdateTxLayout(124, isCollapsed: false, isHidden: true);
+            // Verify bound TxCardHeight tracks TxBodyHeight 1:1 and switches to Auto (NaN) when compact-collapsed
+            s1.TxBodyHeight = 200;
+            Assert.Equal(200 + SessionDocumentViewModel.TxHeaderHeight, s1.TxCardHeight);
+            s1.IsTxCollapsed = true;
+            Assert.True(double.IsNaN(s1.TxCardHeight));
+            s1.IsTxCollapsed = false;
+            Assert.Equal(200 + SessionDocumentViewModel.TxHeaderHeight, s1.TxCardHeight);
+
+            // Persist hidden preference & verify newly created tabs inherit height + hidden state
+            vm.UpdateTxLayout(200, isCollapsed: false, isHidden: true);
             Assert.True(vm.IsTxPaneHidden);
 
             vm.SidebarSelectedPort = mock2;
             await vm.SidebarToggleConnectionAsync();
             var s2 = vm.ActiveSession!;
             Assert.True(s2.IsTxHidden);
+            Assert.False(s2.ShowTxCard);
+            Assert.Equal(200, s2.TxBodyHeight);
 
             // ToggleTxHidden restores TX cleanly
             s2.ToggleTxHiddenCommand.Execute(null);
             Assert.False(s2.IsTxHidden);
             Assert.True(s2.IsTxVisible);
+            Assert.True(s2.ShowTxCard);
 
             // Cleanup loop send
             s1.IsLoopSending = false;

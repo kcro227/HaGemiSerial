@@ -7,19 +7,26 @@ using HaGemiSerial.App.ViewModels;
 namespace HaGemiSerial.App.Views.Interactions;
 
 /// <summary>
-/// Encapsulates horizontal TX sash resizing and left T-junction dual-axis resize
-/// coordinated with <see cref="MainWindow"/>'s sidebar sash.
+/// Encapsulates VS Code bottom-panel horizontal sash resizing (mirroring <see cref="SidebarSashController"/>):
+/// the sash stays docked along the bottom edge when TX is hidden so users can drag it back up smoothly,
+/// tracks the pointer 1:1 without losing capture across hide/collapse/expand thresholds, and supports
+/// left T-junction dual-axis resizing with <see cref="MainWindow"/>'s sidebar sash.
 /// </summary>
 internal sealed class TxSashController
 {
     private const double JunctionHitWidth = 14.0;
+    private const double HeaderHeight = SessionDocumentViewModel.TxHeaderHeight;
+    private const double HideSnapThreshold = 26.0;
+    private const double CollapseSnapThreshold = 76.0;
+    private const double MinExpandedBodyHeight = 52.0;
+
     private static readonly Cursor CursorVertical = new(StandardCursorType.SizeNorthSouth);
     private static readonly Cursor CursorJunction = new(StandardCursorType.SizeAll);
 
     private readonly Control _hostView;
     private readonly Border _splitter;
     private readonly Border _sashLine;
-    private readonly Grid _txBodyGrid;
+    private readonly Border _txCard;
     private readonly Func<EditorGroupViewModel?> _getGroupVm;
     private readonly Func<SessionDocumentViewModel?> _getActiveSession;
     private readonly Func<MainWindowViewModel?> _getMainVm;
@@ -28,14 +35,16 @@ internal sealed class TxSashController
     private bool _draggingJunction;
     private double _dragStartX;
     private double _dragStartY;
-    private double _dragStartHeight;
+    private double _dragStartTotalHeight;
     private double _dragStartSidebarWidth;
+
+    public bool IsDragging => _draggingTx;
 
     public TxSashController(
         Control hostView,
         Border splitter,
         Border sashLine,
-        Grid txBodyGrid,
+        Border txCard,
         Func<EditorGroupViewModel?> getGroupVm,
         Func<SessionDocumentViewModel?> getActiveSession,
         Func<MainWindowViewModel?> getMainVm)
@@ -43,7 +52,7 @@ internal sealed class TxSashController
         _hostView = hostView;
         _splitter = splitter;
         _sashLine = sashLine;
-        _txBodyGrid = txBodyGrid;
+        _txCard = txCard;
         _getGroupVm = getGroupVm;
         _getActiveSession = getActiveSession;
         _getMainVm = getMainVm;
@@ -73,57 +82,45 @@ internal sealed class TxSashController
         }
     }
 
-    public double BeginExternalResize() =>
-        _getActiveSession() is { IsTxHidden: false, IsTxCollapsed: false } ? _txBodyGrid.Height : 0;
+    public double BeginExternalResize()
+    {
+        var session = _getActiveSession();
+        if (session is null || session.IsTxHidden) return 0.0;
+        if (_txCard.IsEffectivelyVisible && _txCard.Bounds.Height > 0)
+        {
+            return _txCard.Bounds.Height;
+        }
 
-    public void ApplyExternalResize(double startHeight, double deltaY)
+        return session.IsTxCollapsed ? HeaderHeight : HeaderHeight + session.TxBodyHeight;
+    }
+
+    public void ApplyExternalResize(double startTotalHeight, double deltaY)
     {
         var session = _getActiveSession();
         if (session is null) return;
 
-        var want = startHeight - deltaY;
-        var startedCollapsed = startHeight <= 0.5;
-        if (startedCollapsed)
-        {
-            if (want >= 32)
-            {
-                // Dragged up from collapsed bar: expand smoothly
-                session.IsTxHidden = false;
-                session.IsTxCollapsed = false;
-                var maxH = Math.Max(100, _hostView.Bounds.Height - 240);
-                _txBodyGrid.Height = Math.Clamp(want, 52, maxH);
-                _getMainVm()?.UpdateTxLayout(_txBodyGrid.Height, isCollapsed: false, isHidden: false);
-            }
-            else if (want <= -28)
-            {
-                // Deliberately dragged downward past collapsed bar: completely hide TX
-                session.IsTxCollapsed = false;
-                session.IsTxHidden = true;
-                OnPointerCaptureLost();
-            }
+        // Dragging UP produces negative deltaY -> increases TX total height; dragging DOWN decreases it.
+        var wantTotal = startTotalHeight - deltaY;
+        var maxTotal = Math.Max(HeaderHeight + 80.0, _hostView.Bounds.Height - 130.0);
 
-            return;
-        }
-
-        if (want < -20)
+        if (wantTotal < HideSnapThreshold)
         {
-            // Deliberately dragged 20px past the bottom of the card: completely hide TX
-            session.IsTxCollapsed = false;
+            // Snap completely hidden (docked to bottom edge), keeping pointer capture so dragging back UP re-opens!
             session.IsTxHidden = true;
-            OnPointerCaptureLost();
         }
-        else if (want < 52)
+        else if (wantTotal < CollapseSnapThreshold)
         {
+            // Snap cleanly to the compact 1-line Quick-Send bar
             session.IsTxHidden = false;
             session.IsTxCollapsed = true;
         }
         else
         {
+            // Smooth 1:1 continuous pixel resize following the cursor
             session.IsTxHidden = false;
             session.IsTxCollapsed = false;
-            var maxH = Math.Max(100, _hostView.Bounds.Height - 240);
-            _txBodyGrid.Height = Math.Clamp(want, 52, maxH);
-            _getMainVm()?.UpdateTxLayout(_txBodyGrid.Height, isCollapsed: false, isHidden: false);
+            var clampedTotal = Math.Clamp(wantTotal, HeaderHeight + MinExpandedBodyHeight, maxTotal);
+            session.TxBodyHeight = Math.Round(clampedTotal - HeaderHeight);
         }
     }
 
@@ -159,7 +156,7 @@ internal sealed class TxSashController
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_hostView);
         _dragStartX = winPos.X;
         _dragStartY = winPos.Y;
-        _dragStartHeight = BeginExternalResize();
+        _dragStartTotalHeight = BeginExternalResize();
         _draggingJunction = win is not null && IsNearLeftSidebarJunction(e.GetPosition(_splitter));
         if (_draggingJunction && win is not null)
         {
@@ -183,12 +180,7 @@ internal sealed class TxSashController
 
         var win = TopLevel.GetTopLevel(_hostView) as MainWindow;
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_hostView);
-        ApplyExternalResize(_dragStartHeight, winPos.Y - _dragStartY);
-        if (!_draggingTx)
-        {
-            e.Pointer.Capture(null);
-            return;
-        }
+        ApplyExternalResize(_dragStartTotalHeight, winPos.Y - _dragStartY);
         if (_draggingJunction && win is not null)
         {
             win.ApplyExternalSidebarResize(_dragStartSidebarWidth, winPos.X - _dragStartX);
@@ -209,6 +201,17 @@ internal sealed class TxSashController
             }
 
             _splitter.Cursor = CursorVertical;
+            if (_getActiveSession() is { } session)
+            {
+                if (session.IsTxHidden)
+                {
+                    session.IsTxCollapsed = false;
+                }
+
+                _getMainVm()?.UpdateTxLayout(session.TxBodyHeight, session.IsTxCollapsed, session.IsTxHidden);
+            }
+
+            e.Handled = true;
         }
     }
 
@@ -226,6 +229,24 @@ internal sealed class TxSashController
 
             _splitter.Cursor = CursorVertical;
         }
+    }
+
+    public void OnDoubleTapped(TappedEventArgs e)
+    {
+        var session = _getActiveSession();
+        if (session is null || session.IsDraft) return;
+
+        if (session.IsTxHidden || session.IsTxCollapsed)
+        {
+            session.IsTxHidden = false;
+            session.IsTxCollapsed = false;
+        }
+        else
+        {
+            session.IsTxHidden = true;
+        }
+
+        e.Handled = true;
     }
 
     private bool IsNearLeftSidebarJunction(Point splitterLocalPoint) =>

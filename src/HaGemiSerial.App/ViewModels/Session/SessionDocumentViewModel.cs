@@ -131,7 +131,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private bool _isActiveTab;
     [ObservableProperty] private SerialPortInfo? _selectedPort;
-    [ObservableProperty] private bool _isDraft = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTerminal)), NotifyPropertyChangedFor(nameof(ShowTxCard))]
+    private bool _isDraft = true;
     public bool HasTerminal => !IsDraft;
 
     public string DraftDataBits
@@ -375,7 +376,6 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             if (IsDraft)
             {
                 IsDraft = false;
-                OnPropertyChanged(nameof(HasTerminal));
                 UpdateTitleAndSummaries();
                 FirstOpened?.Invoke(this, EventArgs.Empty);
             }

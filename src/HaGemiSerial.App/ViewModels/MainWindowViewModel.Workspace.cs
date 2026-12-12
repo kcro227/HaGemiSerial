@@ -493,6 +493,7 @@ public sealed partial class MainWindowViewModel
             deps,
             preset);
 
+        sessionVm.TxBodyHeight = TxPaneHeight;
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.IsTxHidden = IsTxPaneHidden;
         sessionVm.ImmediateRenderEnabled = Display.IsUnlimitedRefreshCap;

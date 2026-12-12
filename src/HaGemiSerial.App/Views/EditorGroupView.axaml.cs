@@ -40,10 +40,11 @@ public partial class EditorGroupView : UserControl
             this,
             TxDragSplitter,
             TxSashLine,
-            TxBodyGrid,
+            TxCard,
             () => _groupVm,
             () => _activeSession,
             () => MainVm);
+        SizeChanged += OnEditorGroupSizeChanged;
         DataContextChanged += OnDataContextChanged;
         TerminalControl.ViewportChanged += OnTerminalViewportChanged;
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
@@ -145,9 +146,16 @@ public partial class EditorGroupView : UserControl
 
         BindHistoryList();
         ApplyTerminalTheme();
-        if (MainVm is { } mainVm)
+        UpdateTxMaxHeight();
+    }
+
+    private void OnEditorGroupSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateTxMaxHeight();
+
+    private void UpdateTxMaxHeight()
+    {
+        if (Bounds.Height > 180)
         {
-            TxBodyGrid.Height = Math.Clamp(mainVm.TxPaneHeight, 52, 480);
+            TxCard.MaxHeight = Math.Max(110.0, Bounds.Height - 130.0);
         }
     }
 
@@ -259,18 +267,21 @@ public partial class EditorGroupView : UserControl
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
                 break;
+            case nameof(SessionDocumentViewModel.TxBodyHeight):
+                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
+                break;
             case nameof(SessionDocumentViewModel.IsTxCollapsed):
-                MainVm?.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
+                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
                 break;
             case nameof(SessionDocumentViewModel.IsTxHidden):
-                MainVm?.UpdateTxLayout(TxBodyGrid.Height, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
+                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
                 if (App.VisualVerification is null)
                 {
                     if (_activeSession.IsTxHidden)
                     {
                         Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
                     }
-                    else
+                    else if (!_txSashController.IsDragging)
                     {
                         var targetInput = _activeSession.IsTxCollapsed ? QuickSendBox : SendInputBox;
                         Dispatcher.UIThread.Post(() => targetInput.Focus(), DispatcherPriority.Input);
@@ -420,6 +431,7 @@ public partial class EditorGroupView : UserControl
     private void OnTxSplitterPointerMoved(object? sender, PointerEventArgs e) => _txSashController.OnPointerMoved(e);
     private void OnTxSplitterPointerReleased(object? sender, PointerReleasedEventArgs e) => _txSashController.OnPointerReleased(e);
     private void OnTxSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _txSashController.OnPointerCaptureLost();
+    private void OnTxSplitterDoubleTapped(object? sender, TappedEventArgs e) => _txSashController.OnDoubleTapped(e);
 
     private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
     {

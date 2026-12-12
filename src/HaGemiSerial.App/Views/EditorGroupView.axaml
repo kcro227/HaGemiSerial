@@ -8,7 +8,6 @@
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
              Classes.find-open="{Binding ActiveTab.IsFindBarOpen}"
              Classes.terminal-mode="{Binding ActiveTab.IsTerminalMode, FallbackValue=False}"
-             Classes.tx-hidden="{Binding ActiveTab.IsTxHidden, FallbackValue=False}"
              PointerPressed="OnPanePointerPressed">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
@@ -19,13 +18,10 @@
     <Style Selector="UserControl.focus Border.editor-group-toolbar">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="UserControl.focus Grid.tx-pane">
+    <Style Selector="UserControl.focus Border.tx-sash, UserControl.focus Border.tx-card">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="UserControl.terminal-mode Grid.tx-pane">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="UserControl.tx-hidden Grid.tx-pane">
+    <Style Selector="UserControl.terminal-mode Border.tx-sash, UserControl.terminal-mode Border.tx-card">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- Primary pane TX sash extends 3px left to meet the centered 2px SidebarSashLine (Width=6) seamlessly -->
@@ -34,7 +30,7 @@
     </Style>
   </UserControl.Styles>
   <Panel Background="{DynamicResource Brush.BgDeep}" ClipToBounds="False">
-    <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto" Margin="0,4,0,4">
+    <Grid Name="PaneRootGrid" RowDefinitions="Auto,*,Auto,Auto" Margin="0,4,0,4">
       <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
       <Border Classes="editor-group-toolbar" Padding="4,0"
               IsVisible="{Binding ShowTabBar}"
@@ -198,10 +194,9 @@
         </Grid>
       </Border>
 
-      <!-- ==================== 3–4. COLLAPSIBLE TX PANE ==================== -->
-      <Grid Classes="tx-pane" Grid.Row="2" RowDefinitions="Auto,Auto">
-      <!-- ==================== 3. VS CODE HORIZONTAL SASH SPLITTER (2px crisp line; T-junction dual-axis) ==================== -->
-      <Border Name="TxDragSplitter" Grid.Row="0" IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="6" Margin="0"
+      <!-- ==================== 3. ALWAYS-VISIBLE VS CODE HORIZONTAL SASH (docks to bottom edge when TX is hidden) ==================== -->
+      <Border Name="TxDragSplitter" Classes="tx-sash" Grid.Row="2"
+              IsVisible="{Binding ActiveTab.HasTerminal, FallbackValue=False}" Height="8" Margin="0"
               Background="Transparent" Cursor="SizeNorthSouth" ClipToBounds="False"
               PointerPressed="OnTxSplitterPointerPressed"
               PointerMoved="OnTxSplitterPointerMoved"
@@ -209,7 +204,8 @@
               PointerCaptureLost="OnTxSplitterPointerCaptureLost"
               PointerEntered="OnTxSplitterPointerEntered"
               PointerExited="OnTxSplitterPointerExited"
-              ToolTip.Tip="拖动调整发送区高度（向下拖到底自动折叠，继续向下可完全隐藏；左侧交汇处可同时调整侧栏宽度）">
+              DoubleTapped="OnTxSplitterDoubleTapped"
+              ToolTip.Tip="拖动调整发送区高度（拖到底自动收起贴边，从底部边缘向上拖可重新拉出；双击快速切换显示/隐藏）">
         <Border Name="TxSashLine" Classes.primary-junction="{Binding !IsSecondaryPane}" Height="2" CornerRadius="1"
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
                 Background="Transparent">
@@ -221,12 +217,14 @@
         </Border>
       </Border>
 
-      <!-- ==================== 4. FLOATING 10px ROUNDED COLLAPSIBLE TX SEND CARD ==================== -->
-      <Border Name="TxCard" Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}"
+      <!-- ==================== 4. FLOATING 10px ROUNDED COLLAPSIBLE/HIDEABLE TX SEND CARD ==================== -->
+      <Border Name="TxCard" Classes="tx-card" Grid.Row="3" DataContext="{Binding ActiveTab}"
+              IsVisible="{Binding ShowTxCard, FallbackValue=False}"
+              Height="{Binding TxCardHeight}"
               Background="{DynamicResource Brush.BgEditor}"
               BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
               CornerRadius="10" ClipToBounds="True" MinHeight="34">
-        <Grid RowDefinitions="Auto,*,Auto">
+        <Grid RowDefinitions="Auto,*">
           <!-- TX Toolbar Header -->
           <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
@@ -318,8 +316,8 @@
             </Grid>
           </Border>
 
-          <!-- Expanded TX Input Body -->
-          <Grid Name="TxBodyGrid" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !IsTxCollapsed}" Height="124">
+          <!-- Expanded TX Input Body (fills remaining TxCard height cleanly) -->
+          <Grid Name="TxBodyGrid" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !IsTxCollapsed}">
             <TextBlock Grid.Row="0" Text="未连接，无法发送。" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}"
                        Margin="11,6,11,0" IsVisible="{Binding !IsConnected}" />
             <TextBox Name="SendInputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
@@ -341,7 +339,6 @@
           </Grid>
         </Grid>
       </Border>
-      </Grid>
     </Grid>
 
     <!-- ==================== FLOATING FEIYU HISTORY POPOVER (.history-pop) ==================== -->

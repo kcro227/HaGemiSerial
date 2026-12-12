@@ -17,9 +17,14 @@ public sealed partial class SessionDocumentViewModel
     private int _historyCursor = -1;
     private string _historyDraftBackup = string.Empty;
 
-    [ObservableProperty] private bool _isTxCollapsed;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTxVisible)), NotifyPropertyChangedFor(nameof(IsLoopSendingWhileTxHidden))]
+    public const double TxHeaderHeight = 34.0;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TxCardHeight))]
+    private bool _isTxCollapsed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTxVisible)), NotifyPropertyChangedFor(nameof(ShowTxCard)), NotifyPropertyChangedFor(nameof(IsLoopSendingWhileTxHidden))]
     private bool _isTxHidden;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TxCardHeight))]
+    private double _txBodyHeight = 124.0;
     [ObservableProperty] private bool _isHistoryPopoverOpen;
     [ObservableProperty] private string _quickSendText = string.Empty;
     [ObservableProperty] private string _sendText = string.Empty;
@@ -35,6 +40,8 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private string _sendErrorText = string.Empty;
 
     public bool IsTxVisible => !IsTxHidden;
+    public bool ShowTxCard => HasTerminal && !IsTxHidden;
+    public double TxCardHeight => IsTxCollapsed ? double.NaN : Math.Clamp(TxBodyHeight, 52.0, 600.0) + TxHeaderHeight;
     public bool IsLoopSendingWhileTxHidden => IsLoopSending && IsTxHidden;
 
     partial void OnIsTxHiddenChanged(bool value)
