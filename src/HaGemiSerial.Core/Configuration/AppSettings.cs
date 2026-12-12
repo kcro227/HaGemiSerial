@@ -23,6 +23,8 @@ public sealed record QuickCommandItem
     public string LineEnding { get; init; } = "CRLF";
     public bool EnableEscape { get; init; }
     public string ChecksumMode { get; init; } = "None";
+    public string WaitForKeyword { get; init; } = string.Empty;
+    public int WaitTimeoutMs { get; init; } = 1000;
 }
 
 public sealed record ProtocolFieldConfig

@@ -8,9 +8,17 @@
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}" FontSize="14" FontWeight="SemiBold"
                    VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
-        <Button Grid.Column="1" Classes="compact" Padding="9,0" Content="依次发送"
-                Command="{Binding SendAllFilteredQuickCommandsCommand}" ToolTip.Tip="按列表顺序依次发送当前筛选指令" />
+        <Button Grid.Column="1" Classes="compact" Padding="9,0"
+                Command="{Binding SendAllFilteredQuickCommandsCommand}" ToolTip.Tip="按列表顺序依次发送当前筛选指令（支持条件等待关键字）">
+          <Panel>
+            <TextBlock Text="依次发送" IsVisible="{Binding !IsSequenceRunning}" />
+            <TextBlock Text="停止" IsVisible="{Binding IsSequenceRunning}" Foreground="#F14C4C" FontWeight="SemiBold" />
+          </Panel>
+        </Button>
       </Grid>
+
+      <TextBlock Text="{Binding SequenceStatusText}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
+                 IsVisible="{Binding SequenceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
       <TextBox Classes="compact" Text="{Binding QuickCommandSearchQuery}" PlaceholderText="搜索指令名称、分组或内容..." />
 
@@ -22,6 +30,10 @@
             <TextBox Grid.Column="2" Classes="compact" Text="{Binding NewCmdName}" PlaceholderText="名称" />
           </Grid>
           <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdPayload}" PlaceholderText="指令内容 (AT / AA 55)" />
+          <Grid ColumnDefinitions="*,6,68">
+            <TextBox Grid.Column="0" Classes="compact" Text="{Binding NewCmdWaitKeyword}" PlaceholderText="可选：等待回复关键字 (如 OK)" />
+            <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding NewCmdWaitTimeoutMs}" ToolTip.Tip="等待超时 (ms)" />
+          </Grid>
           <Grid ColumnDefinitions="Auto,*,Auto">
             <CheckBox Grid.Column="0" IsChecked="{Binding NewCmdIsHex}" Content="HEX" FontSize="12" />
             <Button Grid.Column="2" Classes="accent" Padding="10,4" Content="{DynamicResource Loc.Quick.Add}" Command="{Binding AddQuickCommandCommand}" />
@@ -56,6 +68,7 @@
                            Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
                   <Run Text="[" /><Run Text="{Binding FormatBadge}" /><Run Text="] " />
                   <Run Text="{Binding Payload}" />
+                  <Run Text="  " /><Run Text="{Binding WaitHint}" Foreground="{DynamicResource Brush.Focus}" />
                 </TextBlock>
               </Grid>
             </Border>

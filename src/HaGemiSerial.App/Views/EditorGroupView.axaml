@@ -209,6 +209,11 @@
               </Border>
             </StackPanel>
 
+            <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterOpen}" Padding="8,0" Height="24" FontSize="12"
+                    Command="{Binding TogglePlotterCommand}"
+                    ToolTip.Tip="展开 / 收起 Skia 120fps 实时串口波形图"
+                    Content="波形" />
+
             <Button Classes="compact terminal-toggle" Classes.active="{Binding IsTerminalMode}" Padding="10,0" Height="24" FontSize="12"
                     Command="{Binding ToggleTerminalModeCommand}"
                     ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
@@ -224,7 +229,7 @@
               Background="{DynamicResource Brush.BgEditor}"
               BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
               CornerRadius="10" ClipToBounds="True" MinHeight="96">
-        <Grid RowDefinitions="Auto,*">
+        <Grid RowDefinitions="Auto,Auto,*">
           <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
           <Border Grid.Row="0" IsVisible="{Binding IsFindBarOpen}"
                   Background="{DynamicResource Brush.BgSidebar}"
@@ -249,8 +254,19 @@
             </Grid>
           </Border>
 
+          <!-- Native Skia Real-Time Multi-Channel Waveform Plotter -->
+          <Border Grid.Row="1" IsVisible="{Binding IsPlotterOpen}" Height="168"
+                  Background="{DynamicResource Brush.BgCardDark}"
+                  BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+            <Grid>
+              <ctrl:SerialPlotterControl Name="PlotterControl" />
+              <Button Classes="ghost" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0"
+                      Padding="6,1" FontSize="10.5" Content="清空波形" Command="{Binding ClearPlotterCommand}" />
+            </Grid>
+          </Border>
+
           <!-- Skia GPU Virtualized Terminal + ScrollBar + Feiyu RX Context Menu + Jump Button -->
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
             <ctrl:VirtualTerminalControl Name="TerminalControl" Grid.Column="0">
               <ctrl:VirtualTerminalControl.ContextMenu>
                 <ContextMenu>
@@ -331,6 +347,10 @@
                     <Button Classes="seg" Classes.active="{Binding SendIsHex}" Content="HEX" Command="{Binding SetSendHexCommand}" />
                   </StackPanel>
                 </Border>
+
+                <Button Classes="compact" Height="24" Padding="7,0" Margin="0,0,8,0" FontSize="11"
+                        IsVisible="{Binding SendIsHex}" Command="{Binding FormatHexSendInputCommand}"
+                        Content="格式化" ToolTip.Tip="自动整理 HEX 字节为两位大写空格分隔格式" />
 
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,10,0">
                   <TextBlock Text="{DynamicResource Loc.Send.LineEnding}" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />

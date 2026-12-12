@@ -26,6 +26,7 @@ internal enum VisualVerificationScene
     OceanGlassSettings,
     VsCodeDarkGlass,
     RoseQuartzGlass,
+    PlotterShowcase,
 }
 
 internal sealed class VisualVerificationOptions
@@ -174,6 +175,16 @@ internal sealed class VisualVerificationOptions
             viewModel.SelectActivityCommand.Execute("5");
             viewModel.SelectThemePreset("Rose Quartz Glass");
         }
+        else if (Scene == VisualVerificationScene.PlotterShowcase)
+        {
+            viewModel.SelectThemePreset("VS Code Dark+ Glass");
+            var mock = viewModel.AvailablePorts.FirstOrDefault(p => p.PortName == "MOCK-LB");
+            if (mock is not null && viewModel.ActiveSession is not null)
+            {
+                viewModel.ActiveSession.SelectedPort = mock;
+                _ = viewModel.ActiveSession.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+        }
 
         if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
         {
@@ -205,6 +216,23 @@ internal sealed class VisualVerificationOptions
                 if (Scene == VisualVerificationScene.SplitClosed && viewModel.SecondaryGroup.ActiveTab is { } secTab)
                 {
                     viewModel.SecondaryGroup.CloseTab(secTab);
+                    window.UpdateLayout();
+                }
+
+                if (Scene == VisualVerificationScene.PlotterShowcase && viewModel.ActiveSession is { } active)
+                {
+                    active.IsPlotterOpen = true;
+                    for (var i = 0; i < 80; i++)
+                    {
+                        var temp = 25.0 + Math.Sin(i * 0.18) * 4.5;
+                        var hum = 58.0 + Math.Cos(i * 0.12) * 8.0;
+                        active.PlotData.FeedNamedValue("temp", temp);
+                        active.PlotData.FeedNamedValue("hum", hum);
+                    }
+
+                    active.Session.InsertBookmark("PID 调参基准 #1");
+                    active.SelectionInspectorText = "已选 4 B | HEX: 00 00 80 3F | LE U32:1065353216 I32:1065353216 F32:1";
+                    active.RefreshTerminalFrame();
                     window.UpdateLayout();
                 }
 

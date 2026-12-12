@@ -164,6 +164,8 @@ public sealed partial class QuickCommandItemViewModel : ObservableObject
     [ObservableProperty] private string _lineEnding;
     [ObservableProperty] private bool _enableEscape;
     [ObservableProperty] private string _checksumMode;
+    [ObservableProperty] private string _waitForKeyword;
+    [ObservableProperty] private int _waitTimeoutMs;
 
     public QuickCommandItemViewModel(QuickCommandItem item)
     {
@@ -175,9 +177,13 @@ public sealed partial class QuickCommandItemViewModel : ObservableObject
         _lineEnding = item.LineEnding;
         _enableEscape = item.EnableEscape;
         _checksumMode = item.ChecksumMode;
+        _waitForKeyword = item.WaitForKeyword;
+        _waitTimeoutMs = item.WaitTimeoutMs > 0 ? item.WaitTimeoutMs : 1000;
     }
 
     public string FormatBadge => IsHex ? "HEX" : "ASCII";
+    public bool HasWaitKeyword => !string.IsNullOrWhiteSpace(WaitForKeyword);
+    public string WaitHint => HasWaitKeyword ? $"等待 \"{WaitForKeyword}\" ({WaitTimeoutMs}ms)" : string.Empty;
 
     public QuickCommandItem ToModel() => new()
     {
@@ -189,6 +195,8 @@ public sealed partial class QuickCommandItemViewModel : ObservableObject
         LineEnding = LineEnding,
         EnableEscape = EnableEscape,
         ChecksumMode = ChecksumMode,
+        WaitForKeyword = WaitForKeyword,
+        WaitTimeoutMs = WaitTimeoutMs,
     };
 }
 

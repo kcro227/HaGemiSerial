@@ -119,6 +119,7 @@ public partial class EditorGroupView : UserControl
 
         _activeSession = session;
         TerminalControl.Attach(null, null);
+        PlotterControl.Attach(null);
         if (_activeSession is null)
         {
             return;
@@ -134,6 +135,7 @@ public partial class EditorGroupView : UserControl
         if (_activeSession.HasTerminal)
         {
             TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
+            PlotterControl.Attach(_activeSession.PlotData);
         }
         SyncTerminalFlags();
         ApplyTerminalTheme();
@@ -225,6 +227,7 @@ public partial class EditorGroupView : UserControl
         {
             case nameof(SessionDocumentViewModel.HasTerminal) when _activeSession.HasTerminal:
                 TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
+                PlotterControl.Attach(_activeSession.PlotData);
                 break;
             case nameof(SessionDocumentViewModel.IsHexDisplay):
                 TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
@@ -263,7 +266,14 @@ public partial class EditorGroupView : UserControl
     }
 
     private void OnVmJumpToBottom(object? sender, EventArgs e) => TerminalControl.JumpToBottom();
-    private void OnVmTerminalRefresh(object? sender, EventArgs e) => TerminalControl.RefreshFromBuffer();
+    private void OnVmTerminalRefresh(object? sender, EventArgs e)
+    {
+        TerminalControl.RefreshFromBuffer();
+        if (_activeSession?.IsPlotterOpen == true)
+        {
+            PlotterControl.Refresh();
+        }
+    }
 
     private void OnVmFocusFindBox(object? sender, EventArgs e)
     {

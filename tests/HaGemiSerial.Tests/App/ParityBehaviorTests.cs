@@ -5,6 +5,7 @@ using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Plotting;
 using HaGemiSerial.Core.Terminal;
 using Xunit;
 
@@ -548,5 +549,32 @@ public sealed class ParityBehaviorTests
         };
         Assert.Equal("1A86:7523:SN001", port.DeviceIdentityKey);
         Assert.Equal("COM31 · 主控MCU", port.DisplayTitle);
+    }
+
+    [Fact]
+    public void PlotDataBuffer_ParsesNamedAndCsvSeries_AndHexValidatorPinpointsBadByte()
+    {
+        var plot = new PlotDataBuffer();
+        Assert.Equal(2, plot.FeedTextLine("temp:25.4, hum=60.1"));
+        Assert.Equal(2, plot.FeedTextLine("temp:26.0, hum=59.5"));
+
+        var snaps = new List<PlotSeriesSnapshot>();
+        plot.Snapshot(snaps, out var minVal, out var maxVal);
+        Assert.Equal(2, snaps.Count);
+        Assert.Equal("temp", snaps[0].Name);
+        Assert.Equal(26.0, snaps[0].LatestValue);
+        Assert.Equal(25.4, minVal, precision: 2);
+        Assert.Equal(60.1, maxVal, precision: 2);
+
+        plot.Clear();
+        Assert.Equal(3, plot.FeedTextLine("1.5, 2.5, 3.5"));
+        plot.Snapshot(snaps, out _, out _);
+        Assert.Equal("CH1", snaps[0].Name);
+        Assert.Equal(3.5, snaps[2].LatestValue);
+
+        Assert.True(SessionDocumentViewModel.TryValidateHexTokens("AA 55 0x01 02", out _, out _));
+        Assert.False(SessionDocumentViewModel.TryValidateHexTokens("AA 55 ZZ 01", out var badIdx, out var badTok));
+        Assert.Equal(3, badIdx);
+        Assert.Equal("ZZ", badTok);
     }
 }

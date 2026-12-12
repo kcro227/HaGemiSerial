@@ -12,6 +12,7 @@ using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Mock;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Plotting;
 using HaGemiSerial.Core.Sessions;
 using HaGemiSerial.Protocols.Automation;
 using HaGemiSerial.Protocols.Checksums;
@@ -269,10 +270,12 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private bool _isAtBottom = true;
     [ObservableProperty] private bool _isFindBarOpen;
+    [ObservableProperty] private bool _isPlotterOpen;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchMatchBadge = "—";
     [ObservableProperty] private string _selectionInspectorText = string.Empty;
     private int _bookmarkCounter;
+    public PlotDataBuffer PlotData { get; } = new();
 
     // Enhanced Send Panel (FeiyuSerial collapsible TX card + inline quick-send + live byte preview + history popover)
     [ObservableProperty] private bool _isTxCollapsed;
@@ -441,6 +444,13 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
 
         try
         {
+            if (SendIsHex && !TryValidateHexTokens(SendText, out var badIndex, out var badToken))
+            {
+                TxPreviewText = $"HEX 第 {badIndex} 个字节无效: \"{badToken}\"";
+                TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+                return;
+            }
+
             var bytes = PayloadCodec.EncodeSendPayload(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum);
             var hex = PayloadCodec.ToSpacedHex(bytes, 12);
             var suffix = bytes.Length > 12 ? " …" : string.Empty;
@@ -452,6 +462,66 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             TxPreviewText = ex.Message;
             TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
         }
+    }
+
+    public static bool TryValidateHexTokens(string input, out int badIndex, out string badToken)
+    {
+        badIndex = 0;
+        badToken = string.Empty;
+        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var raw = tokens[i];
+            var tok = raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? raw[2..] : raw;
+            if (tok.Length == 0 || tok.Length % 2 != 0)
+            {
+                badIndex = i + 1;
+                badToken = raw;
+                return false;
+            }
+
+            for (var c = 0; c < tok.Length; c++)
+            {
+                if (!Uri.IsHexDigit(tok[c]))
+                {
+                    badIndex = i + 1;
+                    badToken = raw;
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    [RelayCommand]
+    public void FormatHexSendInput()
+    {
+        if (string.IsNullOrWhiteSpace(SendText)) return;
+        try
+        {
+            var bytes = PayloadCodec.ParseHex(SendText);
+            SendText = PayloadCodec.ToSpacedHex(bytes, bytes.Length);
+        }
+        catch (Exception ex)
+        {
+            TxPreviewText = ex.Message;
+            TxPreviewBrush = new SolidColorBrush(Color.Parse("#F14C4C"));
+        }
+    }
+
+    [RelayCommand]
+    public void TogglePlotter()
+    {
+        if (IsDraft) return;
+        IsPlotterOpen = !IsPlotterOpen;
+    }
+
+    [RelayCommand]
+    public void ClearPlotter()
+    {
+        PlotData.Clear();
+        RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 
     public void RecallHistory(int step, IReadOnlyList<string> history)
@@ -1204,6 +1274,22 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             if (_protocolParser.TryParse(frame, out var parsed) && parsed is not null)
             {
                 _onParsedFrame(parsed);
+                if (IsPlotterOpen)
+                {
+                    foreach (var f in parsed.Fields)
+                    {
+                        if (double.TryParse(f.DisplayValue, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var num))
+                        {
+                            PlotData.FeedNamedValue(f.Name, num);
+                        }
+                    }
+                }
+            }
+
+            if (IsPlotterOpen && frame.Length <= 256)
+            {
+                var textLine = System.Text.Encoding.UTF8.GetString(frame);
+                PlotData.FeedTextLine(textLine);
             }
 
             var actions = _autoResponder.EvaluateRxFrame(frame);
