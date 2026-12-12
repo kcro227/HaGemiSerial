@@ -76,6 +76,8 @@ public sealed class VirtualTerminalControl : Control
     private IBrush _sysBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
     private IBrush _gutterBrush = new SolidColorBrush(Color.Parse("#606060"));
     private IBrush _timestampBrush = new SolidColorBrush(Color.Parse("#6A9955"));
+    private IBrush _rxMarkBrush = new SolidColorBrush(Color.Parse("#8F8F8F"));
+    private IBrush _txMarkBrush = new SolidColorBrush(Color.Parse("#569CD6"));
     private IBrush _selectionBrush = new SolidColorBrush(Color.FromArgb(95, 0, 122, 204));
     private IBrush _searchMatchBrush = new SolidColorBrush(Color.FromArgb(80, 255, 200, 0));
     private IBrush _activeSearchMatchBrush = new SolidColorBrush(Color.FromArgb(145, 255, 140, 0));
@@ -229,7 +231,10 @@ public sealed class VirtualTerminalControl : Control
         string rxHex,
         string txHex,
         string sysHex,
-        bool isDark)
+        bool isDark,
+        string? timestampHex = null,
+        string? rxMarkHex = null,
+        string? txMarkHex = null)
     {
         _terminalFontFamily = string.IsNullOrWhiteSpace(fontFamily)
             ? new FontFamily("Cascadia Mono, Consolas, Courier New")
@@ -238,14 +243,46 @@ public sealed class VirtualTerminalControl : Control
         _metricsDirty = true;
 
         _bgBrush = GetCachedBrush(bgHex, isDark ? "#1E1E1E" : "#FFFFFF");
-        _rxBrush = GetCachedBrush(rxHex, isDark ? "#E7E7E7" : "#1F2328");
+        _rxBrush = GetAdaptiveBrush(rxHex, isDark ? "#E7E7E7" : "#1F2328", isDark, darkDefaultHex: "#E7E7E7");
         _rxHexBrush = GetCachedBrush(isDark ? "#4EC9B0" : "#0B7A75", "#4EC9B0");
-        _txBrush = GetCachedBrush(txHex, isDark ? "#569CD6" : "#005A9E");
-        _sysBrush = GetCachedBrush(sysHex, isDark ? "#8F8F8F" : "#71777E");
-        _gutterBrush = GetCachedBrush(isDark ? "#5A5A5A" : "#9BA6B4", "#606060");
-        _timestampBrush = GetCachedBrush(isDark ? "#6A9955" : "#2D7A31", "#6A9955");
+        _txBrush = GetAdaptiveBrush(txHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
+        _sysBrush = GetAdaptiveBrush(sysHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
+        _gutterBrush = GetCachedBrush(isDark ? "#5A5A5A" : "#6E7781", "#606060");
+        _timestampBrush = GetAdaptiveBrush(timestampHex, isDark ? "#6A9955" : "#2D7A31", isDark, darkDefaultHex: "#6A9955");
+        _rxMarkBrush = GetAdaptiveBrush(rxMarkHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
+        _txMarkBrush = GetAdaptiveBrush(txMarkHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
 
         InvalidateVisual();
+    }
+
+    private SolidColorBrush GetAdaptiveBrush(string? hex, string themeFallbackHex, bool isDark, string darkDefaultHex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+        }
+
+        var trimmed = hex.Trim();
+        // When switching to light theme, dark-theme default or ultra-bright colors become unreadable on white;
+        // automatically map them to high-contrast light-mode equivalents.
+        if (!isDark)
+        {
+            if (string.Equals(trimmed, darkDefaultHex, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+            }
+
+            if (Color.TryParse(trimmed, out var parsed))
+            {
+                var luma = (0.299 * parsed.R + 0.587 * parsed.G + 0.114 * parsed.B) / 255.0;
+                if (luma > 0.78)
+                {
+                    return GetCachedBrush(themeFallbackHex, themeFallbackHex);
+                }
+            }
+        }
+
+        return GetCachedBrush(trimmed, themeFallbackHex);
     }
 
     /// <summary>
@@ -635,9 +672,9 @@ public sealed class VirtualTerminalControl : Control
             {
                 var markBrush = record.Direction switch
                 {
-                    FrameDirection.Tx => _txBrush,
+                    FrameDirection.Tx => _txMarkBrush,
                     FrameDirection.System => _sysBrush,
-                    _ => _gutterBrush,
+                    _ => _rxMarkBrush,
                 };
                 var markFt = new FormattedText(
                     markText,

@@ -68,11 +68,15 @@ public sealed record AppSettings
 {
     public string Language { get; init; } = "zh-CN";
     public bool IsDarkTheme { get; init; } = true;
+    public string ThemePreset { get; init; } = "VS Code Dark+";
     public string AccentPreset { get; init; } = "TechBlue";
     public string CustomAccentHex { get; init; } = "#0E639C";
     public string RxColorHex { get; init; } = "#E7E7E7";
     public string TxColorHex { get; init; } = "#569CD6";
     public string SysColorHex { get; init; } = "#8F8F8F";
+    public string TimestampColorHex { get; init; } = "#6A9955";
+    public string RxMarkColorHex { get; init; } = "#8F8F8F";
+    public string TxMarkColorHex { get; init; } = "#569CD6";
     public AppBackdropMode BackdropMode { get; init; } = AppBackdropMode.Solid;
     public string BackgroundImagePath { get; init; } = string.Empty;
     public double BackgroundImageOpacity { get; init; } = 0.22;

@@ -5,53 +5,53 @@
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="12,10" Spacing="7">
-      <TextBlock Text="记录到文件" FontSize="13.5" FontWeight="SemiBold"
+      <TextBlock Text="{DynamicResource Loc.Rec.Title}" FontSize="13.5" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <!-- FeiyuSerial Recording Ports Overview Cards -->
-      <StackPanel Spacing="6">
-        <TextBlock Text="记录中的串口" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+      <!-- Recording Ports Overview Cards -->
+      <StackPanel Spacing="5">
+        <TextBlock Text="{DynamicResource Loc.Rec.Sessions}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
         <TextBlock IsVisible="{Binding !HasOpenedSessions}"
-                   Text="还没有串口在记录：下面选好路径后点「开始记录」。"
+                   Text="{DynamicResource Loc.Rec.SessionsEmpty}"
                    FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
         <ItemsControl ItemsSource="{Binding OpenedSessions}" IsVisible="{Binding HasOpenedSessions}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:SessionDocumentViewModel">
               <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                      BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,5">
+                      BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,0,0,5">
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
                   <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedPort.PortName}" FontFamily="{DynamicResource Font.Terminal}"
-                               FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                               FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
                     <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,0">
                       <Panel>
-                        <TextBlock Text="未记录" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" IsVisible="{Binding !IsLoggingToDisk}" />
+                        <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" IsVisible="{Binding !IsLoggingToDisk}" />
                         <StackPanel Orientation="Horizontal" IsVisible="{Binding IsLoggingToDisk}">
-                          <TextBlock Text="记录中" FontSize="10" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
-                          <TextBlock Text="已暂停" FontSize="10" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
+                          <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="10" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
+                          <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="10" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
                         </StackPanel>
                       </Panel>
                     </Border>
                   </StackPanel>
                   <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
                              FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                  <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,6,0,0">
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,3" FontSize="11"
+                  <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
+                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
                             IsEnabled="{Binding IsLoggingToDisk}" Command="{Binding TogglePauseLoggingCommand}">
                       <Panel>
-                        <TextBlock Text="暂停" IsVisible="{Binding !IsLoggingPaused}" />
-                        <TextBlock Text="继续" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" />
+                        <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsLoggingPaused}" />
+                        <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" />
                       </Panel>
                     </Button>
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,3" FontSize="11"
+                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
                             Command="{Binding ToggleDiskLoggingCommand}">
                       <Panel>
-                        <TextBlock Text="开始" IsVisible="{Binding !IsLoggingToDisk}" />
-                        <TextBlock Text="停止" IsVisible="{Binding IsLoggingToDisk}" Foreground="#F14C4C" />
+                        <TextBlock Text="{DynamicResource Loc.Rec.Start}" IsVisible="{Binding !IsLoggingToDisk}" />
+                        <TextBlock Text="{DynamicResource Loc.Rec.Stop}" IsVisible="{Binding IsLoggingToDisk}" Foreground="#F14C4C" />
                       </Panel>
                     </Button>
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,3" FontSize="11"
-                            Content="打开目录" Command="{Binding RevealLogFileCommand}" CommandParameter="text" />
+                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
+                            Content="{DynamicResource Loc.Rec.RevealText}" Command="{Binding RevealLogFileCommand}" CommandParameter="text" />
                   </WrapPanel>
                 </Grid>
               </Border>
@@ -65,50 +65,45 @@
       <!-- Active session hint when no tab is selected -->
       <Border IsVisible="{Binding ActiveSession, Converter={x:Static ObjectConverters.IsNull}}"
               Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="10,8">
-        <TextBlock Text="没有活动连接：先打开一个串口，或在标签条点 ＋ 新建连接。"
+              BorderThickness="1" CornerRadius="8" Padding="9,7">
+        <TextBlock Text="{DynamicResource Loc.Rec.NeedConn}"
                    FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
       </Border>
 
-      <!-- Active Session Recording Controls (1:1 FeiyuSerial Recording view) -->
+      <!-- Active Session Recording Controls -->
       <StackPanel Spacing="7" DataContext="{Binding ActiveSession}"
                   IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
 
-        <TextBlock Text="文件路径" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
-        <Grid ColumnDefinitions="*,6,Auto">
+        <TextBlock Text="{DynamicResource Loc.Rec.FilePath}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+        <Grid ColumnDefinitions="*,5,Auto">
           <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                    Text="{Binding LogFilePath}" PlaceholderText="D:\logs\session.log" />
-          <Button Grid.Column="2" Classes="icon-btn" ToolTip.Tip="浏览…" Click="OnBrowseLogFileClick">
+          <Button Grid.Column="2" Classes="icon-btn" ToolTip.Tip="{DynamicResource Loc.Settings.Browse}" Click="OnBrowseLogFileClick">
             <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
           </Button>
         </Grid>
-        <TextBlock Text="同名文件直接覆盖。勾选多种输出时派生后缀：原始流 .raw、显示内容 .display.txt、文本日志沿用原路径。"
+        <TextBlock Text="{DynamicResource Loc.Rec.PathHint}"
                    FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
 
         <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
 
-        <CheckBox IsChecked="{Binding LogWriteRaw}" Content="写原始数据（.raw）" FontSize="12.5"
-                  ToolTip.Tip="原始字节流，不做分帧与解码" />
-        <CheckBox IsChecked="{Binding LogWriteText}" Content="写文本日志" FontSize="12.5"
-                  ToolTip.Tip="按文本格式写入：ASCII 原样 / HEX 每行 16 字节" />
-        <CheckBox IsChecked="{Binding LogWriteDisplay}" Content="保存显示文本（.display.txt）" FontSize="12.5"
-                  ToolTip.Tip="保存带时间戳与标记的显示文本" />
-        <CheckBox IsChecked="{Binding LogAppendMode}" Content="追加写入" FontSize="12.5"
-                  ToolTip.Tip="追加写入，不清空原文件" />
+        <CheckBox IsChecked="{Binding LogWriteRaw}" Content="{DynamicResource Loc.Rec.WriteRaw}" />
+        <CheckBox IsChecked="{Binding LogWriteText}" Content="{DynamicResource Loc.Rec.WriteText}" />
+        <CheckBox IsChecked="{Binding LogWriteDisplay}" Content="{DynamicResource Loc.Rec.WriteDisplay}" />
+        <CheckBox IsChecked="{Binding LogAppendMode}" Content="{DynamicResource Loc.Rec.Append}" />
 
-        <Grid ColumnDefinitions="60,8,*">
-          <TextBlock Grid.Column="0" Text="文本格式" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <Grid ColumnDefinitions="64,8,*">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rec.TextFormat}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
                     ItemsSource="{x:Static vm:SessionDocumentViewModel.LogTextFormatOptions}"
                     SelectedIndex="{Binding LogTextFormatIndex}" />
         </Grid>
 
-        <Grid ColumnDefinitions="60,8,*,6,Auto">
-          <TextBlock Grid.Column="0" Text="分卷上限" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+        <Grid ColumnDefinitions="64,8,*,6,Auto">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rec.RotateCap}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                   Text="{Binding LogMaxFileSizeMb}" PlaceholderText="0"
-                   ToolTip.Tip="单个记录文件上限（MB）；0 = 不拆分" />
-          <TextBlock Grid.Column="4" Text="MB（0=单文件）" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+                   Text="{Binding LogMaxFileSizeMb}" PlaceholderText="0" />
+          <TextBlock Grid.Column="4" Text="{DynamicResource Loc.Rec.RotateUnit}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
         </Grid>
 
         <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
@@ -120,81 +115,81 @@
           <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Command="{Binding ToggleDiskLoggingCommand}">
             <Panel>
-              <TextBlock Text="开始记录" IsVisible="{Binding !IsLoggingToDisk}" />
-              <TextBlock Text="停止记录" IsVisible="{Binding IsLoggingToDisk}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Start}" IsVisible="{Binding !IsLoggingToDisk}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Stop}" IsVisible="{Binding IsLoggingToDisk}" />
             </Panel>
           </Button>
-          <Button Grid.Column="2" Classes="compact" Padding="12,0"
+          <Button Grid.Column="2" Classes="compact" Padding="11,0"
                   IsEnabled="{Binding IsLoggingToDisk}"
                   Command="{Binding TogglePauseLoggingCommand}">
             <Panel>
-              <TextBlock Text="暂停" IsVisible="{Binding !IsLoggingPaused}" />
-              <TextBlock Text="继续" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
+              <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsLoggingPaused}" />
+              <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
             </Panel>
           </Button>
         </Grid>
 
-        <!-- KV Status Card (matches FeiyuSerial .kv-list) -->
+        <!-- KV Status Card -->
         <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                BorderThickness="1" CornerRadius="10" Padding="10,8">
-          <StackPanel Spacing="4">
+                BorderThickness="1" CornerRadius="8" Padding="9,7">
+          <StackPanel Spacing="3">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="状态" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.State}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <Panel Grid.Column="1">
-                <TextBlock Text="未记录" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" IsVisible="{Binding !IsLoggingToDisk}" />
+                <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" IsVisible="{Binding !IsLoggingToDisk}" />
                 <StackPanel Orientation="Horizontal" IsVisible="{Binding IsLoggingToDisk}">
-                  <TextBlock Text="记录中" FontSize="12" FontWeight="SemiBold" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
-                  <TextBlock Text="已暂停" FontSize="12" FontWeight="SemiBold" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="11.5" FontWeight="SemiBold" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="11.5" FontWeight="SemiBold" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
                 </StackPanel>
               </Panel>
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="已写入" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Written}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="队列丢弃" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Dropped}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedDroppedChunks}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="暂停跳过" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Skipped}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedSkippedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="时长" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.Duration}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBlock Grid.Column="1" Text="{Binding DurationText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="显示行" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBlock Text="{DynamicResource Loc.Rec.DisplayLines}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
               <TextBlock Grid.Column="1" Text="{Binding LineCount}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
           </StackPanel>
         </Border>
 
-        <!-- Current Output Files Box (matches FeiyuSerial .path-box) -->
-        <TextBlock Text="当前文件" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
+        <!-- Current Output Files Box -->
+        <TextBlock Text="{DynamicResource Loc.Rec.CurrentFiles}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
         <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                BorderThickness="1" CornerRadius="8" Padding="9,7">
-          <StackPanel Spacing="4">
+                BorderThickness="1" CornerRadius="8" Padding="8,6">
+          <StackPanel Spacing="3">
             <Grid ColumnDefinitions="34,*">
-              <TextBlock Grid.Column="0" Text="原始" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="0" Text="RAW" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LogRawPathDisplay}" ToolTip.Tip="{Binding LogRawPathDisplay}"
                          FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}"
                          TextTrimming="CharacterEllipsis" />
             </Grid>
             <Grid ColumnDefinitions="34,*">
-              <TextBlock Grid.Column="0" Text="文本" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="0" Text="TXT" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LogTextPathDisplay}" ToolTip.Tip="{Binding LogTextPathDisplay}"
                          FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}"
                          TextTrimming="CharacterEllipsis" />
             </Grid>
             <Grid ColumnDefinitions="34,*">
-              <TextBlock Grid.Column="0" Text="显示" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="0" Text="DSP" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LogDisplayPathDisplay}" ToolTip.Tip="{Binding LogDisplayPathDisplay}"
                          FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}"
                          TextTrimming="CharacterEllipsis" />
@@ -205,19 +200,19 @@
         <Grid ColumnDefinitions="*,4,*,4,*">
           <Button Grid.Column="0" Classes="compact" Height="24" Padding="4,0" FontSize="11"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                  IsEnabled="{Binding CanRevealRawLog}" Content="定位原始"
+                  IsEnabled="{Binding CanRevealRawLog}" Content="{DynamicResource Loc.Rec.RevealRaw}"
                   Command="{Binding RevealLogFileCommand}" CommandParameter="raw" />
           <Button Grid.Column="2" Classes="compact" Height="24" Padding="4,0" FontSize="11"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                  IsEnabled="{Binding CanRevealTextLog}" Content="定位文本"
+                  IsEnabled="{Binding CanRevealTextLog}" Content="{DynamicResource Loc.Rec.RevealText}"
                   Command="{Binding RevealLogFileCommand}" CommandParameter="text" />
           <Button Grid.Column="4" Classes="compact" Height="24" Padding="4,0" FontSize="11"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                  IsEnabled="{Binding CanRevealDisplayLog}" Content="定位显示"
+                  IsEnabled="{Binding CanRevealDisplayLog}" Content="{DynamicResource Loc.Rec.RevealDisplay}"
                   Command="{Binding RevealLogFileCommand}" CommandParameter="display" />
         </Grid>
 
-        <TextBlock Text="写入原始字节流，与分帧、编码、过滤无关。停止时排空缓冲区后关闭文件。"
+        <TextBlock Text="{DynamicResource Loc.Rec.FooterHint}"
                    FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
 
         <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
@@ -228,13 +223,15 @@
             <TextBlock Text="{DynamicResource Loc.File.TransferTitle}" FontSize="12" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextSecondary}" />
           </Expander.Header>
-          <StackPanel Spacing="7">
+          <StackPanel Spacing="6">
             <ComboBox Classes="compact" HorizontalAlignment="Stretch"
                       ItemsSource="{x:Static vm:SessionDocumentViewModel.TransferProtocolOptions}"
                       SelectedItem="{Binding TransferProtocol}" />
-            <Grid ColumnDefinitions="*,6,Auto">
-              <TextBox Grid.Column="0" Classes="compact" Text="{Binding TransferFilePath}" PlaceholderText="选择待发送文件..." />
-              <Button Grid.Column="2" Classes="icon-btn" Content="…" Click="OnBrowseTransferFileClick" />
+            <Grid ColumnDefinitions="*,5,Auto">
+              <TextBox Grid.Column="0" Classes="compact" Text="{Binding TransferFilePath}" PlaceholderText="..." />
+              <Button Grid.Column="2" Classes="icon-btn" Click="OnBrowseTransferFileClick">
+                <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
+              </Button>
             </Grid>
             <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3" />
             <TextBlock Text="{Binding TransferStatusText}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />

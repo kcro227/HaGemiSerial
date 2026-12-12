@@ -89,4 +89,96 @@
   <sys:String x:Key="Loc.Draft.Even">Even</sys:String>
   <sys:String x:Key="Loc.Draft.Software">Software XON/XOFF</sys:String>
   <sys:String x:Key="Loc.Draft.Hardware">Hardware RTS/CTS</sys:String>
+
+  <!-- Merged Parameters & Signals -->
+  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">Parameters &amp; Signals</sys:String>
+  <sys:String x:Key="Loc.Connections.DtrHint">Asserting DTR may reset the target board.</sys:String>
+
+  <!-- Display & Keyword Rules -->
+  <sys:String x:Key="Loc.Display.Title">Display</sys:String>
+  <sys:String x:Key="Loc.Display.Encoding">Encoding</sys:String>
+  <sys:String x:Key="Loc.Display.AnsiColors">ANSI Colors</sys:String>
+  <sys:String x:Key="Loc.Display.RxSection">Receive Area</sys:String>
+  <sys:String x:Key="Loc.Display.Timestamp">Timestamp</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampFormat">Time Format</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampTemplate">Template</sys:String>
+  <sys:String x:Key="Loc.Display.GapMarker">Gap Marker</sys:String>
+  <sys:String x:Key="Loc.Display.FramingReason">Frame Reason</sys:String>
+  <sys:String x:Key="Loc.Display.ShowTxInRx">Echo TX in RX</sys:String>
+  <sys:String x:Key="Loc.Display.TxMark">TX Mark</sys:String>
+  <sys:String x:Key="Loc.Display.RxMark">RX Mark</sys:String>
+  <sys:String x:Key="Loc.Display.BufferSize">Buffer (lines)</sys:String>
+  <sys:String x:Key="Loc.Display.RefreshCap">FPS Limit</sys:String>
+  <sys:String x:Key="Loc.Display.ContentSection">Receive Content</sys:String>
+  <sys:String x:Key="Loc.Display.EncodingHint">Encoding changes apply to new data only; clear RX to re-decode.</sys:String>
+  <sys:String x:Key="Loc.Rules.Title">Keyword Rules</sys:String>
+  <sys:String x:Key="Loc.Rules.Enabled">Rules Enabled</sys:String>
+  <sys:String x:Key="Loc.Rules.AddGroup">+ New Group</sys:String>
+  <sys:String x:Key="Loc.Rules.AddRule">+ New Rule</sys:String>
+  <sys:String x:Key="Loc.Rules.Rename">Rename</sys:String>
+  <sys:String x:Key="Loc.Rules.DeleteGroup">Delete</sys:String>
+  <sys:String x:Key="Loc.Rules.Group">Group</sys:String>
+  <sys:String x:Key="Loc.Rules.Pattern">Pattern</sys:String>
+  <sys:String x:Key="Loc.Rules.Kind">Kind</sys:String>
+  <sys:String x:Key="Loc.Rules.Color">Color</sys:String>
+  <sys:String x:Key="Loc.Rules.Presets">Presets</sys:String>
+  <sys:String x:Key="Loc.Rules.CaseSensitive">Case sensitive</sys:String>
+  <sys:String x:Key="Loc.Rules.Regex">Regex</sys:String>
+  <sys:String x:Key="Loc.Rules.WholeLine">Whole line</sys:String>
+  <sys:String x:Key="Loc.Rules.Save">Save</sys:String>
+  <sys:String x:Key="Loc.Rules.Cancel">Cancel</sys:String>
+  <sys:String x:Key="Loc.Rules.EnableGroup">On</sys:String>
+  <sys:String x:Key="Loc.Rules.Note">Groups organize rules: toggling a group enables/disables its rules without altering individual settings. Highlights color matches; filters keep matching lines (OR).</sys:String>
+
+  <!-- Recording to File -->
+  <sys:String x:Key="Loc.Rec.Title">Record to File</sys:String>
+  <sys:String x:Key="Loc.Rec.Sessions">Recording Ports</sys:String>
+  <sys:String x:Key="Loc.Rec.SessionsEmpty">No port is recording yet — pick a path below and press Start.</sys:String>
+  <sys:String x:Key="Loc.Rec.NeedConn">No active connection: open a port first, or click + in the tab bar.</sys:String>
+  <sys:String x:Key="Loc.Rec.FilePath">File Path</sys:String>
+  <sys:String x:Key="Loc.Rec.PathHint">Overwrites existing files. Multiple outputs derive suffixes: .raw, .display.txt, and base path for text log.</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteRaw">Write raw stream (.raw)</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteText">Write text log</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteDisplay">Save display text (.display.txt)</sys:String>
+  <sys:String x:Key="Loc.Rec.Append">Append mode</sys:String>
+  <sys:String x:Key="Loc.Rec.TextFormat">Text Format</sys:String>
+  <sys:String x:Key="Loc.Rec.RotateCap">Split Size</sys:String>
+  <sys:String x:Key="Loc.Rec.RotateUnit">MB (0=single)</sys:String>
+  <sys:String x:Key="Loc.Rec.Start">Start Recording</sys:String>
+  <sys:String x:Key="Loc.Rec.Stop">Stop Recording</sys:String>
+  <sys:String x:Key="Loc.Rec.State">Status</sys:String>
+  <sys:String x:Key="Loc.Rec.Written">Written</sys:String>
+  <sys:String x:Key="Loc.Rec.Dropped">Dropped</sys:String>
+  <sys:String x:Key="Loc.Rec.Skipped">Skipped</sys:String>
+  <sys:String x:Key="Loc.Rec.Duration">Elapsed</sys:String>
+  <sys:String x:Key="Loc.Rec.DisplayLines">Lines</sys:String>
+  <sys:String x:Key="Loc.Rec.CurrentFiles">Current Files</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealRaw">Reveal Raw</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealText">Reveal Text</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealDisplay">Reveal Display</sys:String>
+  <sys:String x:Key="Loc.Rec.FooterHint">Writes raw byte streams independently of framing, encoding, or filters. Flushes cleanly on stop.</sys:String>
+
+  <!-- Settings -->
+  <sys:String x:Key="Loc.Settings.ThemePreset">Theme Preset</sys:String>
+  <sys:String x:Key="Loc.Settings.DarkMode">Dark Mode</sys:String>
+  <sys:String x:Key="Loc.Settings.Backdrop">Backdrop Material</sys:String>
+  <sys:String x:Key="Loc.Settings.BgImage">Background Image</sys:String>
+  <sys:String x:Key="Loc.Settings.Browse">Browse…</sys:String>
+  <sys:String x:Key="Loc.Settings.BgOpacity">Image Opacity</sys:String>
+  <sys:String x:Key="Loc.Settings.GlassOpacity">Glass Opacity</sys:String>
+  <sys:String x:Key="Loc.Settings.BgBlur">Background Blur</sys:String>
+  <sys:String x:Key="Loc.Settings.BgStretch">Stretch Mode</sys:String>
+  <sys:String x:Key="Loc.Settings.AccentPreset">Accent Preset</sys:String>
+  <sys:String x:Key="Loc.Settings.CustomAccent">Custom Accent</sys:String>
+  <sys:String x:Key="Loc.Settings.RxColor">RX Color</sys:String>
+  <sys:String x:Key="Loc.Settings.TxColor">TX Color</sys:String>
+  <sys:String x:Key="Loc.Settings.SysColor">SYS Color</sys:String>
+  <sys:String x:Key="Loc.Settings.TsColor">Timestamp Color</sys:String>
+  <sys:String x:Key="Loc.Settings.RxMarkColor">RX Mark Color</sys:String>
+  <sys:String x:Key="Loc.Settings.TxMarkColor">TX Mark Color</sys:String>
+  <sys:String x:Key="Loc.Settings.UiFont">UI Font</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFont">Terminal Mono Font</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFontSize">Font Size</sys:String>
+  <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (lines)</sys:String>
+  <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
 </ResourceDictionary>

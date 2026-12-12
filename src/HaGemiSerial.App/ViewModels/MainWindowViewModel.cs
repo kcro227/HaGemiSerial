@@ -60,6 +60,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
     private const double InitialWindowWidth = 1280.0;
 
+    public static string[] ThemePresetNames => ThemeService.ThemePresetNames;
     public static string[] AccentPresetNames { get; } = ["TechBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
     public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
@@ -82,11 +83,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         // Sync initial settings fields
         _isDarkTheme = _settings.IsDarkTheme;
+        _selectedThemePreset = string.IsNullOrWhiteSpace(_settings.ThemePreset)
+            ? (_settings.IsDarkTheme ? "VS Code Dark+" : "VS Code Light+")
+            : _settings.ThemePreset;
         _selectedAccentPreset = _settings.AccentPreset;
         _customAccentHex = _settings.CustomAccentHex;
         _rxColorHex = _settings.RxColorHex;
         _txColorHex = _settings.TxColorHex;
         _sysColorHex = _settings.SysColorHex;
+        _timestampColorHex = _settings.TimestampColorHex;
+        _rxMarkColorHex = _settings.RxMarkColorHex;
+        _txMarkColorHex = _settings.TxMarkColorHex;
         _selectedBackdropMode = _settings.BackdropMode;
         _backgroundImagePath = _settings.BackgroundImagePath;
         _backgroundImageOpacity = Math.Clamp(_settings.BackgroundImageOpacity, 0.02, 0.85);
@@ -285,12 +292,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _isToastVisible;
 
     // Theme, Material & Fonts
+    private bool _applyingThemePreset;
     [ObservableProperty] private bool _isDarkTheme;
+    [ObservableProperty] private string _selectedThemePreset = "VS Code Dark+";
     [ObservableProperty] private string _selectedAccentPreset;
     [ObservableProperty] private string _customAccentHex;
     [ObservableProperty] private string _rxColorHex;
     [ObservableProperty] private string _txColorHex;
     [ObservableProperty] private string _sysColorHex;
+    [ObservableProperty] private string _timestampColorHex = "#6A9955";
+    [ObservableProperty] private string _rxMarkColorHex = "#8F8F8F";
+    [ObservableProperty] private string _txMarkColorHex = "#569CD6";
+
+    public IBrush RxColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(RxColorHex, Color.Parse("#E7E7E7")));
+    public IBrush TxColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(TxColorHex, Color.Parse("#569CD6")));
+    public IBrush SysColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(SysColorHex, Color.Parse("#8F8F8F")));
+    public IBrush TimestampColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(TimestampColorHex, Color.Parse("#6A9955")));
+    public IBrush RxMarkColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(RxMarkColorHex, Color.Parse("#8F8F8F")));
+    public IBrush TxMarkColorSwatch => new SolidColorBrush(ThemeService.TryParseColor(TxMarkColorHex, Color.Parse("#569CD6")));
     [ObservableProperty] private AppBackdropMode _selectedBackdropMode;
     [ObservableProperty] private string _backgroundImagePath = string.Empty;
     [ObservableProperty] private double _backgroundImageOpacity = 0.22;
@@ -479,13 +498,62 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         NotifyStatusBarProperties();
     }
 
-    partial void OnIsDarkThemeChanged(bool value) => ApplyAndNotifyTheme();
-    partial void OnSelectedAccentPresetChanged(string value) => ApplyAndNotifyTheme();
+    partial void OnSelectedThemePresetChanged(string value)
+    {
+        if (_applyingThemePreset) return;
+        var preset = ThemeService.FindThemePreset(value);
+        if (preset is null) return;
+        _applyingThemePreset = true;
+        try
+        {
+            IsDarkTheme = preset.IsDark;
+            SelectedAccentPreset = preset.AccentPreset;
+            SelectedBackdropMode = preset.BackdropMode;
+            PanelGlassOpacity = preset.PanelGlassOpacity;
+        }
+        finally
+        {
+            _applyingThemePreset = false;
+        }
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        if (_applyingThemePreset) return;
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
+    partial void OnSelectedAccentPresetChanged(string value)
+    {
+        if (_applyingThemePreset) return;
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
     partial void OnCustomAccentHexChanged(string value) => ApplyAndNotifyTheme();
-    partial void OnRxColorHexChanged(string value) => ApplyAndNotifyTheme();
-    partial void OnTxColorHexChanged(string value) => ApplyAndNotifyTheme();
-    partial void OnSysColorHexChanged(string value) => ApplyAndNotifyTheme();
-    partial void OnSelectedBackdropModeChanged(AppBackdropMode value) => ApplyAndNotifyTheme();
+    partial void OnRxColorHexChanged(string value) { OnPropertyChanged(nameof(RxColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnTxColorHexChanged(string value) { OnPropertyChanged(nameof(TxColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnSysColorHexChanged(string value) { OnPropertyChanged(nameof(SysColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnTimestampColorHexChanged(string value) { OnPropertyChanged(nameof(TimestampColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnRxMarkColorHexChanged(string value) { OnPropertyChanged(nameof(RxMarkColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnTxMarkColorHexChanged(string value) { OnPropertyChanged(nameof(TxMarkColorSwatch)); ApplyAndNotifyTheme(); SaveSettingsQuietly(); }
+    partial void OnSelectedBackdropModeChanged(AppBackdropMode value)
+    {
+        if (_applyingThemePreset) return;
+        ApplyAndNotifyTheme();
+        SaveSettingsQuietly();
+    }
+    partial void OnRingBufferCapacityChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 10_000, 500_000);
+        if (clamped != value)
+        {
+            RingBufferCapacity = clamped;
+            return;
+        }
+        SaveSettingsQuietly();
+    }
     partial void OnBackgroundImagePathChanged(string value)
     {
         ReloadBackgroundImage();
@@ -1899,11 +1967,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _settings = _settings with
         {
             IsDarkTheme = IsDarkTheme,
+            ThemePreset = SelectedThemePreset,
             AccentPreset = SelectedAccentPreset,
             CustomAccentHex = CustomAccentHex,
             RxColorHex = RxColorHex,
             TxColorHex = TxColorHex,
             SysColorHex = SysColorHex,
+            TimestampColorHex = TimestampColorHex,
+            RxMarkColorHex = RxMarkColorHex,
+            TxMarkColorHex = TxMarkColorHex,
             BackdropMode = SelectedBackdropMode,
             BackgroundImagePath = BackgroundImagePath,
             BackgroundImageOpacity = BackgroundImageOpacity,
@@ -1947,11 +2019,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _settings = _settings with
             {
                 IsDarkTheme = IsDarkTheme,
+                ThemePreset = SelectedThemePreset,
                 AccentPreset = SelectedAccentPreset,
                 CustomAccentHex = CustomAccentHex,
                 RxColorHex = RxColorHex,
                 TxColorHex = TxColorHex,
                 SysColorHex = SysColorHex,
+                TimestampColorHex = TimestampColorHex,
+                RxMarkColorHex = RxMarkColorHex,
+                TxMarkColorHex = TxMarkColorHex,
                 BackdropMode = SelectedBackdropMode,
                 BackgroundImagePath = BackgroundImagePath,
                 BackgroundImageOpacity = BackgroundImageOpacity,

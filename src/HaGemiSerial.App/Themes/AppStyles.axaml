@@ -137,17 +137,21 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Padding" Value="0" />
-    <Setter Property="Foreground" Value="#858585" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.activity:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="Button.activity.active">
-    <!-- FeiyuSerial places the active left indicator at left:-9px, i.e. clipped off the bar,
-         so the visible active state is only the white icon (golden dark-draft shows no blue bar). -->
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
   <!-- FeiyuSerial Segmented Toggle (ASCII | HEX) -->
@@ -237,16 +241,29 @@
     <Setter Property="Height" Value="9" />
   </Style>
 
-  <!-- Uniform 24px Input & ComboBox Controls (vertically centered text, full 6px rounded rect) -->
+  <!-- Global TextBox caret & selection clarity (prevents caret from obscuring characters) -->
+  <Style Selector="TextBox">
+    <Setter Property="CaretBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="SelectionBrush" Value="#55007ACC" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- Uniform 25px Input & ComboBox Controls (vertically centered text, non-occluding caret, smooth focus) -->
   <Style Selector="TextBox.compact">
-    <Setter Property="MinHeight" Value="24" />
-    <Setter Property="Padding" Value="7,2" />
+    <Setter Property="MinHeight" Value="25" />
+    <Setter Property="Padding" Value="8,3,8,3" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="TextBox.compact:pointerover /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
@@ -255,15 +272,21 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
   <Style Selector="ComboBox.compact">
-    <Setter Property="MinHeight" Value="24" />
-    <Setter Property="Height" Value="24" />
+    <Setter Property="MinHeight" Value="25" />
+    <Setter Property="Height" Value="25" />
     <Setter Property="Padding" Value="8,0,6,0" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BgInput}" />
     <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="ComboBox.compact:pointerover /template/ Border#Background">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
@@ -298,6 +321,12 @@
     <Setter Property="Height" Value="24" />
     <Setter Property="Padding" Value="8,0,6,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Border.feiyu-tab:pointerover">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
@@ -331,6 +360,12 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="7,4" />
     <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Border.tree-row:pointerover">
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />

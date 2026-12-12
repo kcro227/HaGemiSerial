@@ -89,4 +89,96 @@
   <sys:String x:Key="Loc.Draft.Even">偶校验</sys:String>
   <sys:String x:Key="Loc.Draft.Software">软件 XON/XOFF</sys:String>
   <sys:String x:Key="Loc.Draft.Hardware">硬件 RTS/CTS</sys:String>
+
+  <!-- Merged Parameters & Signals -->
+  <sys:String x:Key="Loc.Connections.ParamsAndPinsSection">参数与信号线</sys:String>
+  <sys:String x:Key="Loc.Connections.DtrHint">DTR 拉高可能复位目标板。</sys:String>
+
+  <!-- Display & Keyword Rules -->
+  <sys:String x:Key="Loc.Display.Title">显示</sys:String>
+  <sys:String x:Key="Loc.Display.Encoding">编码</sys:String>
+  <sys:String x:Key="Loc.Display.AnsiColors">ANSI 颜色</sys:String>
+  <sys:String x:Key="Loc.Display.RxSection">接收区</sys:String>
+  <sys:String x:Key="Loc.Display.Timestamp">时间戳</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampFormat">时间戳格式</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampTemplate">模板</sys:String>
+  <sys:String x:Key="Loc.Display.GapMarker">间隔标记</sys:String>
+  <sys:String x:Key="Loc.Display.FramingReason">断帧标记</sys:String>
+  <sys:String x:Key="Loc.Display.ShowTxInRx">收发都显示</sys:String>
+  <sys:String x:Key="Loc.Display.TxMark">发送标记</sys:String>
+  <sys:String x:Key="Loc.Display.RxMark">接收标记</sys:String>
+  <sys:String x:Key="Loc.Display.BufferSize">缓冲区(行)</sys:String>
+  <sys:String x:Key="Loc.Display.RefreshCap">刷新上限</sys:String>
+  <sys:String x:Key="Loc.Display.ContentSection">接收区显示内容</sys:String>
+  <sys:String x:Key="Loc.Display.EncodingHint">编码改动只对新数据生效；按新编码重看需先清空接收区。</sys:String>
+  <sys:String x:Key="Loc.Rules.Title">关键词规则</sys:String>
+  <sys:String x:Key="Loc.Rules.Enabled">启用规则</sys:String>
+  <sys:String x:Key="Loc.Rules.AddGroup">+ 新建分组</sys:String>
+  <sys:String x:Key="Loc.Rules.AddRule">+ 新建规则</sys:String>
+  <sys:String x:Key="Loc.Rules.Rename">重命名</sys:String>
+  <sys:String x:Key="Loc.Rules.DeleteGroup">删除分组</sys:String>
+  <sys:String x:Key="Loc.Rules.Group">分组</sys:String>
+  <sys:String x:Key="Loc.Rules.Pattern">内容</sys:String>
+  <sys:String x:Key="Loc.Rules.Kind">类型</sys:String>
+  <sys:String x:Key="Loc.Rules.Color">颜色</sys:String>
+  <sys:String x:Key="Loc.Rules.Presets">常用色</sys:String>
+  <sys:String x:Key="Loc.Rules.CaseSensitive">区分大小写</sys:String>
+  <sys:String x:Key="Loc.Rules.Regex">正则</sys:String>
+  <sys:String x:Key="Loc.Rules.WholeLine">整行高亮</sys:String>
+  <sys:String x:Key="Loc.Rules.Save">保存</sys:String>
+  <sys:String x:Key="Loc.Rules.Cancel">取消</sys:String>
+  <sys:String x:Key="Loc.Rules.EnableGroup">启用</sys:String>
+  <sys:String x:Key="Loc.Rules.Note">分组只管组织：组开关决定这一组参不参与匹配，规则自己的颜色与开关不变。高亮给匹配文字上色，过滤规则只保留匹配行（多条过滤之间为「或」）。</sys:String>
+
+  <!-- Recording to File -->
+  <sys:String x:Key="Loc.Rec.Title">记录到文件</sys:String>
+  <sys:String x:Key="Loc.Rec.Sessions">记录中的串口</sys:String>
+  <sys:String x:Key="Loc.Rec.SessionsEmpty">还没有串口在记录：下面选好路径后点「开始记录」。</sys:String>
+  <sys:String x:Key="Loc.Rec.NeedConn">没有活动连接：先打开一个串口，或在标签条点 ＋ 新建连接。</sys:String>
+  <sys:String x:Key="Loc.Rec.FilePath">文件路径</sys:String>
+  <sys:String x:Key="Loc.Rec.PathHint">同名文件直接覆盖。勾选多种输出时派生后缀：原始流 .raw、显示内容 .display.txt、文本日志沿用原路径。</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteRaw">写原始数据（.raw）</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteText">写文本日志</sys:String>
+  <sys:String x:Key="Loc.Rec.WriteDisplay">保存显示文本（.display.txt）</sys:String>
+  <sys:String x:Key="Loc.Rec.Append">追加写入</sys:String>
+  <sys:String x:Key="Loc.Rec.TextFormat">文本格式</sys:String>
+  <sys:String x:Key="Loc.Rec.RotateCap">分卷上限</sys:String>
+  <sys:String x:Key="Loc.Rec.RotateUnit">MB（0=单文件）</sys:String>
+  <sys:String x:Key="Loc.Rec.Start">开始记录</sys:String>
+  <sys:String x:Key="Loc.Rec.Stop">停止记录</sys:String>
+  <sys:String x:Key="Loc.Rec.State">状态</sys:String>
+  <sys:String x:Key="Loc.Rec.Written">已写入</sys:String>
+  <sys:String x:Key="Loc.Rec.Dropped">队列丢弃</sys:String>
+  <sys:String x:Key="Loc.Rec.Skipped">暂停跳过</sys:String>
+  <sys:String x:Key="Loc.Rec.Duration">时长</sys:String>
+  <sys:String x:Key="Loc.Rec.DisplayLines">显示行</sys:String>
+  <sys:String x:Key="Loc.Rec.CurrentFiles">当前文件</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealRaw">定位原始</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealText">定位文本</sys:String>
+  <sys:String x:Key="Loc.Rec.RevealDisplay">定位显示</sys:String>
+  <sys:String x:Key="Loc.Rec.FooterHint">写入原始字节流，与分帧、编码、过滤无关。停止时排空缓冲区后关闭文件。</sys:String>
+
+  <!-- Settings -->
+  <sys:String x:Key="Loc.Settings.ThemePreset">主题方案</sys:String>
+  <sys:String x:Key="Loc.Settings.DarkMode">深色模式</sys:String>
+  <sys:String x:Key="Loc.Settings.Backdrop">窗口材质</sys:String>
+  <sys:String x:Key="Loc.Settings.BgImage">自定义背景图片</sys:String>
+  <sys:String x:Key="Loc.Settings.Browse">选择…</sys:String>
+  <sys:String x:Key="Loc.Settings.BgOpacity">图片透明度</sys:String>
+  <sys:String x:Key="Loc.Settings.GlassOpacity">毛玻璃透明度</sys:String>
+  <sys:String x:Key="Loc.Settings.BgBlur">背景模糊</sys:String>
+  <sys:String x:Key="Loc.Settings.BgStretch">填充方式</sys:String>
+  <sys:String x:Key="Loc.Settings.AccentPreset">强调色预设</sys:String>
+  <sys:String x:Key="Loc.Settings.CustomAccent">自定义主色</sys:String>
+  <sys:String x:Key="Loc.Settings.RxColor">RX 文本色</sys:String>
+  <sys:String x:Key="Loc.Settings.TxColor">TX 文本色</sys:String>
+  <sys:String x:Key="Loc.Settings.SysColor">SYS 文本色</sys:String>
+  <sys:String x:Key="Loc.Settings.TsColor">时间戳颜色</sys:String>
+  <sys:String x:Key="Loc.Settings.RxMarkColor">接收标记色</sys:String>
+  <sys:String x:Key="Loc.Settings.TxMarkColor">发送标记色</sys:String>
+  <sys:String x:Key="Loc.Settings.UiFont">UI 字体</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFont">终端等宽字体</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFontSize">终端字号</sys:String>
+  <sys:String x:Key="Loc.Settings.RingBuffer">缓冲区大小(行)</sys:String>
+  <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
 </ResourceDictionary>

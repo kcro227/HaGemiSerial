@@ -166,7 +166,10 @@ public partial class EditorGroupView : UserControl
                 s.RxColorHex,
                 s.TxColorHex,
                 s.SysColorHex,
-                s.IsDarkTheme);
+                s.IsDarkTheme,
+                s.TimestampColorHex,
+                s.RxMarkColorHex,
+                s.TxMarkColorHex);
             TerminalControl.ApplyDisplayOptions(
                 s.EncodingName,
                 s.EnableAnsiColors,

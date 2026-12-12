@@ -18,6 +18,27 @@ public static class ThemeService
             ["AuroraViolet"] = ("#744DA9", "#875EC2", "#9B6BFF"),  // Aurora Violet
         };
 
+    public sealed record ThemePresetDefinition(
+        string Name,
+        bool IsDark,
+        string AccentPreset,
+        AppBackdropMode BackdropMode,
+        double PanelGlassOpacity);
+
+    public static readonly IReadOnlyList<ThemePresetDefinition> ThemePresets =
+    [
+        new("VS Code Dark+", true, "TechBlue", AppBackdropMode.Solid, 0.94),
+        new("VS Code Light+", false, "TechBlue", AppBackdropMode.Solid, 0.96),
+        new("Ocean Glass", true, "CyanTeal", AppBackdropMode.Acrylic, 0.84),
+        new("Midnight Acrylic", true, "AuroraViolet", AppBackdropMode.Acrylic, 0.82),
+        new("Frost Light", false, "TechBlue", AppBackdropMode.Acrylic, 0.86),
+    ];
+
+    public static readonly string[] ThemePresetNames = [.. ThemePresets.Select(p => p.Name)];
+
+    public static ThemePresetDefinition? FindThemePreset(string? name) =>
+        ThemePresets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
     public static event EventHandler? ThemeUpdated;
 
     public static (Color Accent, Color Hover, Color Focus) ResolveAccentTriplet(AppSettings settings)
@@ -61,13 +82,13 @@ public static class ThemeService
         var isTranslucent = settings.BackdropMode != AppBackdropMode.Solid;
         var glassAlpha = hasBgImage
             ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0) * 255)
-            : (byte)255;
+            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity, 0.72, 0.96) * 255) : (byte)255);
         var deepAlpha = hasBgImage
             ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.78, 0.20, 1.0) * 255)
-            : (isTranslucent ? (byte)228 : (byte)255);
+            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.82, 0.62, 0.92) * 255) : (byte)255);
         var chromeAlpha = hasBgImage
             ? glassAlpha
-            : (isTranslucent ? (byte)236 : (byte)255);
+            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.90, 0.70, 0.95) * 255) : (byte)255);
 
         if (settings.IsDarkTheme)
         {
@@ -101,6 +122,11 @@ public static class ThemeService
             SetBrush(res, "Brush.TextNormal", Color.Parse("#CCCCCC"));                        // --fg
             SetBrush(res, "Brush.TextSecondary", Color.Parse("#BBBBBB"));                     // --fg-head
             SetBrush(res, "Brush.TextMuted", Color.Parse("#8F8F8F"));                         // --fg-dim
+            SetBrush(res, "TextControlForeground", Color.Parse("#E7E7E7"));
+            SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#FFFFFF"));
+            SetBrush(res, "TextControlForegroundFocused", Color.Parse("#FFFFFF"));
+            SetBrush(res, "ComboBoxForeground", Color.Parse("#E7E7E7"));
+            SetBrush(res, "CheckBoxForeground", Color.Parse("#CCCCCC"));
             res["Shadow.Sidebar"] = BoxShadows.Parse("0 8 24 0 #38000000");
         }
         else
@@ -132,9 +158,14 @@ public static class ThemeService
             SetBrush(res, "Brush.FrameRight", Color.Parse("#DFDFDF"));
             SetBrush(res, "Brush.FrameBottom", Color.Parse("#D0D0D0"));
             SetBrush(res, "Brush.TextPrimary", Color.Parse("#1F1F1F"));
-            SetBrush(res, "Brush.TextNormal", Color.Parse("#3B3B3B"));
-            SetBrush(res, "Brush.TextSecondary", Color.Parse("#4A4A4A"));
-            SetBrush(res, "Brush.TextMuted", Color.Parse("#5C5C5C"));
+            SetBrush(res, "Brush.TextNormal", Color.Parse("#2B2B2B"));
+            SetBrush(res, "Brush.TextSecondary", Color.Parse("#3D3D3D"));
+            SetBrush(res, "Brush.TextMuted", Color.Parse("#595959"));
+            SetBrush(res, "TextControlForeground", Color.Parse("#1F1F1F"));
+            SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#1F1F1F"));
+            SetBrush(res, "TextControlForegroundFocused", Color.Parse("#1F1F1F"));
+            SetBrush(res, "ComboBoxForeground", Color.Parse("#1F1F1F"));
+            SetBrush(res, "CheckBoxForeground", Color.Parse("#1F1F1F"));
             res["Shadow.Sidebar"] = BoxShadows.Parse("0 8 24 0 #0D000000");
         }
 

@@ -28,4 +28,5 @@
   <StreamGeometry x:Key="IconGroupParams">M3,5.5H13M3,10.5H13M6,4.1A1.4,1.4 0 1,1 6,6.9A1.4,1.4 0 1,1 6,4.1M10.5,9.1A1.4,1.4 0 1,1 10.5,11.9A1.4,1.4 0 1,1 10.5,9.1</StreamGeometry>
   <StreamGeometry x:Key="IconGroupSignals">M2,10.5L5,5.5L8,10.5L11,5.5L14,10.5</StreamGeometry>
   <StreamGeometry x:Key="IconGroupFraming">M3,4.5H13M3,8H9M3,11.5H11</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z</StreamGeometry>
 </ResourceDictionary>
