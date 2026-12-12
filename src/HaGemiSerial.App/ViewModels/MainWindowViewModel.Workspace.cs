@@ -15,6 +15,7 @@ public enum SplitDropDirection
     Right,
     Top,
     Bottom,
+    Center,
 }
 
 /// <summary>
@@ -296,16 +297,196 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(PhysicalPortCount));
     }
 
+    private const int MaxSplitPanes = 8;
+
+    private EditorGroupViewModel CreateEditorGroup(bool isSecondaryPane, string? groupIdOverride = null)
+    {
+        var id = groupIdOverride ?? $"g{++_nextGroupSeq}";
+        return new EditorGroupViewModel(
+            id,
+            isSecondaryPane,
+            () => IdleDraft,
+            OnGroupSelectTab,
+            OnGroupAddTab,
+            OnGroupCloseTab,
+            OnGroupSplitTab,
+            MergeGroupAway);
+    }
+
+    private void SyncSplitTreeState(bool notifyLayoutChanged = true)
+    {
+        var leaves = new List<EditorGroupViewModel>(8);
+        RootSplitNode.CollectLeaves(leaves);
+
+        EditorGroups.Clear();
+        for (var i = 0; i < leaves.Count; i++)
+        {
+            EditorGroups.Add(leaves[i]);
+        }
+
+        if (!leaves.Contains(_focusedGroup) && leaves.Count > 0)
+        {
+            _focusedGroup = leaves[0];
+        }
+
+        var split = leaves.Count > 1;
+        for (var i = 0; i < leaves.Count; i++)
+        {
+            leaves[i].IsSplitActive = split;
+        }
+
+        IsSplitActive = split;
+        IsVerticalSplit = RootSplitNode is WorkspaceBranchNode { IsVertical: true };
+        OnPropertyChanged(nameof(PrimaryGroup));
+        OnPropertyChanged(nameof(SecondaryGroup));
+        OnPropertyChanged(nameof(PaneCount));
+
+        if (notifyLayoutChanged)
+        {
+            SplitLayoutChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private EditorGroupViewModel? FindGroupContaining(SessionDocumentViewModel tab)
+    {
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            if (EditorGroups[i].Tabs.Contains(tab))
+            {
+                return EditorGroups[i];
+            }
+        }
+
+        return null;
+    }
+
+    private static WorkspaceSplitNode ReplaceLeaf(
+        WorkspaceSplitNode node,
+        EditorGroupViewModel target,
+        WorkspaceSplitNode replacement)
+    {
+        if (node is WorkspaceLeafNode leaf)
+        {
+            return ReferenceEquals(leaf.Group, target) ? replacement : node;
+        }
+
+        if (node is WorkspaceBranchNode branch)
+        {
+            branch.First = ReplaceLeaf(branch.First, target, replacement);
+            branch.Second = ReplaceLeaf(branch.Second, target, replacement);
+        }
+
+        return node;
+    }
+
+    private static WorkspaceSplitNode? RemoveLeaf(WorkspaceSplitNode node, EditorGroupViewModel target)
+    {
+        if (node is WorkspaceLeafNode leaf)
+        {
+            return ReferenceEquals(leaf.Group, target) ? null : node;
+        }
+
+        if (node is WorkspaceBranchNode branch)
+        {
+            if (branch.First.ContainsGroup(target))
+            {
+                var nextFirst = RemoveLeaf(branch.First, target);
+                return nextFirst is null ? branch.Second : new WorkspaceBranchNode(branch.IsVertical, nextFirst, branch.Second, branch.Ratio);
+            }
+
+            if (branch.Second.ContainsGroup(target))
+            {
+                var nextSecond = RemoveLeaf(branch.Second, target);
+                return nextSecond is null ? branch.First : new WorkspaceBranchNode(branch.IsVertical, branch.First, nextSecond, branch.Ratio);
+            }
+        }
+
+        return node;
+    }
+
+    private static EditorGroupViewModel? FindNearestSiblingGroup(WorkspaceSplitNode root, EditorGroupViewModel target)
+    {
+        if (root is WorkspaceBranchNode branch)
+        {
+            if (branch.First is WorkspaceLeafNode f && ReferenceEquals(f.Group, target))
+            {
+                var list = new List<EditorGroupViewModel>();
+                branch.Second.CollectLeaves(list);
+                return list.FirstOrDefault();
+            }
+
+            if (branch.Second is WorkspaceLeafNode s && ReferenceEquals(s.Group, target))
+            {
+                var list = new List<EditorGroupViewModel>();
+                branch.First.CollectLeaves(list);
+                return list.LastOrDefault();
+            }
+
+            if (branch.First.ContainsGroup(target)) return FindNearestSiblingGroup(branch.First, target);
+            if (branch.Second.ContainsGroup(target)) return FindNearestSiblingGroup(branch.Second, target);
+        }
+
+        return null;
+    }
+
+    private void PruneEmptyGroupIfNeeded(EditorGroupViewModel group)
+    {
+        if (group.Tabs.Count > 0 || EditorGroups.Count <= 1) return;
+
+        var sibling = FindNearestSiblingGroup(RootSplitNode, group);
+        var nextRoot = RemoveLeaf(RootSplitNode, group);
+        if (nextRoot is not null)
+        {
+            RootSplitNode = nextRoot;
+            if (ReferenceEquals(_focusedGroup, group) && sibling is not null)
+            {
+                _focusedGroup = sibling;
+            }
+        }
+    }
+
     [RelayCommand]
     public void AddNewSession() => OnGroupAddTab(_focusedGroup);
 
     [RelayCommand]
-    public void SplitNewSessionRight()
+    public void SplitNewSessionRight() => SplitPaneByDirection(_focusedGroup, sourceTab: null, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitFocusedPaneRight() => SplitPaneByDirection(_focusedGroup, sourceTab: null, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitFocusedPaneDown() => SplitPaneByDirection(_focusedGroup, sourceTab: null, SplitDropDirection.Bottom);
+
+    [RelayCommand]
+    public void ResetToSinglePane()
     {
-        var port = AvailablePorts.FirstOrDefault();
-        if (PrimaryGroup.Tabs.Count == 0) AddToGroup(CreateDraft(port), PrimaryGroup);
-        IsSplitActive = true;
-        AddToGroup(CreateDraft(port), SecondaryGroup);
+        if (EditorGroups.Count <= 1) return;
+
+        var target = PrimaryGroup;
+        var lastMoved = ActiveSession;
+        for (var i = 1; i < EditorGroups.Count; i++)
+        {
+            var g = EditorGroups[i];
+            var moving = g.Tabs.ToList();
+            g.Tabs.Clear();
+            g.ActiveTab = null;
+            foreach (var tab in moving)
+            {
+                target.Tabs.Add(tab);
+                lastMoved = tab;
+            }
+        }
+
+        RootSplitNode = new WorkspaceLeafNode(target);
+        _focusedGroup = target;
+        if (lastMoved is not null && target.Tabs.Contains(lastMoved))
+        {
+            target.ActiveTab = lastMoved;
+            ActiveSession = lastMoved;
+        }
+
+        SyncSplitTreeState();
+        ShowToast("已合并全部分栏为单栏");
     }
 
     [RelayCommand]
@@ -313,15 +494,11 @@ public sealed partial class MainWindowViewModel
     {
         if (session is null) return;
 
-        if (PrimaryGroup.Tabs.Contains(session))
+        var owner = FindGroupContaining(session);
+        if (owner is not null)
         {
-            PrimaryGroup.ActiveTab = session;
-            _focusedGroup = PrimaryGroup;
-        }
-        else if (SecondaryGroup.Tabs.Contains(session))
-        {
-            SecondaryGroup.ActiveTab = session;
-            _focusedGroup = SecondaryGroup;
+            owner.ActiveTab = session;
+            _focusedGroup = owner;
         }
 
         ActiveSession = session;
@@ -354,82 +531,163 @@ public sealed partial class MainWindowViewModel
         _focusedGroup.SelectTab(tabs[next]);
     }
 
-    public void MergeSecondaryPaneAway()
+    public void MergeGroupAway(EditorGroupViewModel? group)
     {
-        if (!IsSplitActive) return;
+        if (group is null || EditorGroups.Count <= 1) return;
 
-        var moving = SecondaryGroup.Tabs.ToList();
-        SecondaryGroup.Tabs.Clear();
-        SecondaryGroup.ActiveTab = null;
+        var sibling = FindNearestSiblingGroup(RootSplitNode, group)
+            ?? EditorGroups.FirstOrDefault(g => !ReferenceEquals(g, group));
+        if (sibling is null) return;
 
-        foreach (var tab in moving) PrimaryGroup.Tabs.Add(tab);
+        var moving = group.Tabs.ToList();
+        group.Tabs.Clear();
+        group.ActiveTab = null;
+
+        foreach (var tab in moving)
+        {
+            sibling.Tabs.Add(tab);
+        }
+
+        var nextRoot = RemoveLeaf(RootSplitNode, group);
+        if (nextRoot is not null)
+        {
+            RootSplitNode = nextRoot;
+        }
 
         if (moving.Count > 0)
         {
-            PrimaryGroup.ActiveTab = moving[^1];
+            sibling.ActiveTab = moving[^1];
             ActiveSession = moving[^1];
         }
+        else if (sibling.ActiveTab is not null)
+        {
+            ActiveSession = sibling.ActiveTab;
+        }
 
-        IsSplitActive = false;
-        _focusedGroup = PrimaryGroup;
+        _focusedGroup = sibling;
+        SyncSplitTreeState();
         ShowToast("已收起分栏并合并标签");
+    }
+
+    public void MergeSecondaryPaneAway()
+    {
+        if (EditorGroups.Count <= 1) return;
+        MergeGroupAway(SecondaryGroup);
+    }
+
+    /// <summary>
+    /// VS Code-style recursive multi-pane split or cross-pane move.
+    /// Supports Center (move into target pane) and 4-way edge splits (Left/Right/Top/Bottom)
+    /// on ANY pane in the tree up to <see cref="MaxSplitPanes"/>.
+    /// </summary>
+    public void SplitPaneByDirection(
+        EditorGroupViewModel targetGroup,
+        SessionDocumentViewModel? sourceTab,
+        SplitDropDirection direction)
+    {
+        if (direction == SplitDropDirection.None) return;
+
+        var sourceGroup = sourceTab is not null ? FindGroupContaining(sourceTab) : null;
+
+        // Center drop: move tab into targetGroup (merge if from another pane)
+        if (direction == SplitDropDirection.Center)
+        {
+            if (sourceTab is null || sourceGroup is null || ReferenceEquals(sourceGroup, targetGroup)) return;
+
+            sourceGroup.Tabs.Remove(sourceTab);
+            if (sourceGroup.ActiveTab == sourceTab) sourceGroup.ActiveTab = sourceGroup.Tabs.LastOrDefault();
+            targetGroup.Tabs.Add(sourceTab);
+            targetGroup.ActiveTab = sourceTab;
+            _focusedGroup = targetGroup;
+            ActiveSession = sourceTab;
+            PruneEmptyGroupIfNeeded(sourceGroup);
+            SyncSplitTreeState();
+            return;
+        }
+
+        // Edge drop: split targetGroup into 2 sub-panes
+        if (EditorGroups.Count >= MaxSplitPanes)
+        {
+            ShowToast($"最多支持 {MaxSplitPanes} 个分栏");
+            return;
+        }
+
+        // Dropping the only tab of a pane onto its own pane edge when already split: no-op
+        if (sourceTab is not null && ReferenceEquals(sourceGroup, targetGroup) && targetGroup.Tabs.Count <= 1 && EditorGroups.Count > 1)
+        {
+            return;
+        }
+
+        var isVertical = direction is SplitDropDirection.Top or SplitDropDirection.Bottom;
+        var placeNewFirst = direction is SplitDropDirection.Left or SplitDropDirection.Top;
+        var newGroup = CreateEditorGroup(isSecondaryPane: true);
+
+        if (sourceTab is not null && sourceGroup is not null)
+        {
+            if (ReferenceEquals(sourceGroup, targetGroup))
+            {
+                if (targetGroup.Tabs.Count > 1)
+                {
+                    targetGroup.Tabs.Remove(sourceTab);
+                    if (targetGroup.ActiveTab == sourceTab) targetGroup.ActiveTab = targetGroup.Tabs.LastOrDefault();
+                    newGroup.Tabs.Add(sourceTab);
+                    newGroup.ActiveTab = sourceTab;
+                }
+                else
+                {
+                    // Single tab in single pane: open a new draft alongside it
+                    var draft = CreateDraft(AvailablePorts.FirstOrDefault());
+                    Sessions.Add(draft);
+                    newGroup.Tabs.Add(draft);
+                    newGroup.ActiveTab = draft;
+                    if (placeNewFirst) placeNewFirst = false;
+                }
+            }
+            else
+            {
+                // Cross-pane drag onto edge of another pane: move sourceTab into new split beside targetGroup
+                sourceGroup.Tabs.Remove(sourceTab);
+                if (sourceGroup.ActiveTab == sourceTab) sourceGroup.ActiveTab = sourceGroup.Tabs.LastOrDefault();
+                newGroup.Tabs.Add(sourceTab);
+                newGroup.ActiveTab = sourceTab;
+                PruneEmptyGroupIfNeeded(sourceGroup);
+            }
+        }
+        else
+        {
+            // Triggered from Split Right / Split Down button: open a fresh draft in the new pane
+            var port = AvailablePorts.FirstOrDefault();
+            if (targetGroup.Tabs.Count == 0)
+            {
+                var baseDraft = CreateDraft(port);
+                Sessions.Add(baseDraft);
+                targetGroup.Tabs.Add(baseDraft);
+                targetGroup.ActiveTab = baseDraft;
+            }
+
+            var newDraft = CreateDraft(port);
+            Sessions.Add(newDraft);
+            newGroup.Tabs.Add(newDraft);
+            newGroup.ActiveTab = newDraft;
+        }
+
+        var targetLeaf = new WorkspaceLeafNode(targetGroup);
+        var newLeaf = new WorkspaceLeafNode(newGroup);
+        var branch = placeNewFirst
+            ? new WorkspaceBranchNode(isVertical, newLeaf, targetLeaf, 0.5)
+            : new WorkspaceBranchNode(isVertical, targetLeaf, newLeaf, 0.5);
+
+        RootSplitNode = ReplaceLeaf(RootSplitNode, targetGroup, branch);
+        _focusedGroup = newGroup;
+        ActiveSession = newGroup.ActiveTab ?? targetGroup.ActiveTab;
+        SyncSplitTreeState();
     }
 
     public void SplitOrMoveTabByDirection(SessionDocumentViewModel tab, SplitDropDirection direction)
     {
         if (direction == SplitDropDirection.None) return;
-
-        var wantVertical = direction is SplitDropDirection.Top or SplitDropDirection.Bottom;
-        var inPrimary = PrimaryGroup.Tabs.Contains(tab);
-        var inSecondary = SecondaryGroup.Tabs.Contains(tab);
-
-        if (IsSplitActive && inSecondary && ((wantVertical && direction == SplitDropDirection.Top) || (!wantVertical && direction == SplitDropDirection.Left)))
-        {
-            MoveOrSplitTabToPane(tab, toSecondaryPane: false);
-            return;
-        }
-
-        if (direction is SplitDropDirection.Right or SplitDropDirection.Bottom)
-        {
-            IsVerticalSplit = wantVertical;
-            if (!IsSplitActive) OnGroupSplitTabRight(PrimaryGroup, tab);
-            else if (inPrimary) MoveOrSplitTabToPane(tab, toSecondaryPane: true);
-            return;
-        }
-
-        if (!IsSplitActive && inPrimary)
-        {
-            IsVerticalSplit = wantVertical;
-            if (PrimaryGroup.Tabs.Count <= 1)
-            {
-                var port = AvailablePorts.FirstOrDefault();
-                IsSplitActive = true;
-                var newDoc = CreateDraft(port);
-                Sessions.Add(newDoc);
-                SecondaryGroup.Tabs.Add(newDoc);
-                SecondaryGroup.ActiveTab = newDoc;
-                PrimaryGroup.ActiveTab = tab;
-                _focusedGroup = PrimaryGroup;
-                ActiveSession = tab;
-                return;
-            }
-
-            var others = PrimaryGroup.Tabs.Where(t => t != tab).ToList();
-            foreach (var other in others)
-            {
-                PrimaryGroup.Tabs.Remove(other);
-                SecondaryGroup.Tabs.Add(other);
-            }
-
-            PrimaryGroup.ActiveTab = tab;
-            SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
-            IsSplitActive = true;
-            _focusedGroup = PrimaryGroup;
-            ActiveSession = tab;
-            return;
-        }
-
-        if (IsSplitActive) IsVerticalSplit = wantVertical;
+        var owner = FindGroupContaining(tab) ?? _focusedGroup;
+        SplitPaneByDirection(owner, tab, direction);
     }
 
     public void MoveOrSplitTabToPane(SessionDocumentViewModel tab, bool toSecondaryPane)
@@ -438,29 +696,17 @@ public sealed partial class MainWindowViewModel
         {
             if (!IsSplitActive)
             {
-                OnGroupSplitTabRight(PrimaryGroup, tab);
+                SplitPaneByDirection(PrimaryGroup, tab, SplitDropDirection.Right);
                 return;
             }
 
             if (PrimaryGroup.Tabs.Count <= 1) return;
-
-            if (PrimaryGroup.Tabs.Remove(tab))
-            {
-                if (PrimaryGroup.ActiveTab == tab) PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
-                SecondaryGroup.Tabs.Add(tab);
-                SecondaryGroup.ActiveTab = tab;
-                _focusedGroup = SecondaryGroup;
-                ActiveSession = tab;
-            }
+            SplitPaneByDirection(SecondaryGroup, tab, SplitDropDirection.Center);
         }
-        else if (SecondaryGroup.Tabs.Remove(tab))
+        else
         {
-            if (SecondaryGroup.ActiveTab == tab) SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
-            PrimaryGroup.Tabs.Add(tab);
-            PrimaryGroup.ActiveTab = tab;
-            _focusedGroup = PrimaryGroup;
-            ActiveSession = tab;
-            if (SecondaryGroup.Tabs.Count == 0) IsSplitActive = false;
+            if (EditorGroups.Count < 2) return;
+            SplitPaneByDirection(PrimaryGroup, tab, SplitDropDirection.Center);
         }
     }
 
@@ -551,50 +797,20 @@ public sealed partial class MainWindowViewModel
 
     private void OnGroupCloseTab(EditorGroupViewModel group, SessionDocumentViewModel tab) => OnCloseSessionRequested(tab);
 
-    private void OnGroupSplitTabRight(EditorGroupViewModel sourceGroup, SessionDocumentViewModel tab)
-    {
-        if (sourceGroup == SecondaryGroup) return;
-
-        if (PrimaryGroup.Tabs.Count <= 1)
-        {
-            SplitNewSessionRight();
-            return;
-        }
-
-        PrimaryGroup.Tabs.Remove(tab);
-        PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
-        IsSplitActive = true;
-        SecondaryGroup.Tabs.Add(tab);
-        SecondaryGroup.ActiveTab = tab;
-        _focusedGroup = SecondaryGroup;
-        ActiveSession = tab;
-    }
+    private void OnGroupSplitTab(EditorGroupViewModel sourceGroup, SessionDocumentViewModel? tab, SplitDropDirection direction) =>
+        SplitPaneByDirection(sourceGroup, tab, direction);
 
     private void OnCloseSessionRequested(SessionDocumentViewModel doc)
     {
         doc.FirstOpened -= OnFirstOpened;
-        if (PrimaryGroup.Tabs.Remove(doc))
+        var owner = FindGroupContaining(doc);
+        if (owner is not null && owner.Tabs.Remove(doc))
         {
-            if (PrimaryGroup.ActiveTab == doc) PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
-
-            if (PrimaryGroup.Tabs.Count == 0 && IsSplitActive && SecondaryGroup.Tabs.Count > 0)
+            if (owner.ActiveTab == doc) owner.ActiveTab = owner.Tabs.LastOrDefault();
+            if (owner.Tabs.Count == 0 && EditorGroups.Count > 1)
             {
-                var moved = SecondaryGroup.Tabs.ToList();
-                SecondaryGroup.ActiveTab = null;
-                SecondaryGroup.Tabs.Clear();
-                foreach (var t in moved) PrimaryGroup.Tabs.Add(t);
-                PrimaryGroup.ActiveTab = PrimaryGroup.Tabs.LastOrDefault();
-                IsSplitActive = false;
-                _focusedGroup = PrimaryGroup;
-            }
-        }
-        else if (SecondaryGroup.Tabs.Remove(doc))
-        {
-            if (SecondaryGroup.ActiveTab == doc) SecondaryGroup.ActiveTab = SecondaryGroup.Tabs.LastOrDefault();
-            if (SecondaryGroup.Tabs.Count == 0)
-            {
-                IsSplitActive = false;
-                _focusedGroup = PrimaryGroup;
+                PruneEmptyGroupIfNeeded(owner);
+                SyncSplitTreeState();
             }
         }
 

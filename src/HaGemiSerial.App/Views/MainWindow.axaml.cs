@@ -12,7 +12,6 @@ namespace HaGemiSerial.App.Views;
 
 public partial class MainWindow : Window
 {
-    private readonly WorkspaceSplitController _splitController;
     private readonly SidebarSashController _sidebarSashController;
     private MainWindowViewModel? _boundVm;
     private WindowState _lastAnimatedWindowState = WindowState.Normal;
@@ -20,18 +19,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _splitController = new WorkspaceSplitController(
-            WorkspaceSplitGrid,
-            PrimaryGroupView,
-            SplitDragSplitter,
-            SplitSashLine,
-            SecondaryGroupHost,
-            () => _boundVm);
         _sidebarSashController = new SidebarSashController(
             this,
             SidebarDragSplitter,
             SidebarSashLine,
-            PrimaryGroupView,
+            () => WorkspaceSplitHost.FindLeftmostView(),
             () => _boundVm);
         PropertyChanged += OnWindowPropertyChanged;
         DataContextChanged += OnMainWindowDataContextChanged;
@@ -50,7 +42,7 @@ public partial class MainWindow : Window
             _boundVm.PropertyChanged += OnViewModelPropertyChanged;
         }
 
-        _splitController.UpdateLayout();
+        WorkspaceSplitHost.AttachViewModel(_boundVm);
     }
 
     protected override void OnOpened(EventArgs e)
@@ -64,7 +56,7 @@ public partial class MainWindow : Window
     {
         PropertyChanged -= OnWindowPropertyChanged;
         DataContextChanged -= OnMainWindowDataContextChanged;
-        _splitController.StopAnimation();
+        WorkspaceSplitHost.AttachViewModel(null);
         if (_boundVm is not null)
         {
             _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
@@ -96,23 +88,15 @@ public partial class MainWindow : Window
                 SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
             }, DispatcherPriority.Render);
         }
-
-        if (e.PropertyName is nameof(MainWindowViewModel.IsSplitActive) or nameof(MainWindowViewModel.IsVerticalSplit))
-        {
-            _splitController.OnSplitStateChanged();
-        }
     }
 
-    // Split workspace sash delegation
-    public void SetSplitRatio(double ratio, bool animate = false) => _splitController.SetSplitRatio(ratio, animate);
-    public void UpdateSplitLayout(double? overrideRatio = null) => _splitController.UpdateLayout(overrideRatio);
-    private void OnSplitSplitterPointerEntered(object? sender, PointerEventArgs e) => _splitController.SetHighlighted(true);
-    private void OnSplitSplitterPointerExited(object? sender, PointerEventArgs e) => _splitController.SetHighlighted(false);
-    private void OnSplitSplitterPointerPressed(object? sender, PointerPressedEventArgs e) => _splitController.OnPointerPressed(this, e);
-    private void OnSplitSplitterPointerMoved(object? sender, PointerEventArgs e) => _splitController.OnPointerMoved(e);
-    private void OnSplitSplitterPointerReleased(object? sender, PointerReleasedEventArgs e) => _splitController.OnPointerReleased(e);
-    private void OnSplitSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _splitController.OnPointerCaptureLost();
-    private void OnSplitSplitterDoubleTapped(object? sender, TappedEventArgs e) => _splitController.OnDoubleTapped(e);
+    // Multi-pane split workspace helpers
+    public void SetSplitRatio(double ratio, bool animate = false) => WorkspaceSplitHost.SetRootSplitRatio(ratio);
+    public void UpdateSplitLayout(double? overrideRatio = null)
+    {
+        if (overrideRatio.HasValue) WorkspaceSplitHost.SetRootSplitRatio(overrideRatio.Value);
+        else WorkspaceSplitHost.RebuildTree();
+    }
 
     // Sidebar sash & T-junction delegation
     public void SetSidebarSashHighlighted(bool highlighted) => _sidebarSashController.SetHighlighted(highlighted);
@@ -241,8 +225,11 @@ public partial class MainWindow : Window
     {
         try
         {
-            var view = vm.IsSplitActive && vm.SecondaryGroup.ActiveTab == vm.ActiveSession ? SecondaryGroupView : PrimaryGroupView;
-            await view.SaveRxDisplayAsync();
+            var view = WorkspaceSplitHost.FindViewForSession(vm.ActiveSession);
+            if (view is not null)
+            {
+                await view.SaveRxDisplayAsync();
+            }
         }
         catch (Exception ex)
         {

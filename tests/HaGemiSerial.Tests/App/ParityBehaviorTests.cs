@@ -698,4 +698,62 @@ public sealed class ParityBehaviorTests
             try { profile.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task MultiPaneSplitTree_Supports3And4PaneNestedLayoutsCrossPaneMoveAndReset()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-multipane-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+            await using var vm = new MainWindowViewModel([mock1]);
+
+            // 1 -> 2 panes (Horizontal: g1 | g2)
+            vm.SplitFocusedPaneRight();
+            Assert.Equal(2, vm.PaneCount);
+            Assert.True(vm.IsSplitActive);
+            var g1 = vm.EditorGroups[0];
+            var g2 = vm.EditorGroups[1];
+
+            // 2 -> 3 panes (VS Code L-layout: g1 | (g2 / g3))
+            vm.SplitPaneByDirection(g2, sourceTab: null, SplitDropDirection.Bottom);
+            Assert.Equal(3, vm.PaneCount);
+            var g3 = vm.EditorGroups[2];
+            var rootBranch = Assert.IsType<WorkspaceBranchNode>(vm.RootSplitNode);
+            Assert.False(rootBranch.IsVertical);
+            var rightSubtree = Assert.IsType<WorkspaceBranchNode>(rootBranch.Second);
+            Assert.True(rightSubtree.IsVertical);
+
+            // 3 -> 4 panes (2x2 Grid: (g1 / g4) | (g2 / g3))
+            vm.SplitPaneByDirection(g1, sourceTab: null, SplitDropDirection.Bottom);
+            Assert.Equal(4, vm.PaneCount);
+            var g4 = vm.EditorGroups[1];
+            Assert.IsType<WorkspaceBranchNode>(rootBranch.First);
+
+            // Cross-pane Center drop: move g4's only tab into g3 -> g4 automatically pruned (4 -> 3 panes)
+            var g4Tab = Assert.Single(g4.Tabs);
+            vm.SplitPaneByDirection(g3, g4Tab, SplitDropDirection.Center);
+            Assert.Equal(3, vm.PaneCount);
+            Assert.Contains(g4Tab, g3.Tabs);
+            Assert.Equal(2, g3.Tabs.Count);
+
+            // Merge g3 into its nearest sibling (g2) -> 3 -> 2 panes
+            vm.MergeGroupAway(g3);
+            Assert.Equal(2, vm.PaneCount);
+            Assert.Equal(3, g2.Tabs.Count);
+
+            // ResetToSinglePane merges everything cleanly back to 1 pane
+            vm.ResetToSinglePane();
+            Assert.Equal(1, vm.PaneCount);
+            Assert.False(vm.IsSplitActive);
+            Assert.Equal(4, vm.PrimaryGroup.Tabs.Count);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
+    }
 }

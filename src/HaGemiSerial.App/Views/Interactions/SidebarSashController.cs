@@ -19,7 +19,7 @@ internal sealed class SidebarSashController
     private readonly Visual _window;
     private readonly Border _splitter;
     private readonly Border _sashLine;
-    private readonly EditorGroupView _primaryGroupView;
+    private readonly Func<EditorGroupView?> _getPrimaryGroupView;
     private readonly Func<MainWindowViewModel?> _getVm;
 
     private bool _draggingSidebar;
@@ -33,26 +33,20 @@ internal sealed class SidebarSashController
         Visual window,
         Border splitter,
         Border sashLine,
-        EditorGroupView primaryGroupView,
+        Func<EditorGroupView?> getPrimaryGroupView,
         Func<MainWindowViewModel?> getVm)
     {
         _window = window;
         _splitter = splitter;
         _sashLine = sashLine;
-        _primaryGroupView = primaryGroupView;
+        _getPrimaryGroupView = getPrimaryGroupView;
         _getVm = getVm;
     }
 
     public void SetHighlighted(bool highlighted)
     {
-        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
-        {
-            _sashLine.Background = b;
-        }
-        else if (!_draggingSidebar)
-        {
-            _sashLine.Background = Brushes.Transparent;
-        }
+        // Distraction-free sash: keep divider bar transparent (OS resize cursor indicates active hit area)
+        _sashLine.Background = Brushes.Transparent;
     }
 
     public double BeginExternalResize() =>
@@ -86,7 +80,7 @@ internal sealed class SidebarSashController
         if (!_draggingSidebar)
         {
             SetHighlighted(false);
-            _primaryGroupView.SetTxSashHighlighted(false);
+            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -105,10 +99,10 @@ internal sealed class SidebarSashController
         _dragStartY = pos.Y;
         _startWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
         _draggingJunction = IsNearTxJunction(pos);
-        if (_draggingJunction)
+        if (_draggingJunction && _getPrimaryGroupView() is { } primaryView)
         {
-            _junctionStartTxHeight = _primaryGroupView.BeginExternalTxResize();
-            _primaryGroupView.SetTxSashHighlighted(true);
+            _junctionStartTxHeight = primaryView.BeginExternalTxResize();
+            primaryView.SetTxSashHighlighted(true);
             _splitter.Cursor = CursorJunction;
         }
 
@@ -129,7 +123,7 @@ internal sealed class SidebarSashController
         ApplyExternalResize(_startWidth, pos.X - _dragStartX);
         if (_draggingJunction)
         {
-            _primaryGroupView.ApplyExternalTxResize(_junctionStartTxHeight, pos.Y - _dragStartY);
+            _getPrimaryGroupView()?.ApplyExternalTxResize(_junctionStartTxHeight, pos.Y - _dragStartY);
         }
     }
 
@@ -141,7 +135,7 @@ internal sealed class SidebarSashController
             _draggingJunction = false;
             e.Pointer.Capture(null);
             SetHighlighted(false);
-            _primaryGroupView.SetTxSashHighlighted(false);
+            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -153,19 +147,20 @@ internal sealed class SidebarSashController
             _draggingSidebar = false;
             _draggingJunction = false;
             SetHighlighted(false);
-            _primaryGroupView.SetTxSashHighlighted(false);
+            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
 
     private bool IsNearTxJunction(Point windowPoint) =>
-        _primaryGroupView.TryGetTxSashYInWindow(_window, out var txSashY)
+        _getPrimaryGroupView() is { } primaryView
+        && primaryView.TryGetTxSashYInWindow(_window, out var txSashY)
         && Math.Abs(windowPoint.Y - txSashY) <= JunctionHitRadius;
 
     private void UpdateJunctionHover(Point windowPoint)
     {
         var nearJunction = IsNearTxJunction(windowPoint);
         _splitter.Cursor = nearJunction ? CursorJunction : CursorHorizontal;
-        _primaryGroupView.SetTxSashHighlighted(nearJunction);
+        _getPrimaryGroupView()?.SetTxSashHighlighted(nearJunction);
     }
 }

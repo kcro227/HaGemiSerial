@@ -149,28 +149,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             if (e.PropertyName == nameof(CommandPaletteViewModel.IsOpen)) OnPropertyChanged(nameof(IsCommandPaletteOpen));
         };
 
-        // Initialize Primary + Secondary Editor Groups
-        PrimaryGroup = new EditorGroupViewModel(
-            "g1",
-            isSecondaryPane: false,
-            () => IdleDraft,
-            OnGroupSelectTab,
-            OnGroupAddTab,
-            OnGroupCloseTab,
-            OnGroupSplitTabRight,
-            _ => { });
-
-        SecondaryGroup = new EditorGroupViewModel(
-            "g2",
-            isSecondaryPane: true,
-            () => IdleDraft,
-            OnGroupSelectTab,
-            OnGroupAddTab,
-            OnGroupCloseTab,
-            OnGroupSplitTabRight,
-            _ => MergeSecondaryPaneAway());
-
-        _focusedGroup = PrimaryGroup;
+        // Initialize VS Code-style recursive multi-pane editor split tree
+        _standbySecondaryGroup = CreateEditorGroup(isSecondaryPane: true, groupIdOverride: "g_standby");
+        var initialGroup = CreateEditorGroup(isSecondaryPane: false);
+        RootSplitNode = new WorkspaceLeafNode(initialGroup);
+        _focusedGroup = initialGroup;
+        SyncSplitTreeState(notifyLayoutChanged: false);
         _sidebarWidth = _settings.SidebarWidthUser == true
             ? Math.Clamp(_settings.LeftDrawerWidth, 190, 620)
             : GetAdaptiveSidebarWidth(InitialWindowWidth);
@@ -213,8 +197,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public QuickCommandsViewModel QuickCommandsPanel { get; }
     public ProtocolsViewModel Protocols { get; }
 
-    public EditorGroupViewModel PrimaryGroup { get; }
-    public EditorGroupViewModel SecondaryGroup { get; }
+    private int _nextGroupSeq;
+    private readonly EditorGroupViewModel _standbySecondaryGroup;
+
+    public WorkspaceSplitNode RootSplitNode { get; private set; }
+    public ObservableCollection<EditorGroupViewModel> EditorGroups { get; } = [];
+    public int PaneCount => EditorGroups.Count;
+    public event EventHandler? SplitLayoutChanged;
+
+    public EditorGroupViewModel PrimaryGroup => EditorGroups.Count > 0 ? EditorGroups[0] : _standbySecondaryGroup;
+    public EditorGroupViewModel SecondaryGroup => EditorGroups.Count >= 2 ? EditorGroups[1] : _standbySecondaryGroup;
 
     public ObservableCollection<SerialPortInfo> AvailablePorts { get; } = [];
     public int PhysicalPortCount => AvailablePorts.Count(port => !port.IsMock);
@@ -435,8 +427,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnIsSplitActiveChanged(bool value)
     {
-        PrimaryGroup.IsSplitActive = value;
-        SecondaryGroup.IsSplitActive = value;
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            EditorGroups[i].IsSplitActive = value;
+        }
     }
 
     partial void OnIsFocusModeChanged(bool value)
@@ -653,8 +647,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarSession.ToggleConnectionCommand.Execute(null)),
             new("连接：刷新端口列表 (Refresh Ports)", "", RefreshAvailablePorts),
             new("连接：新建串口标签页 (New Session)", "Ctrl+N", AddNewSession),
-            new("布局：向右分栏 (Split Right)", "", SplitNewSessionRight),
-            new("布局：收起分栏并合并 (Merge Split Pane)", "", MergeSecondaryPaneAway),
+            new("布局：向右拆分新分栏 (Split Right)", "", SplitFocusedPaneRight),
+            new("布局：向下拆分新分栏 (Split Down)", "", SplitFocusedPaneDown),
+            new("布局：收起当前分栏并合并 (Merge Current Pane)", "", () => MergeGroupAway(_focusedGroup)),
+            new("布局：合并全部分栏为单栏 (Reset to Single Pane)", "", ResetToSinglePane),
             new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
             new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
             new("插件：打开插件管理 (Plugins)", "", OpenPlugins),

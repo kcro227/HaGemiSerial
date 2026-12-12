@@ -72,14 +72,8 @@ internal sealed class TxSashController
 
     public void SetHighlighted(bool highlighted)
     {
-        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", out var res) == true && res is IBrush b)
-        {
-            _sashLine.Background = b;
-        }
-        else if (!_draggingTx)
-        {
-            _sashLine.Background = Brushes.Transparent;
-        }
+        // Distraction-free sash: keep divider bar transparent (OS resize cursor indicates active hit area)
+        _sashLine.Background = Brushes.Transparent;
     }
 
     public double BeginExternalResize()

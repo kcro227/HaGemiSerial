@@ -580,7 +580,7 @@
     </Setter>
   </Style>
   <Style Selector="GridSplitter.vs-splitter:pointerover /template/ Border#PART_SashLine">
-    <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Background" Value="Transparent" />
   </Style>
 
   <Style Selector="Button.terminal-toggle.active /template/ ContentPresenter">

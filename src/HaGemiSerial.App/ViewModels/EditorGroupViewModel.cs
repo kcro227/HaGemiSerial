@@ -5,15 +5,15 @@ using CommunityToolkit.Mvvm.Input;
 namespace HaGemiSerial.App.ViewModels;
 
 /// <summary>
-/// Represents one FeiyuSerial / VS Code editor pane (group) owning its own tab strip,
-/// active session, RX viewport, Find bar, and collapsible TX send card.
+/// Represents one VS Code editor pane (group) inside the recursive split tree, owning its own
+/// tab strip, active session, RX viewport, Find bar, and bottom-docked TX send card.
 /// </summary>
 public sealed partial class EditorGroupViewModel : ViewModelBase
 {
     private readonly Action<EditorGroupViewModel, SessionDocumentViewModel> _onSelectTab;
     private readonly Action<EditorGroupViewModel> _onNewTab;
     private readonly Action<EditorGroupViewModel, SessionDocumentViewModel> _onCloseTab;
-    private readonly Action<EditorGroupViewModel, SessionDocumentViewModel> _onSplitTabRight;
+    private readonly Action<EditorGroupViewModel, SessionDocumentViewModel?, SplitDropDirection> _onSplitTab;
     private readonly Action<EditorGroupViewModel> _onMergeGroupAway;
     private readonly Func<SessionDocumentViewModel> _emptyToolbarSession;
 
@@ -24,7 +24,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         Action<EditorGroupViewModel, SessionDocumentViewModel> onSelectTab,
         Action<EditorGroupViewModel> onNewTab,
         Action<EditorGroupViewModel, SessionDocumentViewModel> onCloseTab,
-        Action<EditorGroupViewModel, SessionDocumentViewModel> onSplitTabRight,
+        Action<EditorGroupViewModel, SessionDocumentViewModel?, SplitDropDirection> onSplitTab,
         Action<EditorGroupViewModel> onMergeGroupAway)
     {
         GroupId = groupId;
@@ -33,7 +33,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _onSelectTab = onSelectTab;
         _onNewTab = onNewTab;
         _onCloseTab = onCloseTab;
-        _onSplitTabRight = onSplitTabRight;
+        _onSplitTab = onSplitTab;
         _onMergeGroupAway = onMergeGroupAway;
         Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowTabBar));
     }
@@ -43,14 +43,19 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     public ObservableCollection<SessionDocumentViewModel> Tabs { get; } = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway))]
     private bool _isSplitActive;
 
     /// <summary>
     /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.
-    /// Automatically appears when 2+ tabs exist or split-pane mode is active.
+    /// Automatically appears when 2+ tabs exist or multi-pane split mode is active.
     /// </summary>
-    public bool ShowTabBar => IsSecondaryPane || IsSplitActive || Tabs.Count > 1;
+    public bool ShowTabBar => IsSplitActive || Tabs.Count > 1;
+
+    /// <summary>
+    /// Any pane in a multi-pane split layout can be collapsed/merged into its neighbor.
+    /// </summary>
+    public bool CanMergePaneAway => IsSplitActive;
 
     public SessionDocumentViewModel ToolbarSession => ActiveTab ?? _emptyToolbarSession();
 
@@ -95,13 +100,20 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    public void SplitTabRight(SessionDocumentViewModel? tab)
-    {
-        if (tab is not null)
-        {
-            _onSplitTabRight(this, tab);
-        }
-    }
+    public void SplitTabRight(SessionDocumentViewModel? tab) =>
+        _onSplitTab(this, tab, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitTabDown(SessionDocumentViewModel? tab) =>
+        _onSplitTab(this, tab, SplitDropDirection.Bottom);
+
+    [RelayCommand]
+    public void SplitActiveTabRight() =>
+        _onSplitTab(this, null, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitActiveTabDown() =>
+        _onSplitTab(this, null, SplitDropDirection.Bottom);
 
     [RelayCommand]
     public void MergePaneAway() => _onMergeGroupAway(this);

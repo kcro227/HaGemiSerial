@@ -241,19 +241,18 @@ internal sealed class VisualVerificationOptions
 
                 if (Scene == VisualVerificationScene.SplitDropPreview && window is MainWindow dropMw)
                 {
-                    dropMw.FindControl<EditorGroupView>("PrimaryGroupView")
-                        ?.ShowSplitDropPreviewForVerification(SplitDropDirection.Right, "COM31");
+                    dropMw.FindControl<WorkspaceSplitHost>("WorkspaceSplitHost")
+                        ?.ShowDropPreviewForVerification(SplitDropDirection.Right, "COM31");
                     window.UpdateLayout();
                 }
 
                 if (window is MainWindow mw)
                 {
-                    var wsW = mw.FindControl<Grid>("WorkspaceSplitGrid")?.Bounds.Width ?? 0;
-                    var pW = mw.FindControl<EditorGroupView>("PrimaryGroupView")?.Bounds.Width ?? 0;
-                    var sHost = mw.FindControl<Panel>("SecondaryGroupHost");
-                    var sW = sHost is { IsVisible: true } ? sHost.Bounds.Width : 0;
+                    var host = mw.FindControl<WorkspaceSplitHost>("WorkspaceSplitHost");
+                    var wsW = host?.Bounds.Width ?? 0;
+                    var (pW, sW) = host?.GetVerificationPaneWidths() ?? (0, 0);
                     Console.WriteLine(FormattableString.Invariant(
-                        $"SplitMetrics({Scene}): workspace={wsW:0.##}, primary={pW:0.##}, secondary={sW:0.##}, isSplit={viewModel.IsSplitActive}"));
+                        $"SplitMetrics({Scene}): workspace={wsW:0.##}, primary={pW:0.##}, secondary={sW:0.##}, isSplit={viewModel.IsSplitActive}, panes={viewModel.PaneCount}"));
                 }
 
                 Capture(window);

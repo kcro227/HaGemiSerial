@@ -80,17 +80,21 @@
             <!-- Integrated RX Action Toolbar (reclaims vertical height above the terminal; left portion remains draggable) -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                         Spacing="5" Margin="4,0,4,0">
-              <!-- Compact Split-Pane Sync Menu (only when split mode is active) -->
-              <Button Classes="compact anim-slide-down" Height="22" Padding="7,0" FontSize="11"
-                      IsVisible="{Binding IsSplitActive}" ToolTip.Tip="多栏同步操作">
+              <!-- Compact Multi-Pane Split Menu (always accessible: split right/down + sync actions when split) -->
+              <Button Classes="compact" Focusable="False" Height="22" Padding="7,0" FontSize="11"
+                      ToolTip.Tip="多分栏布局与同步操作">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
-                    <MenuItem Header="同步插入书签" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
-                    <MenuItem Header="同步暂停 / 继续" Command="{Binding SyncTogglePauseAllPanesCommand}" />
-                    <MenuItem Header="同步清空接收区" Command="{Binding SyncClearAllPanesCommand}" />
+                    <MenuItem Header="向右拆分新分栏" Command="{Binding SplitFocusedPaneRightCommand}" />
+                    <MenuItem Header="向下拆分新分栏" Command="{Binding SplitFocusedPaneDownCommand}" />
+                    <MenuItem Header="合并全部分栏为单栏" IsVisible="{Binding IsSplitActive}" Command="{Binding ResetToSinglePaneCommand}" />
+                    <Separator IsVisible="{Binding IsSplitActive}" />
+                    <MenuItem Header="同步插入书签" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
+                    <MenuItem Header="同步暂停 / 继续" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncTogglePauseAllPanesCommand}" />
+                    <MenuItem Header="同步清空接收区" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncClearAllPanesCommand}" />
                   </MenuFlyout>
                 </Button.Flyout>
-                <TextBlock Text="分栏同步 ▾" FontSize="11" VerticalAlignment="Center" />
+                <TextBlock Text="分栏 ▾" FontSize="11" VerticalAlignment="Center" />
               </Button>
 
               <!-- Active Session RX Controls -->
@@ -310,42 +314,8 @@
             </Border>
           </Border>
 
-          <!-- 4. Unified Editor Groups Workspace (1-Pane or Dynamic 2-Pane Horizontal/Vertical Split) -->
-          <Grid Name="WorkspaceSplitGrid" Grid.Column="3" ColumnDefinitions="*,0,0" RowDefinitions="*,0,0" Margin="0,0,4,0" ClipToBounds="False">
-            <views:EditorGroupView Name="PrimaryGroupView" Grid.Column="0" Grid.Row="0" MinWidth="160" MinHeight="140" DataContext="{Binding PrimaryGroup}" />
-
-            <Border Name="SplitDragSplitter" Grid.Column="1" Grid.Row="0" Width="6" Margin="0,4"
-                    Background="Transparent" Cursor="SizeWestEast" IsVisible="False"
-                    PointerPressed="OnSplitSplitterPointerPressed"
-                    PointerMoved="OnSplitSplitterPointerMoved"
-                    PointerReleased="OnSplitSplitterPointerReleased"
-                    PointerCaptureLost="OnSplitSplitterPointerCaptureLost"
-                    PointerEntered="OnSplitSplitterPointerEntered"
-                    PointerExited="OnSplitSplitterPointerExited"
-                    DoubleTapped="OnSplitSplitterDoubleTapped"
-                    ToolTip.Tip="拖动调整分栏比例（双击恢复 50/50）">
-              <Border Name="SplitSashLine" Width="2" CornerRadius="1"
-                      HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                      Background="Transparent">
-                <Border.Transitions>
-                  <Transitions>
-                    <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
-                  </Transitions>
-                </Border.Transitions>
-              </Border>
-            </Border>
-
-            <Panel Name="SecondaryGroupHost" Grid.Column="2" Grid.Row="0" IsVisible="False" MinWidth="160" MinHeight="140"
-                   RenderTransformOrigin="50%,50%" RenderTransform="scale(1)">
-              <Panel.Transitions>
-                <Transitions>
-                  <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
-                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="0.22,1,0.36,1" />
-                </Transitions>
-              </Panel.Transitions>
-              <views:EditorGroupView Name="SecondaryGroupView" DataContext="{Binding SecondaryGroup}" />
-            </Panel>
-          </Grid>
+          <!-- 4. VS Code Recursive Multi-Pane Split Workspace (1..8 horizontal/vertical nested panes) -->
+          <views:WorkspaceSplitHost Name="WorkspaceSplitHost" Grid.Column="3" Margin="0,0,4,0" ClipToBounds="False" />
         </Grid>
 
         <!-- ==================== ROW 2: FEIYU / VS CODE 26px STATUS BAR (#181818) ==================== -->

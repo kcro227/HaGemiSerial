@@ -28,12 +28,6 @@ public partial class EditorGroupView : UserControl
         InitializeComponent();
         _tabDragController = new TabDragSplitController(
             this,
-            DragTabGhost,
-            DragTabGhostLabel,
-            DragTabGhostDot,
-            SplitDropOverlay,
-            SplitDropArrowGlyph,
-            SplitDropHintText,
             () => _groupVm,
             () => MainVm);
         _txSashController = new TxSashController(
@@ -422,8 +416,6 @@ public partial class EditorGroupView : UserControl
     private void OnTabPointerMoved(object? sender, PointerEventArgs e) => _tabDragController.OnTabPointerMoved(sender, e);
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e) => _tabDragController.OnTabPointerReleased(e);
     private void OnTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _tabDragController.OnTabPointerCaptureLost();
-    internal void ShowSplitDropPreviewForVerification(SplitDropDirection dir, string tabLabel) =>
-        _tabDragController.ShowPreviewForVerification(dir, tabLabel);
 
     private void OnTxSplitterPointerEntered(object? sender, PointerEventArgs e) => _txSashController.OnPointerEntered(e);
     private void OnTxSplitterPointerExited(object? sender, PointerEventArgs e) => _txSashController.OnPointerExited();
