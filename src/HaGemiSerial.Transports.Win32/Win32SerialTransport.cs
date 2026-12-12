@@ -13,13 +13,33 @@ namespace HaGemiSerial.Transports.Win32;
 /// </summary>
 public sealed class Win32SerialTransport : ISerialTransport
 {
+    private sealed class CancelTarget
+    {
+        public nint Handle;
+        public nint OverlappedPtr;
+
+        public unsafe void Cancel()
+        {
+            var h = Volatile.Read(ref Handle);
+            var ov = Volatile.Read(ref OverlappedPtr);
+            if (h != nint.Zero && h != Kernel32Serial.INVALID_HANDLE_VALUE && ov != nint.Zero)
+            {
+                Kernel32Serial.CancelIoEx(h, (Kernel32Serial.OVERLAPPED*)ov);
+            }
+        }
+    }
+
     private readonly Lock _handleLock = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly ManualResetEventSlim _allIoDrained = new(true);
+    private readonly CancelTarget _readCancelTarget = new();
+    private readonly CancelTarget _writeCancelTarget = new();
 
     private nint _handle = Kernel32Serial.INVALID_HANDLE_VALUE;
     private nint _readEvent;
     private nint _writeEvent;
     private nint _modemEvent;
+    private int _activeIoCount;
 
     private CancellationTokenSource? _modemWatchCts;
     private Task? _modemWatchTask;
@@ -197,6 +217,12 @@ public sealed class Win32SerialTransport : ISerialTransport
             }
         }
 
+        // Wait for all in-flight ReadFile/WriteFile overlapped operations to exit before closing handles
+        if (!_allIoDrained.IsSet)
+        {
+            await Task.Run(() => _allIoDrained.Wait(TimeSpan.FromSeconds(2)), CancellationToken.None).ConfigureAwait(false);
+        }
+
         watchCts?.Dispose();
 
         if (handleToClose != Kernel32Serial.INVALID_HANDLE_VALUE && handleToClose != nint.Zero)
@@ -220,26 +246,62 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
+    private bool TryEnterIo(bool isRead, out nint handle, out nint ev)
+    {
+        using (_handleLock.EnterScope())
+        {
+            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+            {
+                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
+                ev = nint.Zero;
+                return false;
+            }
+
+            ev = isRead ? _readEvent : _writeEvent;
+            if (ev == nint.Zero)
+            {
+                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
+                return false;
+            }
+
+            handle = _handle;
+            if (Interlocked.Increment(ref _activeIoCount) == 1)
+            {
+                _allIoDrained.Reset();
+            }
+
+            return true;
+        }
+    }
+
+    private void ExitIo()
+    {
+        if (Interlocked.Decrement(ref _activeIoCount) == 0)
+        {
+            _allIoDrained.Set();
+        }
+    }
+
     public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        if (!_isOpen)
-        {
-            throw new InvalidOperationException("Serial port is not open.");
-        }
-
         if (buffer.IsEmpty)
         {
             return ValueTask.FromResult(0);
         }
 
-        var handle = _handle;
-        var readEvent = _readEvent;
-        if (handle == Kernel32Serial.INVALID_HANDLE_VALUE || readEvent == nint.Zero)
+        if (!TryEnterIo(isRead: true, out var handle, out var readEvent))
         {
-            throw new InvalidOperationException("Serial port handle is closed.");
+            throw new InvalidOperationException("Serial port is not open.");
         }
 
-        return ValueTask.FromResult(ReadOverlappedSync(handle, readEvent, buffer, cancellationToken));
+        try
+        {
+            return ValueTask.FromResult(ReadOverlappedSync(handle, readEvent, buffer, cancellationToken));
+        }
+        finally
+        {
+            ExitIo();
+        }
     }
 
     public async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
@@ -257,14 +319,22 @@ public sealed class Win32SerialTransport : ISerialTransport
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var handle = _handle;
-            var writeEvent = _writeEvent;
-            if (!_isOpen || handle == Kernel32Serial.INVALID_HANDLE_VALUE || writeEvent == nint.Zero)
+            if (!TryEnterIo(isRead: false, out var handle, out var writeEvent))
             {
                 throw new InvalidOperationException("Serial port handle is closed.");
             }
 
-            WriteOverlappedSync(handle, writeEvent, buffer, cancellationToken);
+            try
+            {
+                // Run blocking WaitForSingleObject off the caller/UI thread so flow-control stalls never freeze UI
+                await Task.Run(
+                    () => WriteOverlappedSync(handle, writeEvent, buffer, cancellationToken),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                ExitIo();
+            }
         }
         finally
         {
@@ -321,6 +391,7 @@ public sealed class Win32SerialTransport : ISerialTransport
     {
         await CloseAsync().ConfigureAwait(false);
         _writeLock.Dispose();
+        _allIoDrained.Dispose();
     }
 
     private static unsafe void CancelAllIo(nint handle)
@@ -337,49 +408,66 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         var overlapped = new Kernel32Serial.OVERLAPPED { hEvent = readEvent };
         using var pin = buffer.Pin();
-        using var cancelReg = ct.Register(() => Kernel32Serial.CancelIoEx(handle, null));
 
-        var ok = Kernel32Serial.ReadFile(
-            handle,
-            (byte*)pin.Pointer,
-            (uint)buffer.Length,
-            out var bytesRead,
-            &overlapped);
+        // Zero-allocation targeted CancelIoEx(&overlapped) so cancelling a read never aborts writes or modem watch
+        Volatile.Write(ref _readCancelTarget.Handle, handle);
+        Volatile.Write(ref _readCancelTarget.OverlappedPtr, (nint)(&overlapped));
+        using var cancelReg = ct.CanBeCanceled
+            ? ct.UnsafeRegister(static state => ((CancelTarget)state!).Cancel(), _readCancelTarget)
+            : default;
 
-        if (ok)
+        try
         {
-            return (int)bytesRead;
-        }
+            var ok = Kernel32Serial.ReadFile(
+                handle,
+                (byte*)pin.Pointer,
+                (uint)buffer.Length,
+                out var bytesRead,
+                &overlapped);
 
-        var err = Marshal.GetLastWin32Error();
-        if (err == Kernel32Serial.ERROR_IO_PENDING)
-        {
-            var waitResult = Kernel32Serial.WaitForSingleObject(readEvent, Kernel32Serial.INFINITE);
-            if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial read.");
-            }
-
-            if (Kernel32Serial.GetOverlappedResult(handle, &overlapped, out bytesRead, false))
+            if (ok)
             {
                 return (int)bytesRead;
             }
 
-            err = Marshal.GetLastWin32Error();
-        }
+            var err = Marshal.GetLastWin32Error();
+            if (err == Kernel32Serial.ERROR_IO_PENDING)
+            {
+                var waitResult = Kernel32Serial.WaitForSingleObject(readEvent, Kernel32Serial.INFINITE);
+                if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
+                {
+                    // Ensure kernel IRP is cancelled & drained before stack-allocated OVERLAPPED goes out of scope
+                    Kernel32Serial.CancelIoEx(handle, &overlapped);
+                    Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true);
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial read.");
+                }
 
-        if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
+                if (Kernel32Serial.GetOverlappedResult(handle, &overlapped, out bytesRead, false))
+                {
+                    return (int)bytesRead;
+                }
+
+                err = Marshal.GetLastWin32Error();
+            }
+
+            if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
+            {
+                throw new OperationCanceledException(ct);
+            }
+
+            var ex = new Win32Exception(err, $"Serial read failed on {PortName} (Win32 error {err}).");
+            if (IsDisconnectError(err))
+            {
+                RaiseDisconnectedOnce(ex);
+            }
+
+            throw ex;
+        }
+        finally
         {
-            throw new OperationCanceledException(ct);
+            Volatile.Write(ref _readCancelTarget.OverlappedPtr, nint.Zero);
+            Volatile.Write(ref _readCancelTarget.Handle, nint.Zero);
         }
-
-        var ex = new Win32Exception(err, $"Serial read failed on {PortName} (Win32 error {err}).");
-        if (IsDisconnectError(err))
-        {
-            RaiseDisconnectedOnce(ex);
-        }
-
-        throw ex;
     }
 
     private unsafe void WriteOverlappedSync(nint handle, nint writeEvent, ReadOnlyMemory<byte> buffer, CancellationToken ct)
@@ -387,7 +475,6 @@ public sealed class Win32SerialTransport : ISerialTransport
         var totalWritten = 0;
         using var pin = buffer.Pin();
         var basePtr = (byte*)pin.Pointer;
-        using var cancelReg = ct.Register(() => Kernel32Serial.CancelIoEx(handle, null));
 
         while (totalWritten < buffer.Length)
         {
@@ -397,32 +484,54 @@ public sealed class Win32SerialTransport : ISerialTransport
             var overlapped = new Kernel32Serial.OVERLAPPED { hEvent = writeEvent };
             var remaining = (uint)(buffer.Length - totalWritten);
 
-            var ok = Kernel32Serial.WriteFile(
-                handle,
-                basePtr + totalWritten,
-                remaining,
-                out var written,
-                &overlapped);
+            Volatile.Write(ref _writeCancelTarget.Handle, handle);
+            Volatile.Write(ref _writeCancelTarget.OverlappedPtr, (nint)(&overlapped));
+            using var cancelReg = ct.CanBeCanceled
+                ? ct.UnsafeRegister(static state => ((CancelTarget)state!).Cancel(), _writeCancelTarget)
+                : default;
 
-            if (!ok)
+            uint written;
+            try
             {
-                var err = Marshal.GetLastWin32Error();
-                if (err == Kernel32Serial.ERROR_IO_PENDING)
-                {
-                    var waitResult = Kernel32Serial.WaitForSingleObject(writeEvent, Kernel32Serial.INFINITE);
-                    if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
-                    {
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial write.");
-                    }
+                var ok = Kernel32Serial.WriteFile(
+                    handle,
+                    basePtr + totalWritten,
+                    remaining,
+                    out written,
+                    &overlapped);
 
-                    if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out written, false))
+                if (!ok)
+                {
+                    var err = Marshal.GetLastWin32Error();
+                    if (err == Kernel32Serial.ERROR_IO_PENDING)
                     {
-                        err = Marshal.GetLastWin32Error();
-                        if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && ct.IsCancellationRequested)
+                        var waitResult = Kernel32Serial.WaitForSingleObject(writeEvent, Kernel32Serial.INFINITE);
+                        if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
                         {
-                            throw new OperationCanceledException(ct);
+                            Kernel32Serial.CancelIoEx(handle, &overlapped);
+                            Kernel32Serial.GetOverlappedResult(handle, &overlapped, out _, true);
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), "WaitForSingleObject failed on serial write.");
                         }
 
+                        if (!Kernel32Serial.GetOverlappedResult(handle, &overlapped, out written, false))
+                        {
+                            err = Marshal.GetLastWin32Error();
+                            if (err == Kernel32Serial.ERROR_OPERATION_ABORTED && (ct.IsCancellationRequested || !_isOpen))
+                            {
+                                throw new OperationCanceledException(ct);
+                            }
+
+                            var ex = new Win32Exception(err, $"Serial write failed on {PortName} (Win32 error {err}).");
+                            if (IsDisconnectError(err))
+                            {
+                                RaiseDisconnectedOnce(ex);
+                            }
+
+                            throw ex;
+                        }
+                    }
+                    else
+                    {
                         var ex = new Win32Exception(err, $"Serial write failed on {PortName} (Win32 error {err}).");
                         if (IsDisconnectError(err))
                         {
@@ -432,16 +541,11 @@ public sealed class Win32SerialTransport : ISerialTransport
                         throw ex;
                     }
                 }
-                else
-                {
-                    var ex = new Win32Exception(err, $"Serial write failed on {PortName} (Win32 error {err}).");
-                    if (IsDisconnectError(err))
-                    {
-                        RaiseDisconnectedOnce(ex);
-                    }
-
-                    throw ex;
-                }
+            }
+            finally
+            {
+                Volatile.Write(ref _writeCancelTarget.OverlappedPtr, nint.Zero);
+                Volatile.Write(ref _writeCancelTarget.Handle, nint.Zero);
             }
 
             if (written == 0)
@@ -615,12 +719,13 @@ public sealed class Win32SerialTransport : ISerialTransport
 
     private static void ConfigureTimeouts(nint handle)
     {
-        // Tuned for both low-latency interactive packets (2ms inter-byte) and 12 Mbps full-buffer bursts
+        // Low-latency (2ms inter-byte, 12ms max continuous-stream flush => ~83+ Hz even at 115200 continuous stream)
+        // while still saturating 64KB chunks at multi-megabaud bursts (2–12 Mbps).
         var timeouts = new Kernel32Serial.COMMTIMEOUTS
         {
             ReadIntervalTimeout = 2,
             ReadTotalTimeoutMultiplier = 0,
-            ReadTotalTimeoutConstant = 100,
+            ReadTotalTimeoutConstant = 12,
             WriteTotalTimeoutMultiplier = 0,
             WriteTotalTimeoutConstant = 5000,
         };
