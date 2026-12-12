@@ -97,7 +97,8 @@ public sealed class VirtualTerminalControl : Control
     private int _currentSearchMatchIdx = -1;
 
     private const double LeftPadding = 10.0;
-    private const double TopPadding = 6.0;
+    private const double TopPadding = 4.0;
+    private const double BottomPadding = 3.0;
 
     public VirtualTerminalControl()
     {
@@ -529,8 +530,7 @@ public sealed class VirtualTerminalControl : Control
         }
 
         var visibleLines = GetVisibleLineCount();
-        var firstRow = Math.Clamp(_scrollOffsetRow, 0, Math.Max(0, totalLines - 1));
-        var lastRow = Math.Min(totalLines - 1, firstRow + visibleLines + 1);
+        var (firstRow, lastRow, startY) = ComputeViewportRows(totalLines, visibleLines, bounds.Height);
 
         var regularTypeface = _cachedRegularTypeface;
         var boldTypeface = _cachedBoldTypeface;
@@ -542,7 +542,7 @@ public sealed class VirtualTerminalControl : Control
             ? _searchMatches[_currentSearchMatchIdx]
             : -1;
 
-        var y = TopPadding;
+        var y = startY;
         for (var row = firstRow; row <= lastRow; row++)
         {
             if (y > bounds.Height)
@@ -1153,8 +1153,9 @@ public sealed class VirtualTerminalControl : Control
         }
 
         var textOriginX = LeftPadding;
-        var relRow = (int)Math.Floor((point.Y - TopPadding) / _lineHeight);
-        var row = Math.Clamp(_scrollOffsetRow + relRow, 0, total - 1);
+        var (firstRow, _, startY) = ComputeViewportRows(total, GetVisibleLineCount(), Bounds.Height);
+        var relRow = (int)Math.Floor((point.Y - startY) / _lineHeight);
+        var row = Math.Clamp(firstRow + relRow, 0, total - 1);
         var col = Math.Max(0, (int)Math.Round((point.X - textOriginX) / Math.Max(4.0, _charWidth)));
         return (row, col);
     }
@@ -1296,10 +1297,27 @@ public sealed class VirtualTerminalControl : Control
         return _isPaused ? _frozenLineCount : _ringBuffer.GetStats().Count;
     }
 
+    private (int FirstRow, int LastRow, double StartY) ComputeViewportRows(int totalLines, int visibleLines, double viewportHeight)
+    {
+        var maxOffset = Math.Max(0, totalLines - visibleLines);
+        if (totalLines > visibleLines && (_autoScroll || _scrollOffsetRow >= maxOffset))
+        {
+            var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, viewportHeight - BottomPadding) / _lineHeight);
+            var firstRow = Math.Max(0, totalLines - rowsNeeded);
+            var lastRow = totalLines - 1;
+            var startY = viewportHeight - BottomPadding - (lastRow - firstRow + 1) * _lineHeight;
+            return (firstRow, lastRow, startY);
+        }
+
+        var topRow = Math.Clamp(_scrollOffsetRow, 0, Math.Max(0, totalLines - 1));
+        var bottomRow = Math.Min(totalLines - 1, topRow + visibleLines + 1);
+        return (topRow, bottomRow, TopPadding);
+    }
+
     private int GetVisibleLineCount()
     {
         EnsureFontMetrics();
-        var usable = Math.Max(_lineHeight, Bounds.Height - TopPadding * 2);
+        var usable = Math.Max(_lineHeight, Bounds.Height - TopPadding - BottomPadding);
         return Math.Max(1, (int)Math.Floor(usable / _lineHeight));
     }
 
@@ -1320,7 +1338,7 @@ public sealed class VirtualTerminalControl : Control
             Brushes.White);
 
         _charWidth = Math.Max(5.0, probe.Width / 10.0);
-        _lineHeight = Math.Max(16.0, Math.Ceiling(probe.Height + 4.0));
+        _lineHeight = Math.Max(15.0, Math.Ceiling(probe.Height + 2.5));
         _metricsDirty = false;
     }
 
