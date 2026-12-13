@@ -93,8 +93,8 @@ public sealed partial class DisplaySettingsViewModel : ViewModelBase
         WordWrap = WordWrap,
         FilterOnlyMatching = FilterOnlyMatching,
         ShowTxInRx = ShowTxInRx,
-        TxMark = TxMark,
-        RxMark = RxMark,
+        TxMark = TxMark ?? string.Empty,
+        RxMark = RxMark ?? string.Empty,
         RefreshFpsCap = DisplaySettingCodec.RefreshCapLabelToValue(RefreshCap),
         RingBufferSizeMb = RingBufferSizeMb,
     };

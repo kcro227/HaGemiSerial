@@ -6,7 +6,7 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="7" Margin="12,10">
+    <StackPanel Name="DisplayRoot" Spacing="7" Margin="12,10">
       <TextBlock Text="{DynamicResource Loc.Display.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
       <!-- Display Options bound cleanly to DisplaySettingsViewModel -->
@@ -34,6 +34,14 @@
           <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                    Text="{Binding TimestampCustomTemplate}"
                    ToolTip.Tip="%h %m %s %f %Y %M %D" />
+        </Grid>
+        <Grid ColumnDefinitions="68,8,Auto,5,*"
+              DataContext="{Binding #DisplayRoot.((vm:MainWindowViewModel)DataContext).Appearance}"
+              x:DataType="features:AppearanceSettingsViewModel">
+          <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Display.TimestampColor}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ctrl:ColorSwatchPicker Grid.Column="2" HexColor="{Binding TimestampColorHex}" FallbackHex="#6A9955" AllowEmpty="True" />
+          <TextBox Grid.Column="4" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                   Text="{Binding TimestampColorHex}" PlaceholderText="#6A9955" />
         </Grid>
 
         <CheckBox IsChecked="{Binding ShowGapMarker}" Content="{DynamicResource Loc.Display.GapMarker}" />

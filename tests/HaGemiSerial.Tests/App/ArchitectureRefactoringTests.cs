@@ -1,4 +1,6 @@
 using System.Text;
+using Avalonia.Media;
+using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core.Abstractions;
@@ -257,5 +259,79 @@ public sealed class ArchitectureRefactoringTests
         var exported = TerminalSearchEngine.ExportVt100ScreenText(vt);
         Assert.Contains("Line 1", exported);
         Assert.Contains("Error 42", exported);
+    }
+
+    [Fact]
+    public async Task DisplayMarksAndTimestampColor_UpdateCurrentSettingsAndNotifyImmediately()
+    {
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-display-live-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true },
+            ]);
+
+            var observedTxMarks = new List<string>();
+            var observedRxMarks = new List<string>();
+            var observedTsColors = new List<string>();
+            void Handler(object? _, EventArgs __)
+            {
+                observedTxMarks.Add(ws.CurrentSettings.TxMark);
+                observedRxMarks.Add(ws.CurrentSettings.RxMark);
+                observedTsColors.Add(ws.CurrentSettings.TimestampColorHex);
+            }
+
+            ThemeService.ThemeUpdated += Handler;
+            try
+            {
+                ws.Display.TxMark = "[T]";
+                ws.Display.RxMark = "[R]";
+                ws.Appearance.TimestampColorHex = "#FF8C42";
+            }
+            finally
+            {
+                ThemeService.ThemeUpdated -= Handler;
+            }
+
+            Assert.Equal("[T]", ws.CurrentSettings.TxMark);
+            Assert.Equal("[R]", ws.CurrentSettings.RxMark);
+            Assert.Equal("#FF8C42", ws.CurrentSettings.TimestampColorHex);
+            Assert.Contains("[T]", observedTxMarks);
+            Assert.Contains("[R]", observedRxMarks);
+            Assert.Contains("#FF8C42", observedTsColors);
+
+            // Clearing to empty should persist cleanly without turning into null
+            ws.Display.TxMark = string.Empty;
+            ws.Appearance.TimestampColorHex = string.Empty;
+            ws.SaveAllSettings();
+
+            var reloaded = new AppConfigStore(profile.FullName).Load();
+            Assert.Equal(string.Empty, reloaded.TxMark);
+            Assert.Equal("[R]", reloaded.RxMark);
+            Assert.Equal(string.Empty, reloaded.TimestampColorHex);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void VirtualTerminalControl_ResolveAdaptiveColor_HonorsCustomTimestampColorsInDarkAndLightThemes()
+    {
+        // Custom colors must be honored in both dark and light themes (including bright custom hues)
+        Assert.Equal(Color.Parse("#FF8C42"), VirtualTerminalControl.ResolveAdaptiveColor("#FF8C42", "#6A9955", isDark: true, darkDefaultHex: "#6A9955"));
+        Assert.Equal(Color.Parse("#FFD700"), VirtualTerminalControl.ResolveAdaptiveColor("#FFD700", "#2D7A31", isDark: false, darkDefaultHex: "#6A9955"));
+
+        // Untouched dark default adapts automatically to light theme fallback
+        Assert.Equal(Color.Parse("#2D7A31"), VirtualTerminalControl.ResolveAdaptiveColor("#6A9955", "#2D7A31", isDark: false, darkDefaultHex: "#6A9955"));
+
+        // Empty or incomplete hex input falls back cleanly to theme default
+        Assert.Equal(Color.Parse("#6A9955"), VirtualTerminalControl.ResolveAdaptiveColor("", "#6A9955", isDark: true, darkDefaultHex: "#6A9955"));
+        Assert.Equal(Color.Parse("#2D7A31"), VirtualTerminalControl.ResolveAdaptiveColor("#FF", "#2D7A31", isDark: false, darkDefaultHex: "#6A9955"));
     }
 }

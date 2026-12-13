@@ -406,6 +406,22 @@ public sealed partial class VirtualTerminalControl : Control
         _metricsDirty = false;
     }
 
+    public static Color ResolveAdaptiveColor(string? hex, string themeFallbackHex, bool isDark, string darkDefaultHex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return Color.Parse(themeFallbackHex);
+        }
+
+        var trimmed = hex.Trim();
+        if (!isDark && string.Equals(trimmed, darkDefaultHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return Color.Parse(themeFallbackHex);
+        }
+
+        return Color.TryParse(trimmed, out var parsed) ? parsed : Color.Parse(themeFallbackHex);
+    }
+
     private SolidColorBrush GetAdaptiveBrush(string? hex, string themeFallbackHex, bool isDark, string darkDefaultHex)
     {
         if (string.IsNullOrWhiteSpace(hex))
@@ -414,21 +430,9 @@ public sealed partial class VirtualTerminalControl : Control
         }
 
         var trimmed = hex.Trim();
-        if (!isDark)
+        if (!isDark && string.Equals(trimmed, darkDefaultHex, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(trimmed, darkDefaultHex, StringComparison.OrdinalIgnoreCase))
-            {
-                return GetCachedBrush(themeFallbackHex, themeFallbackHex);
-            }
-
-            if (Color.TryParse(trimmed, out var parsed))
-            {
-                var luma = (0.299 * parsed.R + 0.587 * parsed.G + 0.114 * parsed.B) / 255.0;
-                if (luma > 0.78)
-                {
-                    return GetCachedBrush(themeFallbackHex, themeFallbackHex);
-                }
-            }
+            return GetCachedBrush(themeFallbackHex, themeFallbackHex);
         }
 
         return GetCachedBrush(trimmed, themeFallbackHex);
@@ -453,10 +457,19 @@ public sealed partial class VirtualTerminalControl : Control
         var key = string.IsNullOrWhiteSpace(hex) ? fallbackHex : hex.Trim();
         if (_brushCache.TryGetValue(key, out var cached)) return cached;
 
+        if (!Color.TryParse(key, out var parsed))
+        {
+            if (!string.Equals(key, fallbackHex, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetCachedBrush(fallbackHex, fallbackHex);
+            }
+
+            parsed = Color.Parse("#E7E7E7");
+        }
+
         if (_brushCache.Count >= 512) _brushCache.Clear();
 
-        var color = Color.TryParse(key, out var parsed) ? parsed : Color.Parse(fallbackHex);
-        var brush = new SolidColorBrush(color);
+        var brush = new SolidColorBrush(parsed);
         _brushCache[key] = brush;
         return brush;
     }

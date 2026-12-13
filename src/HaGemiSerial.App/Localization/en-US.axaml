@@ -131,6 +131,7 @@
   <sys:String x:Key="Loc.Display.Timestamp">Timestamp</sys:String>
   <sys:String x:Key="Loc.Display.TimestampFormat">Time Format</sys:String>
   <sys:String x:Key="Loc.Display.TimestampTemplate">Template</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampColor">Time Color</sys:String>
   <sys:String x:Key="Loc.Display.GapMarker">Gap Marker</sys:String>
   <sys:String x:Key="Loc.Display.FramingReason">Frame Reason</sys:String>
   <sys:String x:Key="Loc.Display.ShowTxInRx">Echo TX in RX</sys:String>

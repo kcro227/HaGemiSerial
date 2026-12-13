@@ -132,6 +132,8 @@ public static class ThemeService
 
     public static event EventHandler? ThemeUpdated;
 
+    public static void NotifyThemeUpdated() => ThemeUpdated?.Invoke(null, EventArgs.Empty);
+
     public static (Color Accent, Color Hover, Color Focus) ResolveAccentTriplet(AppSettings settings)
     {
         if (string.Equals(settings.AccentPreset, "TechBlue", StringComparison.Ordinal) && !settings.IsDarkTheme)

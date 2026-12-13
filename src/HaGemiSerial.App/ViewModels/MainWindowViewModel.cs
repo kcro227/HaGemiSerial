@@ -70,7 +70,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Highlights = new HighlightRulesViewModel(
             _services.HighlightEngine,
             _services.ToastService,
-            () => ThemeService.ApplyTheme(_settings, _hostWindow),
+            ThemeService.NotifyThemeUpdated,
             SaveSettingsQuietly);
 
         QuickCommandsPanel = new QuickCommandsViewModel(
@@ -85,7 +85,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             ScheduleDeferredSettingsSave);
 
         Display = new DisplaySettingsViewModel(
-            onDisplayOptionsChanged: () => { ScheduleDeferredSettingsSave(); ThemeService.ApplyTheme(_settings, _hostWindow); },
+            onDisplayOptionsChanged: ApplyAndNotifyDisplayOptions,
             onShowTimestampChanged: value => { foreach (var s in Sessions) s.ShowTimestamp = value; },
             onRefreshCapChanged: () => { _lastTerminalRenderTimestamp = 0; SyncSessionRefreshMode(); SaveSettingsQuietly(); },
             onRingBufferSizeChanged: SaveSettingsQuietly);
@@ -98,7 +98,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             () => _settings,
             customThemes => _settings = _settings with { CustomThemes = customThemes },
             ExportAllSettingsToFileAsync,
-            ImportAllSettingsFromFileAsync);
+            ImportAllSettingsFromFileAsync,
+            ApplyAndNotifyTerminalStyle);
 
         // Compose extensible RX frame processing pipeline
         var processors = new List<ISessionFrameProcessor>
@@ -948,6 +949,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (_isApplyingSettings) return;
         _settings = Appearance.ApplyTo(_settings);
         ThemeService.ApplyTheme(_settings, _hostWindow);
+    }
+
+    private void ApplyAndNotifyTerminalStyle()
+    {
+        if (_isApplyingSettings) return;
+        _settings = Appearance.ApplyTo(_settings);
+        ThemeService.NotifyThemeUpdated();
+    }
+
+    private void ApplyAndNotifyDisplayOptions()
+    {
+        if (_isApplyingSettings) return;
+        _settings = Display.ApplyTo(_settings);
+        ScheduleDeferredSettingsSave();
+        ThemeService.NotifyThemeUpdated();
     }
 
     private void SaveSettingsQuietly()

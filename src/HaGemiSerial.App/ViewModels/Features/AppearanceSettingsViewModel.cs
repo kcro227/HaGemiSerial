@@ -18,6 +18,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     private readonly IToastService _toastService;
     private readonly IDialogService _dialogService;
     private readonly Action _applyTheme;
+    private readonly Action _applyTerminalStyle;
     private readonly Action _saveSettings;
     private readonly Func<AppSettings> _getCurrentSettings;
     private readonly Action<List<CustomThemeDefinition>> _updateCustomThemes;
@@ -50,11 +51,13 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         Func<AppSettings> getCurrentSettings,
         Action<List<CustomThemeDefinition>> updateCustomThemes,
         Func<string, Task> exportAllSettings,
-        Func<string, Task> importAllSettings)
+        Func<string, Task> importAllSettings,
+        Action? applyTerminalStyle = null)
     {
         _toastService = toastService;
         _dialogService = dialogService;
         _applyTheme = applyTheme;
+        _applyTerminalStyle = applyTerminalStyle ?? applyTheme;
         _saveSettings = saveSettings;
         _getCurrentSettings = getCurrentSettings;
         _updateCustomThemes = updateCustomThemes;
@@ -171,12 +174,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         CustomSidebarHex = CustomSidebarHex,
         CustomEditorHex = CustomEditorHex,
         CustomTitlebarHex = CustomTitlebarHex,
-        RxColorHex = RxColorHex,
-        TxColorHex = TxColorHex,
-        SysColorHex = SysColorHex,
-        TimestampColorHex = TimestampColorHex,
-        RxMarkColorHex = RxMarkColorHex,
-        TxMarkColorHex = TxMarkColorHex,
+        RxColorHex = RxColorHex ?? string.Empty,
+        TxColorHex = TxColorHex ?? string.Empty,
+        SysColorHex = SysColorHex ?? string.Empty,
+        TimestampColorHex = TimestampColorHex ?? string.Empty,
+        RxMarkColorHex = RxMarkColorHex ?? string.Empty,
+        TxMarkColorHex = TxMarkColorHex ?? string.Empty,
         BackdropMode = SelectedBackdropMode,
         BackgroundImagePath = BackgroundImagePath,
         BackgroundImageOpacity = BackgroundImageOpacity,
@@ -264,12 +267,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnCustomSidebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnCustomEditorHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnCustomTitlebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnRxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnTxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnSysColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnTimestampColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnRxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnTxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    partial void OnRxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnSysColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTimestampColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnRxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
     partial void OnSelectedBackdropModeChanged(AppBackdropMode value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
 
     partial void OnBackgroundImagePathChanged(string value)
@@ -291,7 +294,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnPanelGlassOpacityChanged(double value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnUiFontFamilyChanged(string value) { if (!_suppressNotifications) _applyTheme(); }
     partial void OnTerminalFontFamilyChanged(string value) { if (!_suppressNotifications) _applyTheme(); }
-    partial void OnTerminalFontSizeChanged(double value) { if (!_suppressNotifications) _applyTheme(); }
+    partial void OnTerminalFontSizeChanged(double value) { if (!_suppressNotifications) _applyTerminalStyle(); }
 
     [RelayCommand]
     public void ToggleTheme() => IsDarkTheme = !IsDarkTheme;

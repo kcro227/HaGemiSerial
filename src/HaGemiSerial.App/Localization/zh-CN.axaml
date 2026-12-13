@@ -131,6 +131,7 @@
   <sys:String x:Key="Loc.Display.Timestamp">时间戳</sys:String>
   <sys:String x:Key="Loc.Display.TimestampFormat">时间戳格式</sys:String>
   <sys:String x:Key="Loc.Display.TimestampTemplate">模板</sys:String>
+  <sys:String x:Key="Loc.Display.TimestampColor">时间戳颜色</sys:String>
   <sys:String x:Key="Loc.Display.GapMarker">间隔标记</sys:String>
   <sys:String x:Key="Loc.Display.FramingReason">断帧标记</sys:String>
   <sys:String x:Key="Loc.Display.ShowTxInRx">收发都显示</sys:String>
