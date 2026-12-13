@@ -258,6 +258,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public string StatusConfigText => IsConnected ? $" · {BuildCurrentSettings().ToShortSummary()}" : string.Empty;
 
     public bool IsMockPort => SelectedPort?.IsMock == true;
+    public bool IsRtsManualControlEnabled => FlowControl != SerialFlowControl.RtsCts;
     public bool IsCustomBaudSelected => SelectedBaudPreset == "自定义…";
     public string TabDisplayLabel => IsDraft
         ? (LocalizationService.IsChinese ? "新建连接" : "New connection")
@@ -326,6 +327,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     partial void OnDataBitsChanged(int value) { OnPropertyChanged(nameof(DraftDataBits)); UpdateTitleAndSummaries(); }
     partial void OnParityChanged(SerialParity value) => UpdateTitleAndSummaries();
     partial void OnStopBitsChanged(SerialStopBits value) { OnPropertyChanged(nameof(DraftStopBits)); UpdateTitleAndSummaries(); }
+    partial void OnFlowControlChanged(SerialFlowControl value)
+    {
+        OnPropertyChanged(nameof(IsRtsManualControlEnabled));
+        UpdateTitleAndSummaries();
+    }
     partial void OnMockPresetChanged(MockThroughputPreset value) => UpdateTitleAndSummaries();
     partial void OnFramingModeChanged(FramingMode value) => ApplyFramingLive();
     partial void OnFramingTimeoutMsChanged(int value) => ApplyFramingLive();

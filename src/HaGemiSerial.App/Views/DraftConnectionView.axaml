@@ -98,7 +98,7 @@
           </WrapPanel>
           <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
             <CheckBox Classes="signal" Content="DTR" IsChecked="{Binding DtrEnabled}" />
-            <CheckBox Classes="signal" Content="RTS" IsChecked="{Binding RtsEnabled}" />
+            <CheckBox Classes="signal" Content="RTS" IsChecked="{Binding RtsEnabled}" IsEnabled="{Binding IsRtsManualControlEnabled}" />
           </StackPanel>
         </StackPanel>
         <TextBlock Text="{Binding DraftSummary}" FontSize="12" MinHeight="14.4" TextWrapping="Wrap"

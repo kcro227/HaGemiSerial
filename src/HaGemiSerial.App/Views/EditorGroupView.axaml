@@ -30,7 +30,7 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
   </UserControl.Styles>
-  <Panel Background="{DynamicResource Brush.BgDeep}" ClipToBounds="False">
+  <Panel Background="Transparent" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*" Margin="0">
       <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
       <Border Classes="editor-group-toolbar" Classes.focused-pane="{Binding ShowFocusedPaneAccent}" Padding="4,0"

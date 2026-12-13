@@ -268,8 +268,11 @@
 
             <!-- Signal Lines (DTR/RTS + CTS/DSR/DCD/RI) -->
             <StackPanel Orientation="Horizontal" Spacing="16">
-              <CheckBox Classes="sidebar-option" IsChecked="{Binding DtrEnabled}" Content="DTR" Margin="0" />
-              <CheckBox Classes="sidebar-option" IsChecked="{Binding RtsEnabled}" Content="RTS" Margin="0" />
+              <CheckBox Classes="sidebar-option" IsChecked="{Binding DtrEnabled}" Content="DTR" Margin="0"
+                        ToolTip.Tip="数据终端就绪（部分 USB-CDC/MCU 需勾选 DTR 才发送数据）" />
+              <CheckBox Classes="sidebar-option" IsChecked="{Binding RtsEnabled}" Content="RTS" Margin="0"
+                        IsEnabled="{Binding IsRtsManualControlEnabled}"
+                        ToolTip.Tip="请求发送（硬件流控下由驱动自动拉高；流控为无时若设备监听 RTS 需手动勾选）" />
             </StackPanel>
             <UniformGrid Columns="4">
               <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="4,4" Margin="2">
