@@ -370,10 +370,12 @@
             <Border Name="SharedTxCard" Grid.Row="2"
                     IsVisible="{Binding ShowSharedTxPane}"
                     Height="{Binding ToolbarSession.TxCardHeight}"
-                    Background="{DynamicResource Brush.BgEditor}"
-                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
-                    CornerRadius="10" ClipToBounds="True" MinHeight="34">
-              <Grid RowDefinitions="Auto,*" DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel">
+                    CornerRadius="10" MinHeight="34">
+              <Panel>
+                <!-- Layer 0: Clipped content surface (1px inset keeps opaque TX header bar strictly inside rounded corners) -->
+                <Border Background="{DynamicResource Brush.BgEditor}"
+                        CornerRadius="10" Padding="1" ClipToBounds="True">
+                  <Grid RowDefinitions="Auto,*" DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel">
                 <!-- TX Toolbar Header -->
                 <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
@@ -500,6 +502,12 @@
                   </TextBox>
                 </Grid>
               </Grid>
+                </Border>
+                <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque TX header never erases the 10px corner arcs -->
+                <Border CornerRadius="10" BorderThickness="1"
+                        BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                        Background="Transparent" IsHitTestVisible="False" />
+              </Panel>
             </Border>
 
             <!-- Floating Send History Popover (targets focused ToolbarSession) -->
