@@ -96,7 +96,7 @@ public sealed class SerialPlotterControl : Control
         if (_snapshot.Count == 0)
         {
             var hint = new FormattedText(
-                "等待波形数值（支持 key:val / key=val / CSV，如 temp:25.4, hum:60.1）",
+                "等待波形数值（点击右上角「提取规则」可自定义正则、分隔符列或二进制偏移提取）",
                 CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight,
                 MonoTypeface,

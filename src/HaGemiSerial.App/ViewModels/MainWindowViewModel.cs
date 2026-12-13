@@ -10,6 +10,7 @@ using HaGemiSerial.App.ViewModels.Features;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Plotting;
 using HaGemiSerial.Core.Sessions;
 
 namespace HaGemiSerial.App.ViewModels;
@@ -24,6 +25,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly DispatcherTimer _sidebarSettingsSaveTimer;
     private readonly IReadOnlyList<ISessionFrameProcessor> _frameProcessors;
+    private readonly PlotExtractorEngine _plotExtractorEngine = new();
 
     private Window? _hostWindow;
     private EventHandler? _hostWindowOpened;
@@ -75,6 +77,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             SaveSettingsQuietly,
             _services.DialogService);
 
+        PlotExtractorPanel = new PlotExtractorViewModel(
+            _plotExtractorEngine,
+            SaveSettingsQuietly);
+
         Display = new DisplaySettingsViewModel(
             onDisplayOptionsChanged: () => { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); },
             onShowTimestampChanged: value => { foreach (var s in Sessions) s.ShowTimestamp = value; },
@@ -95,7 +101,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         var processors = new List<ISessionFrameProcessor>
         {
             new ProtocolParserFrameProcessor(_services.ProtocolParser, Protocols.OnParsedFrameReceived),
-            new PlotterTextFrameProcessor(),
+            new PlotterTextFrameProcessor(_plotExtractorEngine),
             new AutoResponderFrameProcessor(_services.AutoResponder),
         };
         processors.AddRange(_services.CustomFrameProcessors);
@@ -117,6 +123,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Display.LoadFrom(_settings);
         Highlights.LoadFrom(_settings);
         QuickCommandsPanel.LoadFrom(_settings.QuickCommands);
+        PlotExtractorPanel.LoadFrom(_settings.PlotExtractor);
         Protocols.LoadFrom(_settings);
 
         foreach (var h in _settings.SendHistory)
@@ -196,6 +203,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public DisplaySettingsViewModel Display { get; }
     public HighlightRulesViewModel Highlights { get; }
     public QuickCommandsViewModel QuickCommandsPanel { get; }
+    public PlotExtractorViewModel PlotExtractorPanel { get; }
     public ProtocolsViewModel Protocols { get; }
 
     private int _nextGroupSeq;
@@ -720,6 +728,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             foreach (var h in imported.SendHistory) SendHistory.Add(h);
 
             QuickCommandsPanel.LoadFrom(imported.QuickCommands);
+            PlotExtractorPanel.LoadFrom(imported.PlotExtractor);
             Protocols.LoadFrom(imported);
             Highlights.LoadFrom(imported);
         }
@@ -918,6 +927,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 HighlightRuleGroups = Highlights.ExportGroupModels(),
                 HighlightRules = Highlights.ExportFlatModels(),
                 QuickCommands = QuickCommandsPanel.ExportModels(),
+                PlotExtractor = PlotExtractorPanel.BuildConfig(),
                 AutoReplyRules = Protocols.ExportAutoReplyModels(),
                 SendHistory = [.. SendHistory],
             };

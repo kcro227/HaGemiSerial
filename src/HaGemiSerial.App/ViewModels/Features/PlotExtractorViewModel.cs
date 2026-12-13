@@ -1,0 +1,248 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.Core.Plotting;
+
+namespace HaGemiSerial.App.ViewModels.Features;
+
+/// <summary>
+/// Owns user-customizable waveform extraction rules (Auto, Regex, Delimiter columns, Binary/HEX offsets)
+/// with live validation, one-click presets, and real-time sample test preview.
+/// </summary>
+public sealed partial class PlotExtractorViewModel : ViewModelBase
+{
+    public static string[] ModeOptions { get; } =
+    [
+        "智能自动 (key=val / CSV)",
+        "正则表达式 (Regex)",
+        "分隔符按列 (Delimiter)",
+        "二进制偏移 (Binary HEX)",
+    ];
+
+    private readonly PlotExtractorEngine _engine;
+    private readonly Action _saveSettings;
+    private bool _suppressApply;
+
+    public PlotExtractorViewModel(PlotExtractorEngine engine, Action saveSettings)
+    {
+        _engine = engine;
+        _saveSettings = saveSettings;
+        RecomputeTestPreview();
+    }
+
+    [ObservableProperty] private int _selectedModeIndex;
+    [ObservableProperty] private string _keyFilter = string.Empty;
+    [ObservableProperty] private string _regexPattern = @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)";
+    [ObservableProperty] private string _delimiter = ",";
+    [ObservableProperty] private string _columnIndices = "0, 1";
+    [ObservableProperty] private string _channelNames = string.Empty;
+    [ObservableProperty] private string _binaryHeaderHex = string.Empty;
+    [ObservableProperty] private string _binaryFieldSpec = "CH1@0:f32le, CH2@4:f32le";
+    [ObservableProperty] private string _scaleText = "1";
+    [ObservableProperty] private string _offsetText = "0";
+    [ObservableProperty] private string _testSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
+    [ObservableProperty] private string _validationError = string.Empty;
+    [ObservableProperty] private string _testPreviewText = string.Empty;
+
+    public bool IsAutoMode => SelectedModeIndex == (int)PlotExtractMode.Auto;
+    public bool IsRegexMode => SelectedModeIndex == (int)PlotExtractMode.Regex;
+    public bool IsDelimiterMode => SelectedModeIndex == (int)PlotExtractMode.Delimiter;
+    public bool IsBinaryMode => SelectedModeIndex == (int)PlotExtractMode.Binary;
+    public bool HasValidationError => !string.IsNullOrEmpty(ValidationError);
+
+    public void LoadFrom(PlotExtractorConfig? config)
+    {
+        var cfg = config ?? new PlotExtractorConfig();
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = Math.Clamp((int)cfg.Mode, 0, ModeOptions.Length - 1);
+            KeyFilter = cfg.KeyFilter ?? string.Empty;
+            RegexPattern = string.IsNullOrWhiteSpace(cfg.RegexPattern)
+                ? @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)"
+                : cfg.RegexPattern;
+            Delimiter = string.IsNullOrEmpty(cfg.Delimiter) ? "," : cfg.Delimiter;
+            ColumnIndices = string.IsNullOrWhiteSpace(cfg.ColumnIndices) ? "0, 1" : cfg.ColumnIndices;
+            ChannelNames = cfg.ChannelNames ?? string.Empty;
+            BinaryHeaderHex = cfg.BinaryHeaderHex ?? string.Empty;
+            BinaryFieldSpec = string.IsNullOrWhiteSpace(cfg.BinaryFieldSpec)
+                ? "CH1@0:f32le, CH2@4:f32le"
+                : cfg.BinaryFieldSpec;
+            ScaleText = cfg.Scale.ToString(CultureInfo.InvariantCulture);
+            OffsetText = cfg.Offset.ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        ApplyAndPersist(save: false);
+    }
+
+    public PlotExtractorConfig BuildConfig()
+    {
+        var scale = double.TryParse(ScaleText, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && double.IsFinite(s)
+            ? s
+            : 1.0;
+        var offset = double.TryParse(OffsetText, NumberStyles.Float, CultureInfo.InvariantCulture, out var o) && double.IsFinite(o)
+            ? o
+            : 0.0;
+
+        return new PlotExtractorConfig
+        {
+            Mode = (PlotExtractMode)Math.Clamp(SelectedModeIndex, 0, 3),
+            KeyFilter = KeyFilter?.Trim() ?? string.Empty,
+            RegexPattern = RegexPattern ?? string.Empty,
+            Delimiter = string.IsNullOrEmpty(Delimiter) ? "," : Delimiter,
+            ColumnIndices = ColumnIndices?.Trim() ?? string.Empty,
+            ChannelNames = ChannelNames?.Trim() ?? string.Empty,
+            BinaryHeaderHex = BinaryHeaderHex?.Trim() ?? string.Empty,
+            BinaryFieldSpec = BinaryFieldSpec?.Trim() ?? string.Empty,
+            Scale = scale,
+            Offset = offset,
+        };
+    }
+
+    [RelayCommand]
+    public void ApplyPresetAuto()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Auto;
+            KeyFilter = "TEMP, VOLT";
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
+    [RelayCommand]
+    public void ApplyPresetRegex()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Regex;
+            RegexPattern = @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)";
+            ChannelNames = string.Empty;
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
+    [RelayCommand]
+    public void ApplyPresetDelimiter()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Delimiter;
+            Delimiter = ",";
+            ColumnIndices = "1, 2";
+            ChannelNames = "Pitch, Roll";
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = "IMU,12.34,-5.67,98.1";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
+    [RelayCommand]
+    public void ApplyPresetBinary()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Binary;
+            BinaryHeaderHex = "AA 55";
+            BinaryFieldSpec = "Temp@2:i16le*0.01, Volt@4:u16le*0.001";
+            TestSampleInput = "AA 55 EE 09 E5 0C";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
+    partial void OnSelectedModeIndexChanged(int value)
+    {
+        NotifyModeProperties();
+        if (!_suppressApply) ApplyAndPersist(save: true);
+    }
+
+    partial void OnKeyFilterChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnRegexPatternChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnDelimiterChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnColumnIndicesChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnChannelNamesChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnBinaryHeaderHexChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnBinaryFieldSpecChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnScaleTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnOffsetTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnTestSampleInputChanged(string value) => RecomputeTestPreview();
+
+    private void NotifyModeProperties()
+    {
+        OnPropertyChanged(nameof(IsAutoMode));
+        OnPropertyChanged(nameof(IsRegexMode));
+        OnPropertyChanged(nameof(IsDelimiterMode));
+        OnPropertyChanged(nameof(IsBinaryMode));
+    }
+
+    private void ApplyAndPersist(bool save)
+    {
+        var cfg = BuildConfig();
+        ValidationError = _engine.UpdateConfig(cfg) ?? string.Empty;
+        OnPropertyChanged(nameof(HasValidationError));
+        RecomputeTestPreview(cfg);
+        if (save)
+        {
+            _saveSettings();
+        }
+    }
+
+    private void RecomputeTestPreview(PlotExtractorConfig? config = null)
+    {
+        var cfg = config ?? BuildConfig();
+        var (points, err) = PlotExtractorEngine.TestExtract(cfg, TestSampleInput);
+        if (!string.IsNullOrEmpty(err))
+        {
+            TestPreviewText = err;
+            return;
+        }
+
+        if (points.Count == 0)
+        {
+            TestPreviewText = "无匹配数值";
+            return;
+        }
+
+        TestPreviewText = "→ " + string.Join("  ", points.Select(p =>
+            string.Create(CultureInfo.InvariantCulture, $"{p.Name}={p.Value:G6}")));
+    }
+}

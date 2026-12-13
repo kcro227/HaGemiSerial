@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              xmlns:views="using:HaGemiSerial.App.Views"
              x:Class="HaGemiSerial.App.Views.EditorGroupView"
@@ -162,14 +163,127 @@
               </Grid>
             </Border>
 
-            <!-- Native Skia Real-Time Multi-Channel Waveform Plotter -->
-            <Border Grid.Row="1" Classes="anim-slide-down" IsVisible="{Binding IsPlotterOpen}" Height="168"
+            <!-- Native Skia Real-Time Multi-Channel Waveform Plotter + Collapsible Custom Extractor Config -->
+            <Border Grid.Row="1" Classes="anim-slide-down" IsVisible="{Binding IsPlotterOpen}"
                     Background="{DynamicResource Brush.BgCardDark}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
-              <Grid>
-                <ctrl:SerialPlotterControl Name="PlotterControl" />
-                <Button Classes="ghost" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0"
-                        Padding="6,1" FontSize="10.5" Content="清空波形" Command="{Binding ClearPlotterCommand}" />
+              <Grid RowDefinitions="Auto,168">
+                <!-- Collapsible Custom Extraction Rule Bar -->
+                <Border Grid.Row="0" IsVisible="{Binding IsPlotterConfigOpen}"
+                        Background="{DynamicResource Brush.BgSidebar}"
+                        BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                        Padding="8,6">
+                  <StackPanel Spacing="5"
+                              DataContext="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel}"
+                              x:DataType="features:PlotExtractorViewModel">
+                    <!-- Row 1: Extraction Mode + One-Click Presets + Status -->
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
+                      <TextBlock Text="提取模式" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <ComboBox Classes="compact" Width="178" Margin="0,0,8,0"
+                                ItemsSource="{x:Static features:PlotExtractorViewModel.ModeOptions}"
+                                SelectedIndex="{Binding SelectedModeIndex}" />
+                      <TextBlock Text="预设:" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,4,0" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
+                              Content="KEY=VAL" Command="{Binding ApplyPresetAutoCommand}" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
+                              Content="正则" Command="{Binding ApplyPresetRegexCommand}" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
+                              Content="CSV列" Command="{Binding ApplyPresetDelimiterCommand}" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,8,0" FontSize="10.5"
+                              Content="二进制" Command="{Binding ApplyPresetBinaryCommand}" />
+                      <TextBlock Text="✓ 规则生效" FontSize="11" Foreground="#89D185" VerticalAlignment="Center"
+                                 IsVisible="{Binding !HasValidationError}" />
+                      <TextBlock Text="{Binding ValidationError}" FontSize="11" Foreground="#F14C4C"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                                 IsVisible="{Binding HasValidationError}" />
+                    </WrapPanel>
+
+                    <!-- Row 2A: Auto Mode Options -->
+                    <Grid ColumnDefinitions="Auto,*,Auto,58,Auto,58" IsVisible="{Binding IsAutoMode}">
+                      <TextBlock Grid.Column="0" Text="通道过滤" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding KeyFilter}" PlaceholderText="可选，逗号分隔（如 TEMP, VOLT；留空提取全部）" />
+                      <TextBlock Grid.Column="2" Text="缩放" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,4,0" />
+                      <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding ScaleText}" />
+                      <TextBlock Grid.Column="4" Text="偏移" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,4,0" />
+                      <TextBox Grid.Column="5" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                               Text="{Binding OffsetText}" />
+                    </Grid>
+
+                    <!-- Row 2B: Regex Mode Options -->
+                    <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsRegexMode}">
+                      <TextBlock Grid.Column="0" Text="正则" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding RegexPattern}" PlaceholderText="支持命名组 (?&lt;temp&gt;\d+) 或编号捕获组" />
+                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
+                               PlaceholderText="可选，编号组依次命名（如 温度,电压）" />
+                    </Grid>
+
+                    <!-- Row 2C: Delimiter Column Mode Options -->
+                    <Grid ColumnDefinitions="Auto,46,Auto,90,Auto,*" IsVisible="{Binding IsDelimiterMode}">
+                      <TextBlock Grid.Column="0" Text="分隔符" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding Delimiter}" ToolTip.Tip="支持逗号、空格、\t 等" />
+                      <TextBlock Grid.Column="2" Text="列索引" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding ColumnIndices}" PlaceholderText="0, 1" ToolTip.Tip="从 0 开始，逗号分隔" />
+                      <TextBlock Grid.Column="4" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <TextBox Grid.Column="5" Classes="compact" Text="{Binding ChannelNames}"
+                               PlaceholderText="可选，如 Pitch, Roll" />
+                    </Grid>
+
+                    <!-- Row 2D: Binary / HEX Offset Mode Options -->
+                    <Grid ColumnDefinitions="Auto,96,Auto,*" IsVisible="{Binding IsBinaryMode}">
+                      <TextBlock Grid.Column="0" Text="帧头HEX" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding BinaryHeaderHex}" PlaceholderText="AA 55 可选" />
+                      <TextBlock Grid.Column="2" Text="字段定义" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                               Text="{Binding BinaryFieldSpec}"
+                               PlaceholderText="名称@偏移:类型[*缩放][+偏移]，如 Temp@2:i16le*0.01, Volt@4:u16le*0.001" />
+                    </Grid>
+
+                    <!-- Row 3: Live Sample Test & Extraction Preview -->
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Grid.Column="0" Text="测试样本" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding TestSampleInput}" PlaceholderText="粘贴一行串口日志或 HEX 帧实时验证提取结果…" />
+                      <TextBlock Grid.Column="2" Text="{Binding TestPreviewText}"
+                                 FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                                 Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center"
+                                 MaxWidth="280" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- Skia Waveform Canvas + Floating Micro Controls -->
+                <Grid Grid.Row="1">
+                  <ctrl:SerialPlotterControl Name="PlotterControl" />
+                  <StackPanel Orientation="Horizontal" Spacing="4"
+                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0">
+                    <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterConfigOpen}"
+                            Focusable="False" Height="20" Padding="7,0" FontSize="10.5"
+                            Content="提取规则" Command="{Binding TogglePlotterConfigCommand}"
+                            ToolTip.Tip="自定义波形数据提取方式（智能自动 / 正则 / 分隔符按列 / 二进制HEX偏移）" />
+                    <Button Classes="ghost" Focusable="False" Height="20" Padding="6,0" FontSize="10.5"
+                            Content="清空波形" Command="{Binding ClearPlotterCommand}" />
+                  </StackPanel>
+                </Grid>
               </Grid>
             </Border>
 

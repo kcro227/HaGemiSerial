@@ -198,6 +198,8 @@ internal sealed class VisualVerificationOptions
             {
                 viewModel.ActiveSession.SelectedPort = mock;
                 viewModel.SidebarSelectedPort = mock;
+                viewModel.ActiveSession.IsPlotterOpen = true;
+                viewModel.ActiveSession.IsPlotterConfigOpen = true;
                 _ = viewModel.ActiveSession.ToggleConnectionCommand.ExecuteAsync(null);
             }
         }
@@ -269,6 +271,7 @@ internal sealed class VisualVerificationOptions
                 if (Scene == VisualVerificationScene.PlotterShowcase && viewModel.ActiveSession is { } active)
                 {
                     active.IsPlotterOpen = true;
+                    active.IsPlotterConfigOpen = true;
                     for (var i = 0; i < 80; i++)
                     {
                         var temp = 25.0 + Math.Sin(i * 0.18) * 4.5;

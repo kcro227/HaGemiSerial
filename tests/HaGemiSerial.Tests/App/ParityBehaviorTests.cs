@@ -1026,4 +1026,77 @@ public sealed class ParityBehaviorTests
             try { profile.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void PlotExtractorEngine_SupportsAutoUnitsRegexDelimiterAndBinaryCustomRules()
+    {
+        // 1. Auto mode strips units (C, V) and honors KeyFilter whitelist
+        var autoCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Auto,
+            KeyFilter = "TEMP, VOLT",
+        };
+        var (autoPts, autoErr) = PlotExtractorEngine.TestExtract(
+            autoCfg,
+            "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820");
+        Assert.Null(autoErr);
+        Assert.Equal(2, autoPts.Count);
+        Assert.Equal("TEMP", autoPts[0].Name);
+        Assert.Equal(25.42, autoPts[0].Value, 3);
+        Assert.Equal("VOLT", autoPts[1].Name);
+        Assert.Equal(3.301, autoPts[1].Value, 3);
+
+        // 2. Regex mode with named capture groups
+        var rxCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Regex,
+            RegexPattern = @"T:(?<temp>-?\d+\.?\d*)\s+H:(?<hum>-?\d+\.?\d*)",
+        };
+        var (rxPts, rxErr) = PlotExtractorEngine.TestExtract(rxCfg, "SENSOR T:-4.5 H:62.8 OK");
+        Assert.Null(rxErr);
+        Assert.Equal(2, rxPts.Count);
+        Assert.Equal(("temp", -4.5), rxPts[0]);
+        Assert.Equal(("hum", 62.8), rxPts[1]);
+
+        // Invalid regex reports clear error without throwing
+        var badRx = new PlotExtractorEngine();
+        Assert.NotNull(badRx.UpdateConfig(new PlotExtractorConfig { Mode = PlotExtractMode.Regex, RegexPattern = "[unclosed" }));
+
+        // 3. Delimiter column mode with custom names
+        var delimCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Delimiter,
+            Delimiter = ",",
+            ColumnIndices = "1, 3",
+            ChannelNames = "Pitch, Yaw",
+        };
+        var (delimPts, delimErr) = PlotExtractorEngine.TestExtract(delimCfg, "IMU,12.5deg,ignored,-88.25deg");
+        Assert.Null(delimErr);
+        Assert.Equal(2, delimPts.Count);
+        Assert.Equal("Pitch", delimPts[0].Name);
+        Assert.Equal(12.5, delimPts[0].Value, 3);
+        Assert.Equal("Yaw", delimPts[1].Name);
+        Assert.Equal(-88.25, delimPts[1].Value, 3);
+
+        // 4. Binary HEX offset mode with header match, signed i16le * 0.01, and u16le * 0.001
+        // 0x09EE = 2542 -> 25.42; 0x0CE5 = 3301 -> 3.301
+        var binCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Binary,
+            BinaryHeaderHex = "AA 55",
+            BinaryFieldSpec = "Temp@2:i16le*0.01, Volt@4:u16le*0.001",
+        };
+        var engine = new PlotExtractorEngine();
+        Assert.Null(engine.UpdateConfig(binCfg));
+        var buf = new PlotDataBuffer();
+        var count = engine.Extract([0x00, 0xAA, 0x55, 0xEE, 0x09, 0xE5, 0x0C], buf);
+        Assert.Equal(2, count);
+        var snaps = new List<PlotSeriesSnapshot>();
+        buf.Snapshot(snaps, out _, out _);
+        Assert.Equal(2, snaps.Count);
+        Assert.Equal("Temp", snaps[0].Name);
+        Assert.Equal(25.42, snaps[0].LatestValue, 3);
+        Assert.Equal("Volt", snaps[1].Name);
+        Assert.Equal(3.301, snaps[1].LatestValue, 3);
+    }
 }

@@ -45,6 +45,7 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private bool _isAtBottom = true;
     [ObservableProperty] private bool _isFindBarOpen;
     [ObservableProperty] private bool _isPlotterOpen;
+    [ObservableProperty] private bool _isPlotterConfigOpen;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchMatchBadge = "—";
     [ObservableProperty] private string _selectionInspectorText = string.Empty;
@@ -54,6 +55,13 @@ public sealed partial class SessionDocumentViewModel
     {
         if (IsDraft) return;
         IsPlotterOpen = !IsPlotterOpen;
+    }
+
+    [RelayCommand]
+    public void TogglePlotterConfig()
+    {
+        if (IsDraft) return;
+        IsPlotterConfigOpen = !IsPlotterConfigOpen;
     }
 
     [RelayCommand]

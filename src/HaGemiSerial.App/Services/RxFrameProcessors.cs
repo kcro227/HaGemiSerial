@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Text;
+using HaGemiSerial.Core.Plotting;
 using HaGemiSerial.Core.Sessions;
 using HaGemiSerial.Protocols.Automation;
 using HaGemiSerial.Protocols.Parsing;
@@ -37,20 +37,19 @@ public sealed class ProtocolParserFrameProcessor(
 }
 
 /// <summary>
-/// Built-in RX processor that extracts CSV / key=value telemetry numbers from short text frames
-/// when the waveform plotter is active.
+/// Built-in RX processor that runs the user-configurable <see cref="PlotExtractorEngine"/>
+/// (Auto key=val/CSV, Regex, Delimiter columns, or Binary/HEX byte offsets) when the waveform plotter is active.
 /// </summary>
-public sealed class PlotterTextFrameProcessor : ISessionFrameProcessor
+public sealed class PlotterTextFrameProcessor(PlotExtractorEngine extractor) : ISessionFrameProcessor
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
-        if (!context.IsPlotterOpen || frame.Length > 256)
+        if (!context.IsPlotterOpen || frame.IsEmpty)
         {
             return;
         }
 
-        var textLine = Encoding.UTF8.GetString(frame);
-        context.PlotData.FeedTextLine(textLine);
+        extractor.Extract(frame, context.PlotData);
     }
 }
 
