@@ -57,7 +57,7 @@ public sealed class SlabRingBuffer
         _slabGenerations = new int[slabCount];
         for (var i = 0; i < slabCount; i++)
         {
-            _slabs[i] = new byte[slabSizeBytes];
+            // Lazy-allocate each 1MB slab on first write so idle/draft tabs don't reserve 64MB LOH upfront.
             _slabGenerations[i] = 1;
         }
     }
@@ -208,7 +208,8 @@ public sealed class SlabRingBuffer
 
         if (length > 0)
         {
-            payload[..length].CopyTo(_slabs[_writeSlabIndex].AsSpan(_writeOffset, length));
+            var slab = _slabs[_writeSlabIndex] ??= new byte[_slabSizeBytes];
+            payload[..length].CopyTo(slab.AsSpan(_writeOffset, length));
         }
 
         var seq = _nextSequenceId++;

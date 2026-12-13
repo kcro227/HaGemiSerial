@@ -26,6 +26,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private readonly DispatcherTimer _sidebarSettingsSaveTimer;
     private readonly IReadOnlyList<ISessionFrameProcessor> _frameProcessors;
     private readonly PlotExtractorEngine _plotExtractorEngine = new();
+    private EventHandler<HaGemiSerial.Core.Abstractions.DeviceChangeEventArgs>? _hotPlugDeviceChangedHandler;
+    private bool _suppressStatsStatusBarFanout;
+    private bool _statsStatusBarDirty;
 
     private Window? _hostWindow;
     private EventHandler? _hostWindowOpened;
@@ -79,10 +82,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         PlotExtractorPanel = new PlotExtractorViewModel(
             _plotExtractorEngine,
-            SaveSettingsQuietly);
+            ScheduleDeferredSettingsSave);
 
         Display = new DisplaySettingsViewModel(
-            onDisplayOptionsChanged: () => { SaveSettingsQuietly(); ThemeService.ApplyTheme(_settings, _hostWindow); },
+            onDisplayOptionsChanged: () => { ScheduleDeferredSettingsSave(); ThemeService.ApplyTheme(_settings, _hostWindow); },
             onShowTimestampChanged: value => { foreach (var s in Sessions) s.ShowTimestamp = value; },
             onRefreshCapChanged: () => { _lastTerminalRenderTimestamp = 0; SyncSessionRefreshMode(); SaveSettingsQuietly(); },
             onRingBufferSizeChanged: SaveSettingsQuietly);
@@ -91,7 +94,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _services.ToastService,
             _services.DialogService,
             ApplyAndNotifyTheme,
-            SaveSettingsQuietly,
+            ScheduleDeferredSettingsSave,
             () => _settings,
             customThemes => _settings = _settings with { CustomThemes = customThemes },
             ExportAllSettingsToFileAsync,
@@ -173,7 +176,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         if (_services.HotPlugMonitor is not null)
         {
-            _services.HotPlugMonitor.DeviceChanged += (_, _) => Dispatcher.UIThread.Post(RefreshAvailablePorts);
+            _hotPlugDeviceChangedHandler = (_, _) =>
+            {
+                if (Volatile.Read(ref _uiShutdownDone) == 0)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (Volatile.Read(ref _uiShutdownDone) == 0) RefreshAvailablePorts();
+                    });
+                }
+            };
+            _services.HotPlugMonitor.DeviceChanged += _hotPlugDeviceChangedHandler;
             _services.HotPlugMonitor.Start();
         }
 
@@ -799,6 +812,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         if (!_renderLoopRunning || _hostWindow is null) return;
 
+        // Pause idle 60-240Hz VSync spinning when no serial session is connected (resumes automatically on connect).
+        if (OpenedSessions.Count == 0)
+        {
+            _renderLoopRunning = false;
+            return;
+        }
+
         var minIntervalMs = Display.GetRefreshMinIntervalMs();
         if (minIntervalMs is null)
         {
@@ -827,12 +847,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
     {
-        for (var i = 0; i < Sessions.Count; i++)
+        if (OpenedSessions.Count > 0 && !_renderLoopRunning && _hostWindow is not null)
         {
-            Sessions[i].RefreshStatsTick();
-            if (!_renderLoopRunning) Sessions[i].RefreshTerminalFrame();
+            StartRenderLoop();
         }
 
+        _suppressStatsStatusBarFanout = true;
+        _statsStatusBarDirty = false;
+        try
+        {
+            for (var i = 0; i < Sessions.Count; i++)
+            {
+                Sessions[i].RefreshStatsTick();
+                if (!_renderLoopRunning) Sessions[i].RefreshTerminalFrame();
+            }
+        }
+        finally
+        {
+            _suppressStatsStatusBarFanout = false;
+        }
+
+        if (_statsStatusBarDirty)
+        {
+            _statsStatusBarDirty = false;
+            NotifyStatusBarProperties();
+        }
+
+        Protocols.DrainPendingParsedFields();
         Protocols.RefreshTriggerCount();
     }
 
@@ -853,7 +894,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             or nameof(SessionDocumentViewModel.IsLoggingToDisk)
             or nameof(SessionDocumentViewModel.LoggedBytesText))
         {
-            NotifyStatusBarProperties();
+            if (_suppressStatsStatusBarFanout)
+            {
+                _statsStatusBarDirty = true;
+            }
+            else
+            {
+                NotifyStatusBarProperties();
+            }
         }
 
         if (e.PropertyName is nameof(SessionDocumentViewModel.TxBodyHeight)
@@ -960,6 +1008,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _hostWindowOpened = null;
         }
 
+        if (_services.HotPlugMonitor is not null && _hotPlugDeviceChangedHandler is not null)
+        {
+            _services.HotPlugMonitor.DeviceChanged -= _hotPlugDeviceChangedHandler;
+            _hotPlugDeviceChangedHandler = null;
+        }
+
         _services.DialogService.AttachWindow(null);
         if (ActiveSession is { } active)
         {
@@ -997,6 +1051,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             else
             {
                 _renderLoopRunning = false;
+                if (_services.HotPlugMonitor is not null && _hotPlugDeviceChangedHandler is not null)
+                {
+                    _services.HotPlugMonitor.DeviceChanged -= _hotPlugDeviceChangedHandler;
+                    _hotPlugDeviceChangedHandler = null;
+                }
+                if (ActiveSession is { } active)
+                {
+                    active.PropertyChanged -= OnActiveSessionPropertyChanged;
+                }
+                Appearance.Dispose();
                 QuickCommandsPanel.Dispose();
                 _services.ToastService.Dispose();
                 SaveSettingsQuietly();

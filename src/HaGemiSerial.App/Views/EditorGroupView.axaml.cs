@@ -73,7 +73,7 @@ public partial class EditorGroupView : UserControl
             "txt");
         if (string.IsNullOrEmpty(path)) return;
 
-        var text = TerminalControl.ExportDisplayText();
+        var text = await TerminalControl.ExportDisplayTextAsync();
         await File.WriteAllTextAsync(path, text);
         mainVm.ShowToast($"已保存显示内容至 {Path.GetFileName(path)}");
     }
@@ -451,7 +451,7 @@ public partial class EditorGroupView : UserControl
             var text = TerminalControl.GetSelectedText();
             if (string.IsNullOrEmpty(text))
             {
-                text = TerminalControl.ExportDisplayText(5000);
+                text = await TerminalControl.ExportDisplayTextAsync(5000);
             }
 
             if (MainVm is { } mainVm && !string.IsNullOrEmpty(text))

@@ -8,8 +8,9 @@ using HaGemiSerial.Core.Plotting;
 namespace HaGemiSerial.App.Controls;
 
 /// <summary>
-/// Native Skia GPU real-time multi-channel serial waveform plotter with auto-scaling,
-/// gridlines, color legend, and interactive hover crosshair readout.
+/// Native Skia GPU real-time multi-channel serial waveform plotter with zero-allocation buffer snapshots,
+/// cached geometries & Y-axis labels (so 1000Hz mouse hover crosshair moves rebuild zero geometries),
+/// auto-scaling, gridlines, color legend, and interactive hover crosshair readout.
 /// </summary>
 public sealed class SerialPlotterControl : Control
 {
@@ -30,10 +31,22 @@ public sealed class SerialPlotterControl : Control
     private static readonly Pen CrosshairPen = new(new SolidColorBrush(Color.FromArgb(110, 200, 210, 225)), 1.0);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#9AA2B1"));
     private static readonly Typeface MonoTypeface = new(new FontFamily("Cascadia Mono, Consolas, Courier New"), FontStyle.Normal, FontWeight.Normal);
+    private static readonly FormattedText EmptyHintText = new(
+        "等待波形数值（点击右上角「提取规则」可自定义正则、分隔符列或二进制偏移提取）",
+        CultureInfo.CurrentCulture,
+        FlowDirection.LeftToRight,
+        MonoTypeface,
+        11.5,
+        LabelBrush);
 
     private PlotDataBuffer? _buffer;
-    private readonly List<PlotSeriesSnapshot> _snapshot = [];
+    private readonly List<ReusablePlotSeries> _seriesPool = [];
+    private readonly StreamGeometry?[] _cachedGeometries = new StreamGeometry?[PlotDataBuffer.MaxChannels];
+    private readonly FormattedText?[] _cachedYLabels = new FormattedText?[5];
+    private int _cachedChannelCount;
     private long _lastVersion = -1;
+    private long _cachedGeometryVersion = -1;
+    private Size _cachedBoundsSize;
     private double? _hoverX;
 
     public SerialPlotterControl()
@@ -45,6 +58,8 @@ public sealed class SerialPlotterControl : Control
     {
         _buffer = buffer;
         _lastVersion = -1;
+        _cachedGeometryVersion = -1;
+        _cachedChannelCount = 0;
         InvalidateVisual();
     }
 
@@ -68,41 +83,29 @@ public sealed class SerialPlotterControl : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        _hoverX = e.GetPosition(this).X;
-        InvalidateVisual();
+        var x = e.GetPosition(this).X;
+        if (_hoverX is null || Math.Abs(x - _hoverX.Value) >= 1.0)
+        {
+            _hoverX = x;
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        _hoverX = null;
-        InvalidateVisual();
+        if (_hoverX is not null)
+        {
+            _hoverX = null;
+            InvalidateVisual();
+        }
     }
 
     public override void Render(DrawingContext context)
     {
         var bounds = Bounds;
-        if (bounds.Width <= 40 || bounds.Height <= 30)
+        if (bounds.Width <= 40 || bounds.Height <= 30 || _buffer is null)
         {
-            return;
-        }
-
-        if (_buffer is null)
-        {
-            return;
-        }
-
-        _buffer.Snapshot(_snapshot, out var minVal, out var maxVal);
-        if (_snapshot.Count == 0)
-        {
-            var hint = new FormattedText(
-                "等待波形数值（点击右上角「提取规则」可自定义正则、分隔符列或二进制偏移提取）",
-                CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                11.5,
-                LabelBrush);
-            context.DrawText(hint, new Point(14, (bounds.Height - hint.Height) * 0.5));
             return;
         }
 
@@ -113,66 +116,48 @@ public sealed class SerialPlotterControl : Control
         var plotW = Math.Max(10, bounds.Width - padLeft - padRight);
         var plotH = Math.Max(10, bounds.Height - padTop - padBottom);
 
-        // Add 8% vertical breathing room
-        var range = maxVal - minVal;
-        var yMin = minVal - range * 0.08;
-        var yMax = maxVal + range * 0.08;
-        var ySpan = Math.Max(1e-9, yMax - yMin);
-
-        // Horizontal gridlines & Y labels
-        for (var g = 0; g <= 4; g++)
+        var ver = _buffer.Version;
+        if (ver != _cachedGeometryVersion || bounds.Size != _cachedBoundsSize)
         {
-            var frac = g / 4.0;
-            var y = padTop + frac * plotH;
-            context.DrawLine(GridPen, new Point(padLeft, y), new Point(padLeft + plotW, y));
-
-            var val = yMax - frac * ySpan;
-            var lbl = new FormattedText(
-                val.ToString("G5", CultureInfo.InvariantCulture),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                10,
-                LabelBrush);
-            context.DrawText(lbl, new Point(4, y - lbl.Height * 0.5));
+            RebuildGeometryCache(ver, bounds.Size, padLeft, padTop, plotW, plotH);
         }
 
-        // Draw series polylines + top legend
+        if (_cachedChannelCount == 0)
+        {
+            context.DrawText(EmptyHintText, new Point(14, (bounds.Height - EmptyHintText.Height) * 0.5));
+            return;
+        }
+
+        // Horizontal gridlines & cached Y labels
+        for (var g = 0; g <= 4; g++)
+        {
+            var y = padTop + (g / 4.0) * plotH;
+            context.DrawLine(GridPen, new Point(padLeft, y), new Point(padLeft + plotW, y));
+            if (_cachedYLabels[g] is { } lbl)
+            {
+                context.DrawText(lbl, new Point(4, y - lbl.Height * 0.5));
+            }
+        }
+
+        // Draw cached series polylines + top legend
         var legendX = padLeft;
         var hoverNorm = _hoverX.HasValue && _hoverX.Value >= padLeft && _hoverX.Value <= padLeft + plotW
             ? (_hoverX.Value - padLeft) / plotW
             : (double?)null;
 
-        for (var s = 0; s < _snapshot.Count; s++)
+        for (var s = 0; s < _cachedChannelCount; s++)
         {
-            var series = _snapshot[s];
+            var series = _seriesPool[s];
             var pen = PalettePens[s % PalettePens.Length];
             var brush = PaletteBrushes[s % PaletteBrushes.Length];
-            var samples = series.Samples;
 
-            if (samples.Length >= 2)
+            if (_cachedGeometries[s] is { } geom)
             {
-                var stepX = plotW / Math.Max(1, samples.Length - 1);
-                var geom = new StreamGeometry();
-                using (var ctx = geom.Open())
-                {
-                    var y0 = padTop + (1.0 - (samples[0] - yMin) / ySpan) * plotH;
-                    ctx.BeginFigure(new Point(padLeft, Math.Clamp(y0, padTop, padTop + plotH)), false);
-                    for (var i = 1; i < samples.Length; i++)
-                    {
-                        var x = padLeft + i * stepX;
-                        var y = padTop + (1.0 - (samples[i] - yMin) / ySpan) * plotH;
-                        ctx.LineTo(new Point(x, Math.Clamp(y, padTop, padTop + plotH)));
-                    }
-
-                    ctx.EndFigure(false);
-                }
-
                 context.DrawGeometry(null, pen, geom);
             }
 
-            var displayVal = hoverNorm.HasValue && samples.Length > 0
-                ? samples[Math.Clamp((int)Math.Round(hoverNorm.Value * (samples.Length - 1)), 0, samples.Length - 1)]
+            var displayVal = hoverNorm.HasValue && series.Count > 0
+                ? series.Buffer[Math.Clamp((int)Math.Round(hoverNorm.Value * (series.Count - 1)), 0, series.Count - 1)]
                 : series.LatestValue;
 
             var tag = new FormattedText(
@@ -192,6 +177,62 @@ public sealed class SerialPlotterControl : Control
         if (_hoverX.HasValue && _hoverX.Value >= padLeft && _hoverX.Value <= padLeft + plotW)
         {
             context.DrawLine(CrosshairPen, new Point(_hoverX.Value, padTop), new Point(_hoverX.Value, padTop + plotH));
+        }
+    }
+
+    private void RebuildGeometryCache(long version, Size size, double padLeft, double padTop, double plotW, double plotH)
+    {
+        _cachedGeometryVersion = version;
+        _cachedBoundsSize = size;
+        _cachedChannelCount = _buffer!.SnapshotInto(_seriesPool, out var minVal, out var maxVal);
+        if (_cachedChannelCount == 0)
+        {
+            return;
+        }
+
+        var range = maxVal - minVal;
+        var yMin = minVal - range * 0.08;
+        var yMax = maxVal + range * 0.08;
+        var ySpan = Math.Max(1e-9, yMax - yMin);
+
+        for (var g = 0; g <= 4; g++)
+        {
+            var val = yMax - (g / 4.0) * ySpan;
+            _cachedYLabels[g] = new FormattedText(
+                val.ToString("G5", CultureInfo.InvariantCulture),
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                MonoTypeface,
+                10,
+                LabelBrush);
+        }
+
+        for (var s = 0; s < _cachedChannelCount; s++)
+        {
+            var series = _seriesPool[s];
+            if (series.Count < 2)
+            {
+                _cachedGeometries[s] = null;
+                continue;
+            }
+
+            var stepX = plotW / Math.Max(1, series.Count - 1);
+            var geom = new StreamGeometry();
+            using (var ctx = geom.Open())
+            {
+                var y0 = padTop + (1.0 - (series.Buffer[0] - yMin) / ySpan) * plotH;
+                ctx.BeginFigure(new Point(padLeft, Math.Clamp(y0, padTop, padTop + plotH)), false);
+                for (var i = 1; i < series.Count; i++)
+                {
+                    var x = padLeft + i * stepX;
+                    var y = padTop + (1.0 - (series.Buffer[i] - yMin) / ySpan) * plotH;
+                    ctx.LineTo(new Point(x, Math.Clamp(y, padTop, padTop + plotH)));
+                }
+
+                ctx.EndFigure(false);
+            }
+
+            _cachedGeometries[s] = geom;
         }
     }
 }

@@ -43,6 +43,7 @@ public sealed partial class VirtualTerminalControl : Control
     private Vt100ScreenBuffer? _terminalScreen;
     private long _lastVtVersion = -1;
     private long _lastRenderedVersion = -1;
+    private TerminalViewportMetrics? _lastEmittedViewport;
     private int _frozenLineCount;
     private long _frozenFirstSeq;
     private bool _isPaused;
@@ -210,6 +211,7 @@ public sealed partial class VirtualTerminalControl : Control
         _terminalScreen = terminalScreen;
         _lastRenderedVersion = -1;
         _lastVtVersion = -1;
+        _lastEmittedViewport = null;
         _autoScroll = true;
         _scrollOffsetRow = 0;
         _searchMatches.Clear();
@@ -278,7 +280,7 @@ public sealed partial class VirtualTerminalControl : Control
         else if (_scrollOffsetRow > maxOffset) _scrollOffsetRow = maxOffset;
 
         InvalidateVisual();
-        RaiseViewportChanged();
+        RaiseViewportChanged(total, visible);
     }
 
     public void SetScrollOffset(int row)
@@ -291,7 +293,7 @@ public sealed partial class VirtualTerminalControl : Control
         _scrollOffsetRow = clamped;
         _autoScroll = clamped >= maxOffset;
         InvalidateVisual();
-        RaiseViewportChanged();
+        RaiseViewportChanged(total, visible);
     }
 
     public void JumpToBottom()
@@ -459,11 +461,19 @@ public sealed partial class VirtualTerminalControl : Control
         return brush;
     }
 
-    private void RaiseViewportChanged()
+    private void RaiseViewportChanged() =>
+        RaiseViewportChanged(GetEffectiveTotalLines(), GetVisibleLineCount());
+
+    private void RaiseViewportChanged(int total, int visible)
     {
-        var total = GetEffectiveTotalLines();
-        var visible = GetVisibleLineCount();
         var maxOffset = Math.Max(0, total - visible);
-        ViewportChanged?.Invoke(this, new TerminalViewportMetrics(total, visible, _scrollOffsetRow, _scrollOffsetRow >= maxOffset));
+        var metrics = new TerminalViewportMetrics(total, visible, _scrollOffsetRow, _scrollOffsetRow >= maxOffset);
+        if (_lastEmittedViewport.HasValue && _lastEmittedViewport.Value == metrics)
+        {
+            return;
+        }
+
+        _lastEmittedViewport = metrics;
+        ViewportChanged?.Invoke(this, metrics);
     }
 }

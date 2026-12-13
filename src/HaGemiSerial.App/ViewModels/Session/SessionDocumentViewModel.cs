@@ -237,7 +237,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private string _statusTxBytesText = "0 B";
     [ObservableProperty] private long _statusRxFrames;
     [ObservableProperty] private long _statusTxFrames;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusDroppedFrames))] private long _droppedFrames;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusDroppedFrames)), NotifyPropertyChangedFor(nameof(StatusDroppedFramesText)), NotifyPropertyChangedFor(nameof(HasDroppedFrames))]
+    private long _droppedFrames;
     [ObservableProperty] private double? _terminalFontSizeOverride;
 
     public double ResolveTerminalFontSize(double globalDefault) =>
@@ -416,8 +417,6 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
         DroppedFrames = st.DroppedFrames;
         DurationText = IsConnected ? DisplayFormatters.FormatDuration(st.ConnectedDuration) : "—";
-        OnPropertyChanged(nameof(StatusDroppedFramesText));
-        OnPropertyChanged(nameof(HasDroppedFrames));
         IsLoggingToDisk = st.IsLoggingToDisk;
         LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
         if (st.IsLoggingToDisk)
@@ -509,6 +508,11 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         }
 
         CancelLoopSendToken();
+        if (_loopSendTask is { } loopTask)
+        {
+            try { await loopTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); } catch { /* normal cancel */ }
+            _loopSendTask = null;
+        }
         CancelFileTransfer();
 
         // Unsubscribe & stop SerialSession FIRST so OnFramesBatchProcessed can no longer touch _autoReplyCts

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -8,24 +7,36 @@ using Jint;
 
 namespace HaGemiSerial.Protocols.Automation;
 
-public sealed record AutoReplyAction(string RuleName, int DelayMs, byte[] Payload);
+public sealed record AutoReplyAction(
+    string RuleName,
+    int DelayMs,
+    byte[] Payload,
+    Func<byte[]?>? DeferredPayloadFactory = null)
+{
+    public byte[]? ResolvePayload() =>
+        DeferredPayloadFactory is not null ? DeferredPayloadFactory() : Payload;
+}
 
 /// <summary>
 /// Conditional auto-responder supporting PlainText, HEX, and precompiled Regex triggers,
-/// static payloads or sandboxed Jint ECMAScript evaluation, with per-rule rate limiting
-/// to prevent serial feedback loops.
+/// static payloads or sandboxed Jint ECMAScript evaluation (pre-parsed via <see cref="Engine.PrepareScript"/>
+/// and offloaded off the RX consumer hot path), with per-rule rate limiting and regex timeout circuit breakers.
 /// </summary>
 public sealed class AutoResponderService
 {
+    private const int MaxConsecutiveRegexTimeouts = 3;
+
     private sealed class CompiledAutoRule
     {
         public required AutoReplyRuleConfig Config { get; init; }
         public Regex? Regex { get; init; }
         public byte[]? HexPattern { get; init; }
         public byte[]? StaticReply { get; init; }
+        public Prepared<Acornima.Ast.Script>? PreparedScript { get; init; }
         public Lock RateLimitLock { get; } = new();
         public Queue<long> TriggerTimestamps { get; } = new();
         public long TriggerCount;
+        public int RegexTimeouts;
     }
 
     private volatile CompiledAutoRule[] _rules = [];
@@ -43,6 +54,7 @@ public sealed class AutoResponderService
             Regex? rx = null;
             byte[]? hexPat = null;
             byte[]? staticReply = null;
+            Prepared<Acornima.Ast.Script>? preparedScript = null;
             var mode = cfg.MatchMode ?? "PlainText";
 
             if (mode.Equals("Regex", StringComparison.OrdinalIgnoreCase))
@@ -77,7 +89,23 @@ public sealed class AutoResponderService
                 }
             }
 
-            if (!cfg.UseScript)
+            if (cfg.UseScript)
+            {
+                if (!string.IsNullOrWhiteSpace(cfg.ScriptCode))
+                {
+                    try
+                    {
+                        var wrapped = $"(function(){{\n{cfg.ScriptCode}\n}})()";
+                        preparedScript = Engine.PrepareScript(wrapped, strict: true);
+                    }
+                    catch
+                    {
+                        // Invalid script syntax: skip rule safely
+                        continue;
+                    }
+                }
+            }
+            else
             {
                 try
                 {
@@ -97,21 +125,22 @@ public sealed class AutoResponderService
                 Regex = rx,
                 HexPattern = hexPat,
                 StaticReply = staticReply,
+                PreparedScript = preparedScript,
             });
         }
 
         _rules = [.. list];
     }
 
-    public List<AutoReplyAction> EvaluateRxFrame(ReadOnlySpan<byte> rxFrame)
+    public IReadOnlyList<AutoReplyAction> EvaluateRxFrame(ReadOnlySpan<byte> rxFrame, bool deferScriptExecution = false)
     {
-        var actions = new List<AutoReplyAction>();
         var rules = _rules;
         if (rules.Length == 0 || rxFrame.IsEmpty)
         {
-            return actions;
+            return Array.Empty<AutoReplyAction>();
         }
 
+        List<AutoReplyAction>? actions = null;
         string? decodedText = null;
         var nowTicks = Stopwatch.GetTimestamp();
 
@@ -126,6 +155,11 @@ public sealed class AutoResponderService
             }
             else
             {
+                if (entry.Regex is not null && Volatile.Read(ref entry.RegexTimeouts) >= MaxConsecutiveRegexTimeouts)
+                {
+                    continue;
+                }
+
                 decodedText ??= Encoding.UTF8.GetString(rxFrame);
                 if (entry.Regex is not null)
                 {
@@ -135,6 +169,7 @@ public sealed class AutoResponderService
                     }
                     catch (RegexMatchTimeoutException)
                     {
+                        Interlocked.Increment(ref entry.RegexTimeouts);
                         matched = false;
                     }
                 }
@@ -149,21 +184,49 @@ public sealed class AutoResponderService
                 continue;
             }
 
-            byte[]? replyPayload;
             if (entry.Config.UseScript)
             {
-                decodedText ??= Encoding.UTF8.GetString(rxFrame);
-                replyPayload = ExecuteSandboxedScript(entry.Config.ScriptCode, decodedText, rxFrame);
-            }
-            else
-            {
-                replyPayload = entry.StaticReply;
-            }
+                if (entry.PreparedScript is not { } script)
+                {
+                    continue;
+                }
 
-            if (replyPayload is { Length: > 0 })
+                if (deferScriptExecution)
+                {
+                    // Copy bounded frame bytes once and execute Jint off the RX consumer thread.
+                    var copyLen = Math.Min(rxFrame.Length, 4096);
+                    var frameCopy = rxFrame[..copyLen].ToArray();
+                    var textCopy = decodedText;
+                    Interlocked.Increment(ref entry.TriggerCount);
+                    Interlocked.Increment(ref _totalTriggered);
+                    actions ??= new List<AutoReplyAction>(2);
+                    actions.Add(new AutoReplyAction(
+                        entry.Config.Name,
+                        Math.Clamp(entry.Config.DelayMs, 0, 30_000),
+                        [],
+                        () => ExecuteSandboxedScript(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)));
+                }
+                else
+                {
+                    decodedText ??= Encoding.UTF8.GetString(rxFrame);
+                    var replyPayload = ExecuteSandboxedScript(script, decodedText, rxFrame);
+                    if (replyPayload is { Length: > 0 })
+                    {
+                        Interlocked.Increment(ref entry.TriggerCount);
+                        Interlocked.Increment(ref _totalTriggered);
+                        actions ??= new List<AutoReplyAction>(2);
+                        actions.Add(new AutoReplyAction(
+                            entry.Config.Name,
+                            Math.Clamp(entry.Config.DelayMs, 0, 30_000),
+                            replyPayload));
+                    }
+                }
+            }
+            else if (entry.StaticReply is { Length: > 0 } replyPayload)
             {
                 Interlocked.Increment(ref entry.TriggerCount);
                 Interlocked.Increment(ref _totalTriggered);
+                actions ??= new List<AutoReplyAction>(2);
                 actions.Add(new AutoReplyAction(
                     entry.Config.Name,
                     Math.Clamp(entry.Config.DelayMs, 0, 30_000),
@@ -171,7 +234,7 @@ public sealed class AutoResponderService
             }
         }
 
-        return actions;
+        return actions is null ? Array.Empty<AutoReplyAction>() : actions;
     }
 
     private static bool TryConsumeRateLimit(CompiledAutoRule entry, long nowTicks)
@@ -196,13 +259,11 @@ public sealed class AutoResponderService
         }
     }
 
-    private static byte[]? ExecuteSandboxedScript(string scriptCode, string text, ReadOnlySpan<byte> rawBytes)
+    private static byte[]? ExecuteSandboxedScript(
+        Prepared<Acornima.Ast.Script> preparedScript,
+        string text,
+        ReadOnlySpan<byte> rawBytes)
     {
-        if (string.IsNullOrWhiteSpace(scriptCode))
-        {
-            return null;
-        }
-
         try
         {
             using var engine = new Engine(opts =>
@@ -225,8 +286,7 @@ public sealed class AutoResponderService
             engine.SetValue("hex", PayloadCodec.ToSpacedHex(rawBytes, 1024));
             engine.SetValue("bytes", byteArray);
 
-            var wrapped = $"(function(){{\n{scriptCode}\n}})()";
-            var val = engine.Evaluate(wrapped);
+            var val = engine.Evaluate(preparedScript);
 
             if (val.IsNull() || val.IsUndefined())
             {

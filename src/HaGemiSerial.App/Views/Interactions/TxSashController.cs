@@ -30,12 +30,13 @@ internal sealed class TxSashController
     private readonly Func<MainWindowViewModel?> _getMainVm;
 
     private bool _draggingTx;
+    private bool _externalDragging;
     private double _dragStartX;
     private double _dragStartY;
     private double _dragStartTotalHeight;
     private List<ActiveOrthogonalDrag>? _orthogonalDrags;
 
-    public bool IsDragging => _draggingTx;
+    public bool IsDragging => _draggingTx || _externalDragging;
 
     public TxSashController(
         Control captureHost,
@@ -67,9 +68,17 @@ internal sealed class TxSashController
                 ? OrthogonalSashHandle.TryGetControlRectInWindow(activeHandle, win)
                 : null;
         },
-        BeginDrag = () => BeginExternalResize(),
+        BeginDrag = () =>
+        {
+            _externalDragging = true;
+            return BeginExternalResize();
+        },
         ApplyDelta = (state, deltaY) => ApplyExternalResize((double)state, deltaY),
-        EndDrag = CommitTxLayoutAfterResize,
+        EndDrag = () =>
+        {
+            _externalDragging = false;
+            CommitTxLayoutAfterResize();
+        },
     };
 
     public void SetHighlighted(bool highlighted)
@@ -161,6 +170,7 @@ internal sealed class TxSashController
     public void OnHandlePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Border
+            || e.ClickCount >= 2
             || GetActiveSession() is not { HasTerminal: true, IsTerminalMode: false }
             || !e.GetCurrentPoint(_captureHost).Properties.IsLeftButtonPressed)
         {
@@ -246,6 +256,7 @@ internal sealed class TxSashController
         _splitter.Cursor = CursorVertical;
         _restoreEdge.Cursor = CursorVertical;
         SetHighlighted(false);
+        CommitTxLayoutAfterResize();
     }
 
     public void OnHandleDoubleTapped(TappedEventArgs e)

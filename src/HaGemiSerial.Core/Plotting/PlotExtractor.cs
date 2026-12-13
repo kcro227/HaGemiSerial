@@ -39,7 +39,8 @@ public sealed record PlotExtractorConfig
 public sealed class PlotExtractorEngine
 {
     private const int MaxTextFrameBytes = 4096;
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(150);
+    private const int MaxConsecutiveRegexTimeouts = 3;
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
 
     private sealed record BinaryFieldDescriptor(
         string Name,
@@ -63,6 +64,7 @@ public sealed class PlotExtractorEngine
         public double Scale { get; init; } = 1.0;
         public double Offset { get; init; }
         public string? ValidationError { get; init; }
+        public int RegexTimeouts;
     }
 
     private CompiledPlan _plan = Compile(new PlotExtractorConfig());
@@ -91,18 +93,60 @@ public sealed class PlotExtractorEngine
             return 0;
         }
 
+        var batch = new List<(string Name, double Value)>(8);
         if (plan.Config.Mode == PlotExtractMode.Binary)
         {
-            return ExtractBinary(frame, plan, target, previewOut: null);
+            ExtractBinary(frame, plan, target: null, previewOut: batch);
         }
-
-        if (frame.Length > MaxTextFrameBytes)
+        else
         {
-            return 0;
+            if (frame.Length > MaxTextFrameBytes)
+            {
+                return 0;
+            }
+
+            var text = Encoding.UTF8.GetString(frame);
+            ExtractText(text, plan, target: null, previewOut: batch);
         }
 
-        var text = Encoding.UTF8.GetString(frame);
-        return ExtractText(text, plan, target, previewOut: null);
+        if (batch.Count > 0)
+        {
+            target.FeedBatch(batch);
+        }
+
+        return batch.Count;
+    }
+
+    /// <summary>
+    /// Evaluates a sample against the already-compiled live plan without recompiling Regex/specs.
+    /// </summary>
+    public (List<(string Name, double Value)> Points, string? Error) TestExtractWithCurrentPlan(string sampleInput)
+    {
+        var plan = Volatile.Read(ref _plan);
+        if (!string.IsNullOrEmpty(plan.ValidationError))
+        {
+            return ([], plan.ValidationError);
+        }
+
+        if (string.IsNullOrWhiteSpace(sampleInput))
+        {
+            return ([], null);
+        }
+
+        var results = new List<(string Name, double Value)>(8);
+        if (plan.Config.Mode == PlotExtractMode.Binary)
+        {
+            if (!TryParseHexBytes(sampleInput, out var bytes))
+            {
+                return ([], "二进制测试样本需为有效 HEX 字节（如 AA 55 00 00 F0 09）");
+            }
+
+            ExtractBinary(bytes, plan, target: null, previewOut: results);
+            return (results, null);
+        }
+
+        ExtractText(sampleInput, plan, target: null, previewOut: results);
+        return (results, null);
     }
 
     /// <summary>
@@ -233,7 +277,7 @@ public sealed class PlotExtractorEngine
         PlotDataBuffer? target,
         List<(string Name, double Value)>? previewOut)
     {
-        if (plan.CompiledRegex is null)
+        if (plan.CompiledRegex is null || Volatile.Read(ref plan.RegexTimeouts) >= MaxConsecutiveRegexTimeouts)
         {
             return 0;
         }
@@ -295,6 +339,7 @@ public sealed class PlotExtractorEngine
         }
         catch (RegexMatchTimeoutException)
         {
+            Interlocked.Increment(ref plan.RegexTimeouts);
             return 0;
         }
     }
@@ -453,7 +498,16 @@ public sealed class PlotExtractorEngine
 
                 try
                 {
-                    var rx = new Regex(pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
+                    Regex rx;
+                    try
+                    {
+                        rx = new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, RegexTimeout);
+                    }
+                    catch (NotSupportedException)
+                    {
+                        rx = new Regex(pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
+                    }
+
                     var namedGroups = rx.GetGroupNames()
                         .Where(n => !int.TryParse(n, CultureInfo.InvariantCulture, out _))
                         .ToArray();

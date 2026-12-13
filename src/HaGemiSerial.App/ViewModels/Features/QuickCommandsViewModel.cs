@@ -271,9 +271,13 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
         }
 
         var targetDoc = active;
-        _sequenceCts?.Dispose();
-        _sequenceCts = new CancellationTokenSource();
-        var ct = _sequenceCts.Token;
+        var cts = new CancellationTokenSource();
+        var prev = Interlocked.Exchange(ref _sequenceCts, cts);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        var ct = cts.Token;
         var session = targetDoc.Session;
 
         IsSequenceRunning = true;
@@ -299,7 +303,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
                     waitTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     handler = (payload, slices, direction) =>
                     {
-                        if (direction != FrameDirection.Rx || payload.Length == 0) return;
+                        if (direction != FrameDirection.Rx || payload.Length == 0 || waitTcs.Task.IsCompleted) return;
                         var text = Encoding.UTF8.GetString(payload);
                         if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                         {
@@ -354,6 +358,8 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            Interlocked.CompareExchange(ref _sequenceCts, null, cts);
+            cts.Dispose();
             IsSequenceRunning = false;
             SequenceStatusText = string.Empty;
         }
@@ -688,9 +694,11 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        try { _sequenceCts?.Cancel(); } catch (ObjectDisposedException) { }
-        _sequenceCts?.Dispose();
-        _sequenceCts = null;
+        var cts = Interlocked.Exchange(ref _sequenceCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
     }
 
     private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)

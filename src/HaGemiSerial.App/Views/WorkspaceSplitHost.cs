@@ -175,7 +175,7 @@ public sealed class WorkspaceSplitHost : Panel
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         StopDropAnimation();
-        _sashHandles.Clear();
+        ClearAllPooledViews();
         if (_vm is not null)
         {
             _vm.SplitLayoutChanged -= OnSplitLayoutChanged;
@@ -183,6 +183,20 @@ public sealed class WorkspaceSplitHost : Panel
         }
 
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ClearAllPooledViews()
+    {
+        foreach (var view in _viewPool.Values)
+        {
+            view.IsReparenting = false;
+            DetachFromParent(view);
+        }
+
+        _treeHost.Child = null;
+        _viewPool.Clear();
+        _groupGrids.Clear();
+        _sashHandles.Clear();
     }
 
     private void OnHostDataContextChanged(object? sender, EventArgs e)
@@ -199,7 +213,7 @@ public sealed class WorkspaceSplitHost : Panel
     {
         if (_vm is null)
         {
-            _treeHost.Child = null;
+            ClearAllPooledViews();
             return;
         }
 
@@ -452,7 +466,7 @@ public sealed class WorkspaceSplitHost : Panel
 
         splitter.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount >= 2 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             dragging = true;
             var win = TopLevel.GetTopLevel(this) as MainWindow;
             var pos = win is not null ? e.GetPosition(win) : e.GetPosition(groupGrid);

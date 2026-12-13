@@ -115,34 +115,29 @@ public sealed class Vt100ScreenBuffer
         }
 
         var enc = encoding ?? Encoding.UTF8;
-        string text;
-        using (_sync.EnterScope())
+        var maxChars = enc.GetMaxCharCount(bytes.Length);
+        var charBuf = System.Buffers.ArrayPool<char>.Shared.Rent(maxChars);
+        try
         {
-            if (!ReferenceEquals(enc, _decoderEncoding))
+            using (_sync.EnterScope())
             {
-                _decoderEncoding = enc;
-                _decoder = enc.GetDecoder();
-            }
-
-            var maxChars = enc.GetMaxCharCount(bytes.Length);
-            var charBuf = System.Buffers.ArrayPool<char>.Shared.Rent(maxChars);
-            try
-            {
-                var charCount = _decoder.GetChars(bytes, charBuf, flush: false);
-                if (charCount <= 0)
+                if (!ReferenceEquals(enc, _decoderEncoding))
                 {
-                    return;
+                    _decoderEncoding = enc;
+                    _decoder = enc.GetDecoder();
                 }
 
-                text = new string(charBuf, 0, charCount);
-            }
-            finally
-            {
-                System.Buffers.ArrayPool<char>.Shared.Return(charBuf);
+                var charCount = _decoder.GetChars(bytes, charBuf, flush: false);
+                if (charCount > 0)
+                {
+                    FeedTextLocked(charBuf.AsSpan(0, charCount));
+                }
             }
         }
-
-        FeedText(text);
+        finally
+        {
+            System.Buffers.ArrayPool<char>.Shared.Return(charBuf);
+        }
     }
 
     public void FeedText(string text)
@@ -154,12 +149,20 @@ public sealed class Vt100ScreenBuffer
 
         using (_sync.EnterScope())
         {
-            string input;
+            FeedTextLocked(text.AsSpan());
+        }
+    }
+
+    private void FeedTextLocked(ReadOnlySpan<char> text)
+    {
+            string? carryCombined = null;
+            ReadOnlySpan<char> input;
             if (_escapeCarry.Length > 0)
             {
                 _escapeCarry.Append(text);
-                input = _escapeCarry.ToString();
+                carryCombined = _escapeCarry.ToString();
                 _escapeCarry.Clear();
+                input = carryCombined.AsSpan();
             }
             else
             {
@@ -174,7 +177,7 @@ public sealed class Vt100ScreenBuffer
                 {
                     if (i + 1 >= input.Length)
                     {
-                        _escapeCarry.Append(input, i, input.Length - i);
+                        _escapeCarry.Append(input.Slice(i));
                         break;
                     }
 
@@ -187,7 +190,7 @@ public sealed class Vt100ScreenBuffer
                             // Incomplete CSI sequence split across reads
                             if (input.Length - i < 64)
                             {
-                                _escapeCarry.Append(input, i, input.Length - i);
+                                _escapeCarry.Append(input.Slice(i));
                                 break;
                             }
 
@@ -195,7 +198,7 @@ public sealed class Vt100ScreenBuffer
                             continue;
                         }
 
-                        var paramSpan = input.AsSpan(i + 2, end - (i + 2));
+                        var paramSpan = input.Slice(i + 2, end - (i + 2));
                         HandleCsi(paramSpan, input[end]);
                         i = end + 1;
                         continue;
@@ -208,7 +211,7 @@ public sealed class Vt100ScreenBuffer
                         {
                             if (input.Length - i < 256)
                             {
-                                _escapeCarry.Append(input, i, input.Length - i);
+                                _escapeCarry.Append(input.Slice(i));
                                 break;
                             }
 
@@ -271,7 +274,6 @@ public sealed class Vt100ScreenBuffer
             }
 
             Interlocked.Increment(ref _version);
-        }
     }
 
     public int GetTotalLineCount()
@@ -561,7 +563,7 @@ public sealed class Vt100ScreenBuffer
         return count;
     }
 
-    private static int FindCsiEnd(string input, int start)
+    private static int FindCsiEnd(ReadOnlySpan<char> input, int start)
     {
         for (var i = start; i < input.Length; i++)
         {
@@ -575,7 +577,7 @@ public sealed class Vt100ScreenBuffer
         return -1;
     }
 
-    private static int FindOscEnd(string input, int start)
+    private static int FindOscEnd(ReadOnlySpan<char> input, int start)
     {
         for (var i = start; i < input.Length; i++)
         {

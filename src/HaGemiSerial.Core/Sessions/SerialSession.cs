@@ -127,6 +127,7 @@ public sealed class SerialSession : IAsyncDisposable
     public bool IsConnected => State == SessionConnectionState.Connected;
 
     private int _stateAsInt;
+    private readonly Lock _framerLock = new();
 
     public event EventHandler<SessionConnectionState>? StateChanged;
     public event EventHandler<SerialPinStates>? PinStatesChanged;
@@ -135,12 +136,15 @@ public sealed class SerialSession : IAsyncDisposable
     public void UpdateFraming(FramingOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        // Apply on the RunReadLoopAsync thread between reads to avoid unsynchronized StreamFramer mutation
+        // Apply on the RunReadLoopAsync thread between reads, or directly under _framerLock when idle.
         _pendingFramingOptions = options;
-        if (!IsConnected)
+        if (!IsConnected && _readTask is null)
         {
-            _framer.UpdateOptions(options);
-            _pendingFramingOptions = null;
+            using (_framerLock.EnterScope())
+            {
+                _framer.UpdateOptions(options);
+                _pendingFramingOptions = null;
+            }
         }
     }
 
@@ -667,12 +671,6 @@ public sealed class SerialSession : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested && transport.IsOpen)
             {
-                var pendingOpts = Interlocked.Exchange(ref _pendingFramingOptions, null);
-                if (pendingOpts is not null)
-                {
-                    _framer.UpdateOptions(pendingOpts);
-                }
-
                 int bytesRead;
                 try
                 {
@@ -686,12 +684,6 @@ public sealed class SerialSession : IAsyncDisposable
                 {
                     HandleUnexpectedDisconnect(ex);
                     break;
-                }
-
-                pendingOpts = Interlocked.Exchange(ref _pendingFramingOptions, null);
-                if (pendingOpts is not null)
-                {
-                    _framer.UpdateOptions(pendingOpts);
                 }
 
                 var nowTicks = Stopwatch.GetTimestamp();
@@ -727,20 +719,32 @@ public sealed class SerialSession : IAsyncDisposable
                     payloadLen += frame.Length;
                 }
 
-                var reasonFlag = ResolveFramingReasonFlag(_framer.Options.Mode);
-                if (bytesRead > 0)
+                byte reasonFlag;
+                using (_framerLock.EnterScope())
                 {
-                    Interlocked.Add(ref _totalRxBytes, bytesRead);
-                    if (Volatile.Read(ref _terminalScreenEnabled) != 0)
+                    var queuedOpts = Interlocked.Exchange(ref _pendingFramingOptions, null);
+                    if (queuedOpts is not null)
                     {
-                        try { TerminalScreen.Feed(readBuffer.AsSpan(0, bytesRead)); } catch { /* isolate terminal parser */ }
+                        _framer.UpdateOptions(queuedOpts);
                     }
 
-                    try { _framer.Feed(readBuffer.AsSpan(0, bytesRead), nowTicks, CollectFrame); } catch { _framer.Reset(); }
-                }
-                else
-                {
-                    try { _framer.FlushIfTimedOut(nowTicks, CollectFrame); } catch { _framer.Reset(); }
+                    reasonFlag = ResolveFramingReasonFlag(_framer.Options.Mode);
+                    if (bytesRead > 0)
+                    {
+                        Interlocked.Add(ref _totalRxBytes, bytesRead);
+                        // Interactive VT100 terminal mode must receive unframed raw keystroke/prompt bytes immediately
+                        // (without waiting for NewLine framing). Vt100ScreenBuffer.Feed now parses zero-alloc Span<char>.
+                        if (Volatile.Read(ref _terminalScreenEnabled) != 0)
+                        {
+                            try { TerminalScreen.Feed(readBuffer.AsSpan(0, bytesRead)); } catch { /* isolate terminal parser */ }
+                        }
+
+                        try { _framer.Feed(readBuffer.AsSpan(0, bytesRead), nowTicks, CollectFrame); } catch { _framer.Reset(); }
+                    }
+                    else
+                    {
+                        try { _framer.FlushIfTimedOut(nowTicks, CollectFrame); } catch { _framer.Reset(); }
+                    }
                 }
 
                 if (sliceCount > 0)
@@ -909,6 +913,34 @@ public sealed class SerialSession : IAsyncDisposable
         if (shouldStartReconnect)
         {
             StartReconnectLoop();
+        }
+        else
+        {
+            // Release stale Win32 COM handle & background threads immediately so replugged USB-CDC ports reopen cleanly.
+            _ = CleanupAfterUnexpectedDisconnectAsync();
+        }
+    }
+
+    private async Task CleanupAfterUnexpectedDisconnectAsync()
+    {
+        try
+        {
+            await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _disposed) == 0 && State == SessionConnectionState.Disconnected)
+                {
+                    await DisconnectInternalAsync(stopReconnect: false).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _lifecycleLock.Release();
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup after surprise removal
         }
     }
 

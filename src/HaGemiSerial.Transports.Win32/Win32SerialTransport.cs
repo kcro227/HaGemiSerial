@@ -283,7 +283,11 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         watchCts?.Dispose();
 
-        CloseHandleIfValid(handleToClose);
+        // Never close the raw Win32 handle while a stalled driver thread still holds it (avoids kernel handle-reuse corruption).
+        if (ioDrained && watchDrained)
+        {
+            CloseHandleIfValid(handleToClose);
+        }
 
         // Only close Win32 event handles once every waiter has exited (never close a handle under active WaitForMultipleObjects)
         if (ioDrained)
@@ -526,8 +530,13 @@ public sealed class Win32SerialTransport : ISerialTransport
             _lifecycleLock.Release();
         }
 
-        _writeLock.Dispose();
-        _allIoDrained.Dispose();
+        // Only dispose synchronization primitives when all in-flight I/O threads have cleanly drained.
+        if (_allIoDrained.IsSet)
+        {
+            _allIoDrained.Dispose();
+            try { _writeLock.Dispose(); } catch (ObjectDisposedException) { }
+        }
+
         _lifecycleLock.Dispose();
     }
 
@@ -584,6 +593,12 @@ public sealed class Win32SerialTransport : ISerialTransport
             var err = Marshal.GetLastWin32Error();
             if (err == Kernel32Serial.ERROR_IO_PENDING)
             {
+                // Close the race window where ct canceled between UnsafeRegister and ReadFile entering the kernel.
+                if (ct.IsCancellationRequested)
+                {
+                    Kernel32Serial.CancelIoEx(handle, &overlapped);
+                }
+
                 nint* waitHandles = stackalloc nint[2];
                 waitHandles[0] = readEvent;
                 waitHandles[1] = stopEvent;
@@ -671,6 +686,12 @@ public sealed class Win32SerialTransport : ISerialTransport
                     var err = Marshal.GetLastWin32Error();
                     if (err == Kernel32Serial.ERROR_IO_PENDING)
                     {
+                        // Close the race window where ct canceled between UnsafeRegister and WriteFile entering the kernel.
+                        if (ct.IsCancellationRequested)
+                        {
+                            Kernel32Serial.CancelIoEx(handle, &overlapped);
+                        }
+
                         var waitResult = Kernel32Serial.WaitForMultipleObjects(2, waitHandles, false, Kernel32Serial.INFINITE);
                         if (waitResult != Kernel32Serial.WAIT_OBJECT_0)
                         {
@@ -828,7 +849,7 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         if (changed)
         {
-            PinStatesChanged?.Invoke(this, next);
+            try { PinStatesChanged?.Invoke(this, next); } catch { /* isolate subscriber fault so modem watch loop stays alive */ }
         }
     }
 
@@ -837,7 +858,7 @@ public sealed class Win32SerialTransport : ISerialTransport
         if (Interlocked.Exchange(ref _disconnectRaised, 1) == 0)
         {
             _isOpen = false;
-            Disconnected?.Invoke(this, ex);
+            try { Disconnected?.Invoke(this, ex); } catch { /* isolate subscriber fault */ }
         }
     }
 

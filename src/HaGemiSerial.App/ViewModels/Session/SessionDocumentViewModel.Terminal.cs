@@ -223,8 +223,15 @@ public sealed partial class SessionDocumentViewModel
 
     private void FlushImmediateTerminalRefresh()
     {
-        Interlocked.Exchange(ref _immediateRefreshQueued, 0);
-        RefreshTerminalFrame();
+        try
+        {
+            RefreshTerminalFrame();
+        }
+        finally
+        {
+            // Clear AFTER rendering so high-rate RX cannot flood DispatcherPriority.Render above display cadence.
+            Interlocked.Exchange(ref _immediateRefreshQueued, 0);
+        }
     }
 
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
@@ -240,7 +247,7 @@ public sealed partial class SessionDocumentViewModel
         }
 
         // Sample up to 8 frames per batch for protocol/plotter/auto-reply to preserve 10 MB/s pipeline headroom
-        var context = new SessionFrameContext(Id, PlotData, IsPlotterOpen, EnqueueAutoReplyAction);
+        var context = new SessionFrameContext(Id, PlotData, IsPlotterOpen, EnqueueAutoReplyAction, EnqueueDeferredAutoReplyAction);
         var limit = Math.Min(slices.Length, 8);
         for (var i = 0; i < limit; i++)
         {
@@ -257,6 +264,12 @@ public sealed partial class SessionDocumentViewModel
     {
         EnsureAutoReplyWorkerStarted();
         _autoReplyChannel.Writer.TryWrite(new AutoReplyAction(ruleName, delayMs, payload));
+    }
+
+    private void EnqueueDeferredAutoReplyAction(string ruleName, int delayMs, Func<byte[]?> payloadFactory)
+    {
+        EnsureAutoReplyWorkerStarted();
+        _autoReplyChannel.Writer.TryWrite(new AutoReplyAction(ruleName, delayMs, [], payloadFactory));
     }
 
     private void EnsureAutoReplyWorkerStarted()
@@ -281,9 +294,10 @@ public sealed partial class SessionDocumentViewModel
                             await Task.Delay(act.DelayMs, ct).ConfigureAwait(false);
                         }
 
-                        if (Session.IsConnected)
+                        var payloadToSend = act.ResolvePayload();
+                        if (payloadToSend is { Length: > 0 } && Session.IsConnected)
                         {
-                            await Session.SendAsync(act.Payload, ct).ConfigureAwait(false);
+                            await Session.SendAsync(payloadToSend, ct).ConfigureAwait(false);
                         }
                     }
                     catch (OperationCanceledException)

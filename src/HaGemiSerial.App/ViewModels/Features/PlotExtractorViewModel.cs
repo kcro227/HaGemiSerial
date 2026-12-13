@@ -219,7 +219,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
         var cfg = BuildConfig();
         ValidationError = _engine.UpdateConfig(cfg) ?? string.Empty;
         OnPropertyChanged(nameof(HasValidationError));
-        RecomputeTestPreview(cfg);
+        RecomputeTestPreview();
         if (save)
         {
             _saveSettings();
@@ -228,8 +228,10 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
 
     private void RecomputeTestPreview(PlotExtractorConfig? config = null)
     {
-        var cfg = config ?? BuildConfig();
-        var (points, err) = PlotExtractorEngine.TestExtract(cfg, TestSampleInput);
+        // Reuse the engine's already-compiled plan when previewing live state (avoids double Regex compilation per keystroke).
+        var (points, err) = config is null
+            ? _engine.TestExtractWithCurrentPlan(TestSampleInput)
+            : PlotExtractorEngine.TestExtract(config, TestSampleInput);
         if (!string.IsNullOrEmpty(err))
         {
             TestPreviewText = err;

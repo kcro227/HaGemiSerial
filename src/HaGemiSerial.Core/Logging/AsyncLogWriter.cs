@@ -130,8 +130,18 @@ public sealed class AsyncLogWriter : IAsyncDisposable
                     // Best-effort flush on faulted/closing stream
                 }
 
-                await _stream.DisposeAsync().ConfigureAwait(false);
-                _stream = null;
+                try
+                {
+                    await _stream.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Never allow a faulted/disconnected volume to skip closing sibling targets
+                }
+                finally
+                {
+                    _stream = null;
+                }
             }
         }
 
@@ -492,15 +502,17 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             if (_textTarget is not null)
             {
                 var useHex = (_options.TextFilePath is not null ? _options.TextFormat : _options.Format) == LogFileFormat.FormattedHex;
-                var lineText = FormatTextChunk(chunk, localTime, dirTag, useHex, includePrefix: _options.TextFilePath is null);
-                writtenThisChunk += await WriteEncodedStringAsync(_textTarget, lineText, formatBuffer).ConfigureAwait(false);
+                writtenThisChunk += await WriteFormattedChunkAsync(
+                    _textTarget, chunk, localTime, dirTag, useHex,
+                    includePrefix: _options.TextFilePath is null, formatBuffer).ConfigureAwait(false);
             }
 
             if (_displayTarget is not null)
             {
                 var useHex = _options.TextFormat == LogFileFormat.FormattedHex;
-                var displayLine = FormatTextChunk(chunk, localTime, dirTag, useHex, includePrefix: true);
-                writtenThisChunk += await WriteEncodedStringAsync(_displayTarget, displayLine, formatBuffer).ConfigureAwait(false);
+                writtenThisChunk += await WriteFormattedChunkAsync(
+                    _displayTarget, chunk, localTime, dirTag, useHex,
+                    includePrefix: true, formatBuffer).ConfigureAwait(false);
             }
         }
 
@@ -510,68 +522,102 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         }
     }
 
-    private static string FormatTextChunk(PooledLogChunk chunk, DateTime localTime, string dirTag, bool useHex, bool includePrefix)
+    private static ReadOnlySpan<byte> HexAsciiBytes => "0123456789ABCDEF"u8;
+
+    private static int WritePrefixAscii(Span<byte> dest, DateTime localTime, string dirTag)
     {
-        if (useHex)
+        var pos = 0;
+        dest[pos++] = (byte)'[';
+        WriteTwoDigits(dest, ref pos, localTime.Hour);
+        dest[pos++] = (byte)':';
+        WriteTwoDigits(dest, ref pos, localTime.Minute);
+        dest[pos++] = (byte)':';
+        WriteTwoDigits(dest, ref pos, localTime.Second);
+        dest[pos++] = (byte)'.';
+        var ms = localTime.Millisecond;
+        dest[pos++] = (byte)('0' + (ms / 100));
+        dest[pos++] = (byte)('0' + ((ms / 10) % 10));
+        dest[pos++] = (byte)('0' + (ms % 10));
+        dest[pos++] = (byte)']';
+        dest[pos++] = (byte)' ';
+        dest[pos++] = (byte)'[';
+        for (var i = 0; i < dirTag.Length; i++)
         {
-            var hex = FormatHexSpaced(chunk.Buffer.AsSpan(0, chunk.Length));
-            return includePrefix
-                ? $"[{localTime:HH:mm:ss.fff}] [{dirTag}] {hex}{Environment.NewLine}"
-                : $"{hex}{Environment.NewLine}";
+            dest[pos++] = (byte)dirTag[i];
         }
 
-        var text = Encoding.UTF8.GetString(chunk.Buffer, 0, chunk.Length);
-        if (!includePrefix)
-        {
-            return text;
-        }
-
-        return text.EndsWith('\n')
-            ? $"[{localTime:HH:mm:ss.fff}] [{dirTag}] {text}"
-            : $"[{localTime:HH:mm:ss.fff}] [{dirTag}] {text}{Environment.NewLine}";
+        dest[pos++] = (byte)']';
+        dest[pos++] = (byte)' ';
+        return pos;
     }
 
-    private static string FormatHexSpaced(ReadOnlySpan<byte> bytes)
+    private static void WriteTwoDigits(Span<byte> dest, ref int pos, int value)
     {
-        if (bytes.IsEmpty)
+        dest[pos++] = (byte)('0' + (value / 10));
+        dest[pos++] = (byte)('0' + (value % 10));
+    }
+
+    private static async ValueTask<int> WriteFormattedChunkAsync(
+        RotatingTarget target,
+        PooledLogChunk chunk,
+        DateTime localTime,
+        string dirTag,
+        bool useHex,
+        bool includePrefix,
+        byte[] formatBuffer)
+    {
+        var payload = chunk.Buffer.AsSpan(0, chunk.Length);
+        if (!useHex && !includePrefix)
         {
-            return string.Empty;
+            if (chunk.Length == 0) return 0;
+            await target.WriteAsync(chunk.Buffer.AsMemory(0, chunk.Length)).ConfigureAwait(false);
+            return chunk.Length;
         }
 
-        const string hexChars = "0123456789ABCDEF";
-        var charLen = bytes.Length * 3 - 1;
-        var rented = ArrayPool<char>.Shared.Rent(charLen);
+        var prefixCap = includePrefix ? 24 : 0;
+        var bodyCap = useHex ? (payload.Length == 0 ? 0 : payload.Length * 3 - 1) : payload.Length;
+        var needNewLine = useHex || (payload.Length == 0 || payload[^1] != (byte)'\n');
+        var totalCap = prefixCap + bodyCap + (needNewLine ? 2 : 0);
+
+        byte[]? oversized = null;
+        var buf = totalCap <= formatBuffer.Length
+            ? formatBuffer
+            : (oversized = ArrayPool<byte>.Shared.Rent(totalCap));
+
         try
         {
+            var span = buf.AsSpan();
             var pos = 0;
-            for (var i = 0; i < bytes.Length; i++)
+            if (includePrefix)
             {
-                if (i > 0) rented[pos++] = ' ';
-                var b = bytes[i];
-                rented[pos++] = hexChars[b >> 4];
-                rented[pos++] = hexChars[b & 0x0F];
+                pos += WritePrefixAscii(span, localTime, dirTag);
             }
 
-            return new string(rented, 0, pos);
-        }
-        finally
-        {
-            ArrayPool<char>.Shared.Return(rented);
-        }
-    }
+            if (useHex)
+            {
+                var hex = HexAsciiBytes;
+                for (var i = 0; i < payload.Length; i++)
+                {
+                    if (i > 0) span[pos++] = (byte)' ';
+                    var b = payload[i];
+                    span[pos++] = hex[b >> 4];
+                    span[pos++] = hex[b & 0x0F];
+                }
+            }
+            else if (payload.Length > 0)
+            {
+                payload.CopyTo(span[pos..]);
+                pos += payload.Length;
+            }
 
-    private static async ValueTask<int> WriteEncodedStringAsync(RotatingTarget target, string text, byte[] formatBuffer)
-    {
-        var maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
-        byte[]? oversized = null;
-        var buf = maxBytes <= formatBuffer.Length
-            ? formatBuffer
-            : (oversized = ArrayPool<byte>.Shared.Rent(maxBytes));
-        try
-        {
-            var len = Encoding.UTF8.GetBytes(text, buf);
-            await target.WriteAsync(buf.AsMemory(0, len)).ConfigureAwait(false);
-            return len;
+            if (needNewLine)
+            {
+                span[pos++] = (byte)'\r';
+                span[pos++] = (byte)'\n';
+            }
+
+            await target.WriteAsync(buf.AsMemory(0, pos)).ConfigureAwait(false);
+            return pos;
         }
         finally
         {

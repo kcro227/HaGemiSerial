@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Text;
 using HaGemiSerial.Core.Formatting;
+using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Terminal;
 using HaGemiSerial.Protocols.Escaping;
 
@@ -136,6 +138,93 @@ public sealed partial class VirtualTerminalControl
 
         ScrollToRowCentered(_searchMatches[_currentSearchMatchIdx]);
         return (_searchMatches.Count, _currentSearchMatchIdx + 1);
+    }
+
+    public Task<string> ExportDisplayTextAsync(int maxLines = 100_000)
+    {
+        if (_isInteractiveTerminalMode && _terminalScreen is { } vt)
+        {
+            return Task.Run(() => TerminalSearchEngine.ExportVt100ScreenText(vt, maxLines));
+        }
+
+        var buffer = _ringBuffer;
+        if (buffer is null) return Task.FromResult(string.Empty);
+
+        var encoding = _encoding;
+        var isHex = _isHexMode;
+        var showTs = _showTimestamp;
+        var tsFmt = _timestampFormat;
+        var tsTpl = _timestampCustomTemplate;
+        var showTxInRx = _showTxInRx;
+        var rxMark = _rxMark;
+        var txMark = _txMark;
+
+        return Task.Run(() =>
+        {
+            var total = buffer.GetStats().Count;
+            if (total == 0) return string.Empty;
+
+            var start = Math.Max(0, total - maxLines);
+            var sb = new StringBuilder(Math.Min(total - start, 8192) * 64);
+            var localBuf = new byte[8192];
+            var localAnsiRuns = new List<AnsiSegment>(8);
+            var localAnsiPlain = new StringBuilder(256);
+
+            for (var i = start; i < total; i++)
+            {
+                if (!buffer.TryCopyFrame(i, localBuf, out var rec, out var copied)) continue;
+                if (!showTxInRx && rec.Direction == FrameDirection.Tx) continue;
+
+                if (showTs && tsFmt != "none")
+                {
+                    var deltaSec = (rec.TimestampTicks - AnchorTicks) / (double)Stopwatch.Frequency;
+                    var localDt = AnchorUtc.AddSeconds(deltaSec).ToLocalTime();
+                    var ts = TimestampFormatter.FormatTimestamp(localDt, tsFmt, tsTpl);
+                    if (!string.IsNullOrEmpty(ts)) sb.Append(ts).Append(' ');
+                }
+
+                if (rec.Direction == FrameDirection.Rx && !string.IsNullOrEmpty(rxMark))
+                {
+                    sb.Append(rxMark).Append(' ');
+                }
+                else if (rec.Direction == FrameDirection.Tx && !string.IsNullOrEmpty(txMark))
+                {
+                    sb.Append(txMark).Append(' ');
+                }
+
+                var payload = localBuf.AsSpan(0, copied);
+                if (isHex && rec.Direction != FrameDirection.System)
+                {
+                    sb.AppendLine(PayloadCodec.ToSpacedHex(payload, 512));
+                }
+                else
+                {
+                    var trimLen = payload.Length;
+                    while (trimLen > 0 && (payload[trimLen - 1] == '\n' || payload[trimLen - 1] == '\r')) trimLen--;
+                    if (trimLen > 0)
+                    {
+                        var decoded = encoding.GetString(payload[..trimLen]);
+                        if (AnsiParser.ContainsEscape(decoded))
+                        {
+                            localAnsiRuns.Clear();
+                            localAnsiPlain.Clear();
+                            AnsiParser.ParseLine(decoded, localAnsiRuns, localAnsiPlain);
+                            sb.Append(localAnsiPlain).AppendLine();
+                        }
+                        else
+                        {
+                            sb.AppendLine(decoded);
+                        }
+                    }
+                    else
+                    {
+                        sb.AppendLine();
+                    }
+                }
+            }
+
+            return sb.ToString();
+        });
     }
 
     public string ExportDisplayText(int maxLines = 100_000)

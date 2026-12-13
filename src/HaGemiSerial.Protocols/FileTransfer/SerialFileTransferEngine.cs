@@ -605,6 +605,15 @@ public static class SerialFileTransferEngine
             {
                 return buf[0];
             }
+
+            // Win32 ReadFile returns 0 after ReadTotalTimeoutConstant (12ms) when remote MCU is silent;
+            // only treat as EOF when the transport is actually closed, and yield briefly to avoid 100% CPU spin.
+            if (!transport.IsOpen)
+            {
+                throw new EndOfStreamException("Serial transport is closed.");
+            }
+
+            await Task.Delay(5, ct).ConfigureAwait(false);
         }
     }
 }

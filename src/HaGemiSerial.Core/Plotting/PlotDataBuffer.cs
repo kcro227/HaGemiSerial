@@ -4,6 +4,14 @@ namespace HaGemiSerial.Core.Plotting;
 
 public sealed record PlotSeriesSnapshot(string Name, double[] Samples, double LatestValue);
 
+public sealed class ReusablePlotSeries
+{
+    public string Name { get; set; } = string.Empty;
+    public double[] Buffer { get; } = new double[PlotDataBuffer.MaxSamplesPerChannel];
+    public int Count { get; set; }
+    public double LatestValue { get; set; }
+}
+
 /// <summary>
 /// Thread-safe multi-channel real-time numeric ring buffer for the Skia 120fps Serial Plotter.
 /// Automatically parses key:value / key=value pairs (e.g. "temp:25.4, hum=60.1") or plain CSV numbers.
@@ -35,6 +43,19 @@ public sealed class PlotDataBuffer
             {
                 _count++;
             }
+        }
+
+        public void CopyInto(ReusablePlotSeries dest)
+        {
+            dest.Name = Name;
+            dest.Count = _count;
+            var start = (_head - _count + MaxSamplesPerChannel) % MaxSamplesPerChannel;
+            for (var i = 0; i < _count; i++)
+            {
+                dest.Buffer[i] = _ring[(start + i) % MaxSamplesPerChannel];
+            }
+
+            dest.LatestValue = _count > 0 ? dest.Buffer[_count - 1] : 0;
         }
 
         public PlotSeriesSnapshot ToSnapshot()
@@ -84,6 +105,35 @@ public sealed class PlotDataBuffer
         {
             PushInternal(name.Trim(), value);
             Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void FeedBatch(IReadOnlyList<(string Name, double Value)> points)
+    {
+        if (points.Count == 0)
+        {
+            return;
+        }
+
+        var pushed = false;
+        using (_sync.EnterScope())
+        {
+            for (var i = 0; i < points.Count; i++)
+            {
+                var (name, value) = points[i];
+                if (string.IsNullOrWhiteSpace(name) || !double.IsFinite(value))
+                {
+                    continue;
+                }
+
+                PushInternal(name.Trim(), value);
+                pushed = true;
+            }
+
+            if (pushed)
+            {
+                Interlocked.Increment(ref _version);
+            }
         }
     }
 
@@ -156,6 +206,50 @@ public sealed class PlotDataBuffer
             Interlocked.Increment(ref _version);
             return plainValues.Count;
         }
+    }
+
+    /// <summary>
+    /// Zero-allocation snapshot copying samples into caller-reused <see cref="ReusablePlotSeries"/> buffers.
+    /// </summary>
+    public int SnapshotInto(List<ReusablePlotSeries> pool, out double minVal, out double maxVal)
+    {
+        minVal = double.PositiveInfinity;
+        maxVal = double.NegativeInfinity;
+        int channelCount;
+
+        using (_sync.EnterScope())
+        {
+            channelCount = _channels.Count;
+            while (pool.Count < channelCount)
+            {
+                pool.Add(new ReusablePlotSeries());
+            }
+
+            for (var c = 0; c < channelCount; c++)
+            {
+                var dst = pool[c];
+                _channels[c].CopyInto(dst);
+                for (var i = 0; i < dst.Count; i++)
+                {
+                    var v = dst.Buffer[i];
+                    if (v < minVal) minVal = v;
+                    if (v > maxVal) maxVal = v;
+                }
+            }
+        }
+
+        if (double.IsInfinity(minVal) || double.IsInfinity(maxVal))
+        {
+            minVal = 0;
+            maxVal = 1;
+        }
+        else if (Math.Abs(maxVal - minVal) < 1e-9)
+        {
+            minVal -= 1.0;
+            maxVal += 1.0;
+        }
+
+        return channelCount;
     }
 
     public void Snapshot(List<PlotSeriesSnapshot> output, out double minVal, out double maxVal)

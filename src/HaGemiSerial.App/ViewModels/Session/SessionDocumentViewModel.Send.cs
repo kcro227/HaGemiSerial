@@ -14,6 +14,7 @@ public sealed partial class SessionDocumentViewModel
     private static readonly IBrush BrushPreviewSuccess = new SolidColorBrush(Color.Parse("#89D185")).ToImmutable();
 
     private CancellationTokenSource? _loopSendCts;
+    private Task? _loopSendTask;
     private int _historyCursor = -1;
     private string _historyDraftBackup = string.Empty;
 
@@ -262,12 +263,13 @@ public sealed partial class SessionDocumentViewModel
 
     private void StartLoopSend()
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         CancelLoopSendToken();
         var cts = new CancellationTokenSource();
         _loopSendCts = cts;
         var ct = cts.Token;
 
-        _ = Task.Run(async () =>
+        _loopSendTask = Task.Run(async () =>
         {
             while (!ct.IsCancellationRequested)
             {

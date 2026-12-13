@@ -60,11 +60,19 @@ public sealed class AutoResponderFrameProcessor(AutoResponderService autoRespond
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
-        var actions = autoResponder.EvaluateRxFrame(frame);
+        var deferScripts = context.EnqueueDeferredAutoReply is not null;
+        var actions = autoResponder.EvaluateRxFrame(frame, deferScriptExecution: deferScripts);
         for (var i = 0; i < actions.Count; i++)
         {
             var act = actions[i];
-            context.EnqueueAutoReply(act.RuleName, act.DelayMs, act.Payload);
+            if (act.DeferredPayloadFactory is not null && context.EnqueueDeferredAutoReply is not null)
+            {
+                context.EnqueueDeferredAutoReply(act.RuleName, act.DelayMs, act.DeferredPayloadFactory);
+            }
+            else if (act.Payload.Length > 0)
+            {
+                context.EnqueueAutoReply(act.RuleName, act.DelayMs, act.Payload);
+            }
         }
     }
 }

@@ -9,7 +9,8 @@ public readonly record struct SessionFrameContext(
     string SessionId,
     PlotDataBuffer PlotData,
     bool IsPlotterOpen,
-    Action<string, int, byte[]> EnqueueAutoReply);
+    Action<string, int, byte[]> EnqueueAutoReply,
+    Action<string, int, Func<byte[]?>>? EnqueueDeferredAutoReply = null);
 
 /// <summary>
 /// Extensible RX frame processing hook (e.g. protocol parsing, waveform extraction, auto-reply,

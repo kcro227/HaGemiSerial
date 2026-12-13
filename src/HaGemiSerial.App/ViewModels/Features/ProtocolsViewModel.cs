@@ -1,6 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HaGemiSerial.Core.Configuration;
@@ -14,9 +14,12 @@ namespace HaGemiSerial.App.ViewModels.Features;
 /// </summary>
 public sealed partial class ProtocolsViewModel : ViewModelBase
 {
+    private const int MaxPendingParsedFrames = 200;
     private readonly ProtocolParserEngine _protocolParser;
     private readonly AutoResponderService _autoResponder;
     private readonly Action _saveSettings;
+    private readonly ConcurrentQueue<ParsedFrameResult> _pendingParsedFrames = new();
+    private int _pendingCount;
 
     public ProtocolsViewModel(
         ProtocolParserEngine protocolParser,
@@ -51,8 +54,22 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
 
     public void OnParsedFrameReceived(ParsedFrameResult parsed)
     {
-        Dispatcher.UIThread.Post(() =>
+        // Enqueue before incrementing so _pendingCount never drifts if UI drains concurrently.
+        _pendingParsedFrames.Enqueue(parsed);
+        if (Interlocked.Increment(ref _pendingCount) > MaxPendingParsedFrames
+            && _pendingParsedFrames.TryDequeue(out _))
         {
+            Interlocked.Decrement(ref _pendingCount);
+        }
+    }
+
+    public void DrainPendingParsedFields()
+    {
+        var drained = 0;
+        while (drained < 40 && _pendingParsedFrames.TryDequeue(out var parsed))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            drained++;
             var stamp = parsed.TimestampLocal.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             var crc = parsed.ChecksumValid ? "OK" : "BAD";
             foreach (var f in parsed.Fields)
@@ -60,12 +77,12 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
                 var val = string.IsNullOrEmpty(f.Unit) ? f.DisplayValue : $"{f.DisplayValue} {f.Unit}";
                 ParsedFields.Insert(0, new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
             }
+        }
 
-            while (ParsedFields.Count > 200)
-            {
-                ParsedFields.RemoveAt(ParsedFields.Count - 1);
-            }
-        }, DispatcherPriority.Background);
+        while (ParsedFields.Count > 200)
+        {
+            ParsedFields.RemoveAt(ParsedFields.Count - 1);
+        }
     }
 
     [RelayCommand]

@@ -6,7 +6,9 @@ using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
+using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Protocols.Automation;
 using HaGemiSerial.Core.Plotting;
 using HaGemiSerial.Core.Terminal;
 using Xunit;
@@ -1098,5 +1100,56 @@ public sealed class ParityBehaviorTests
         Assert.Equal(25.42, snaps[0].LatestValue, 3);
         Assert.Equal("Volt", snaps[1].Name);
         Assert.Equal(3.301, snaps[1].LatestValue, 3);
+    }
+
+    [Fact]
+    public void AuditP0P1Fixes_DeferredScript_ReusablePlotSnapshot_AndLazySlabBuffer_Work()
+    {
+        // 1. AutoResponder deferred script evaluation returns a factory without running Jint on RX thread
+        var responder = new AutoResponderService();
+        responder.UpdateRules(
+        [
+            new AutoReplyRuleConfig
+            {
+                Name = "JS Echo",
+                IsEnabled = true,
+                MatchMode = "PlainText",
+                MatchPattern = "PING",
+                UseScript = true,
+                ScriptCode = "return 'PONG:' + text.trim();",
+                MaxTriggersPerSecond = 20,
+            },
+        ]);
+        var noMatch = responder.EvaluateRxFrame("HELLO"u8, deferScriptExecution: true);
+        Assert.Empty(noMatch);
+
+        var deferred = responder.EvaluateRxFrame("PING\r\n"u8, deferScriptExecution: true);
+        var act = Assert.Single(deferred);
+        Assert.NotNull(act.DeferredPayloadFactory);
+        var resolved = act.ResolvePayload();
+        Assert.NotNull(resolved);
+        Assert.Equal("PONG:PING", System.Text.Encoding.UTF8.GetString(resolved!));
+
+        // 2. PlotDataBuffer FeedBatch + SnapshotInto reuses caller buffers cleanly
+        var plot = new PlotDataBuffer();
+        plot.FeedBatch([("A", 1.5), ("B", 2.5)]);
+        plot.FeedBatch([("A", 3.5), ("B", 4.5)]);
+        var pool = new List<ReusablePlotSeries>();
+        var chCount = plot.SnapshotInto(pool, out var minV, out var maxV);
+        Assert.Equal(2, chCount);
+        Assert.Equal(1.5, minV, 3);
+        Assert.Equal(4.5, maxV, 3);
+        Assert.Equal(2, pool[0].Count);
+        Assert.Equal(3.5, pool[0].LatestValue, 3);
+        var bufRef = pool[0].Buffer;
+        _ = plot.SnapshotInto(pool, out _, out _);
+        Assert.Same(bufRef, pool[0].Buffer); // Zero reallocation on repeat snapshot
+
+        // 3. Lazy-allocated SlabRingBuffer still appends & reads accurately on first write
+        var ring = new SlabRingBuffer(entryCapacity: 64, slabSizeBytes: 4096, slabCount: 4);
+        ring.Append("hello-lazy"u8, FrameDirection.Rx, DateTime.Now.Ticks);
+        var outBuf = new byte[32];
+        Assert.True(ring.TryCopyFrame(0, outBuf, out _, out var copied));
+        Assert.Equal("hello-lazy", System.Text.Encoding.UTF8.GetString(outBuf, 0, copied));
     }
 }

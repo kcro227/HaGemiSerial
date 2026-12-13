@@ -102,7 +102,10 @@ public sealed partial class VirtualTerminalControl
                 continue;
             }
 
-            var fullPlainLine = string.Concat(tsText, markText, plainBody);
+            var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
+            string? fullPlainLine = (hasSelection && row >= selStartRow && row <= selEndRow) || hasSearch
+                ? string.Concat(tsText, markText, plainBody)
+                : null;
 
             if (record.Direction == FrameDirection.System && plainBody.StartsWith("────", StringComparison.Ordinal))
             {
@@ -125,7 +128,7 @@ public sealed partial class VirtualTerminalControl
                 context.FillRectangle(accentLeft, new Rect(0, y, 2, _lineHeight));
             }
 
-            if (hasSelection && row >= selStartRow && row <= selEndRow)
+            if (hasSelection && row >= selStartRow && row <= selEndRow && fullPlainLine is not null)
             {
                 var c0 = row == selStartRow ? Math.Clamp(selStartCol, 0, fullPlainLine.Length) : 0;
                 var c1 = row == selEndRow ? Math.Clamp(selEndCol, 0, fullPlainLine.Length) : fullPlainLine.Length;
@@ -137,12 +140,13 @@ public sealed partial class VirtualTerminalControl
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(_searchQuery))
+            if (hasSearch && fullPlainLine is not null)
             {
                 var idx = fullPlainLine.IndexOf(_searchQuery, 0, StringComparison.OrdinalIgnoreCase);
                 while (idx >= 0)
                 {
                     var mx = textOriginX + idx * _charWidth;
+                    if (mx > bounds.Width) break;
                     var mw = _searchQuery.Length * _charWidth;
                     var mBrush = row == activeSearchRow ? _activeSearchMatchBrush : _searchMatchBrush;
                     context.FillRectangle(mBrush, new Rect(mx, y + 1, mw, _lineHeight - 2));
@@ -475,16 +479,34 @@ public sealed partial class VirtualTerminalControl
             if (trimLen > 0)
             {
                 var decoded = _encoding.GetString(payload[..trimLen]);
-                _bodySanitizeScratch.Clear();
-                _bodySanitizeScratch.EnsureCapacity(decoded.Length);
+                var needsSanitize = false;
                 for (var i = 0; i < decoded.Length; i++)
                 {
                     var ch = decoded[i];
-                    if (ch == '\x1B' && _enableAnsiColors) _bodySanitizeScratch.Append(ch);
-                    else _bodySanitizeScratch.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
+                    if (ch < 0x20 && ch != '\t' && !(ch == '\x1B' && _enableAnsiColors))
+                    {
+                        needsSanitize = true;
+                        break;
+                    }
                 }
 
-                bodyText = _bodySanitizeScratch.ToString();
+                if (!needsSanitize)
+                {
+                    bodyText = decoded;
+                }
+                else
+                {
+                    _bodySanitizeScratch.Clear();
+                    _bodySanitizeScratch.EnsureCapacity(decoded.Length);
+                    for (var i = 0; i < decoded.Length; i++)
+                    {
+                        var ch = decoded[i];
+                        if (ch == '\x1B' && _enableAnsiColors) _bodySanitizeScratch.Append(ch);
+                        else _bodySanitizeScratch.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
+                    }
+
+                    bodyText = _bodySanitizeScratch.ToString();
+                }
             }
         }
 
