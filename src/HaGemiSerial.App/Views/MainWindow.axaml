@@ -317,7 +317,7 @@
                   PointerCaptureLost="OnSidebarSplitterPointerCaptureLost"
                   PointerEntered="OnSidebarSplitterPointerEntered"
                   PointerExited="OnSidebarSplitterPointerExited"
-                  ToolTip.Tip="拖动调整侧栏宽度（交汇处可同时调整发送区高度，小于 120px 自动收起）">
+                  ToolTip.Tip="拖动调整侧栏宽度（交汇处支持四向同时调整分栏与发送区，小于 120px 自动收起）">
             <Border Name="SidebarSashLine" Width="2" CornerRadius="1"
                     HorizontalAlignment="Center" VerticalAlignment="Stretch"
                     Background="Transparent">
@@ -344,6 +344,7 @@
                       IsVisible="{Binding ShowSharedTxRestoreEdge}"
                       PointerPressed="OnSharedTxSplitterPointerPressed"
                       PointerEntered="OnSharedTxSplitterPointerEntered"
+                      PointerMoved="OnSharedTxSplitterPointerMoved"
                       PointerExited="OnSharedTxSplitterPointerExited"
                       DoubleTapped="OnSharedTxSplitterDoubleTapped"
                       ToolTip.Tip="从底部边缘向上拖动可重新拉出发送区（双击快速打开）" />
@@ -356,6 +357,7 @@
                     Background="Transparent" Cursor="SizeNorthSouth" ClipToBounds="False"
                     PointerPressed="OnSharedTxSplitterPointerPressed"
                     PointerEntered="OnSharedTxSplitterPointerEntered"
+                    PointerMoved="OnSharedTxSplitterPointerMoved"
                     PointerExited="OnSharedTxSplitterPointerExited"
                     DoubleTapped="OnSharedTxSplitterDoubleTapped"
                     ToolTip.Tip="拖动调整发送区高度（拖到底自动隐藏，从底部边缘向上拖可重新拉出；双击快速隐藏）">

@@ -642,8 +642,55 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ShowToast(LocalizationService.IsChinese ? "配置已保存" : "Settings saved");
     }
 
+    public double AdjustFocusedTerminalFontSize(double step)
+    {
+        if (ActiveSession is { HasTerminal: true } active)
+        {
+            var current = active.ResolveTerminalFontSize(Appearance.TerminalFontSize);
+            var next = Math.Clamp(Math.Round(current + step), 8.0, 32.0);
+            if (Math.Abs(next - current) > 0.1)
+            {
+                active.TerminalFontSizeOverride = next;
+                var prefix = IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty;
+                ShowToast($"{prefix}字号 {next:F0} px（Ctrl+0 复位）");
+            }
+
+            return next;
+        }
+
+        var fallbackNext = Math.Clamp(Math.Round(Appearance.TerminalFontSize + step), 8.0, 32.0);
+        if (Math.Abs(fallbackNext - Appearance.TerminalFontSize) > 0.1)
+        {
+            Appearance.TerminalFontSize = fallbackNext;
+            ShowToast($"字号 {fallbackNext:F0} px（Ctrl+0 复位）");
+        }
+
+        return fallbackNext;
+    }
+
     public void ResetTerminalFontSize()
     {
+        if (ActiveSession is { HasTerminal: true } active)
+        {
+            var prefix = IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty;
+            if (active.TerminalFontSizeOverride.HasValue)
+            {
+                active.TerminalFontSizeOverride = null;
+                ShowToast($"{prefix}字号已重置为 {Appearance.TerminalFontSize:F0} px");
+                return;
+            }
+
+            if (Math.Abs(Appearance.TerminalFontSize - 13.0) > 0.1)
+            {
+                Appearance.TerminalFontSize = 13.0;
+                ShowToast($"{prefix}字号已重置为 13 px");
+                return;
+            }
+
+            ShowToast($"{prefix}字号已为默认 13 px");
+            return;
+        }
+
         Appearance.TerminalFontSize = 13.0;
         ShowToast("已重置接收区字号为 13 px");
     }
@@ -712,8 +759,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：暂停 / 继续画面刷新 (Pause / Resume)", "", () => ActiveSession?.TogglePauseCommand.Execute(null)),
             new("接收：清空终端缓冲 (Clear Terminal)", "", () => ActiveSession?.ClearTerminalCommand.Execute(null)),
             new("接收：切换 ASCII / HEX 显示", "", () => { if (ActiveSession is not null) { ActiveSession.IsHexDisplay = !ActiveSession.IsHexDisplay; } }),
-            new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => { Appearance.TerminalFontSize = Math.Min(32, Appearance.TerminalFontSize + 1); ShowToast($"字号 {Appearance.TerminalFontSize:F0} px"); }),
-            new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => { Appearance.TerminalFontSize = Math.Max(8, Appearance.TerminalFontSize - 1); ShowToast($"字号 {Appearance.TerminalFontSize:F0} px"); }),
+            new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(+1)),
+            new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(-1)),
             new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
             new("发送：显示 / 隐藏发送区 (Toggle Send Panel)", "Ctrl+J", () => ActiveSession?.ToggleTxHiddenCommand.Execute(null)),
             new("发送：精简折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),

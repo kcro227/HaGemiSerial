@@ -14,6 +14,8 @@ public partial class MainWindow : Window
 {
     private readonly TxSashController _txSashController;
     private readonly SidebarSashController _sidebarSashController;
+    private readonly OrthogonalSashHandle _sidebarSashHandle;
+    private readonly OrthogonalSashHandle _txSashHandle;
     private MainWindowViewModel? _boundVm;
     private WindowState _lastAnimatedWindowState = WindowState.Normal;
 
@@ -31,11 +33,72 @@ public partial class MainWindow : Window
             this,
             SidebarDragSplitter,
             SidebarSashLine,
-            _txSashController,
             () => _boundVm);
+        _sidebarSashHandle = _sidebarSashController.CreateOrthogonalHandle();
+        _txSashHandle = _txSashController.CreateOrthogonalHandle();
         WorkspaceColumnGrid.SizeChanged += OnWorkspaceColumnSizeChanged;
+        AddHandler(PointerWheelChangedEvent, OnWindowPointerWheelChangedTunnel, RoutingStrategies.Tunnel);
         PropertyChanged += OnWindowPropertyChanged;
         DataContextChanged += OnMainWindowDataContextChanged;
+    }
+
+    private void OnWindowPointerWheelChangedTunnel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            || _boundVm is not { CommandPalette.IsOpen: false, ActiveSession.HasTerminal: true } vm)
+        {
+            return;
+        }
+
+        // Only intercept Ctrl+Wheel inside the workspace area so sidebar controls remain unaffected,
+        // and always route zoom strictly to the focused pane's RX terminal.
+        if (e.Source is Visual src && !IsDescendantOf(src, WorkspaceColumnGrid))
+        {
+            return;
+        }
+
+        var step = e.Delta.Y > 0 ? 1.0 : (e.Delta.Y < 0 ? -1.0 : 0.0);
+        if (step != 0)
+        {
+            vm.AdjustFocusedTerminalFontSize(step);
+            e.Handled = true;
+        }
+    }
+
+    private static bool IsDescendantOf(Visual visual, Visual ancestor)
+    {
+        for (Visual? cur = visual; cur is not null; cur = cur.GetVisualParent())
+        {
+            if (ReferenceEquals(cur, ancestor)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Finds all orthogonal sashes intersecting <paramref name="windowPos"/> (T-junctions and 4-pane + intersections)
+    /// across Sidebar, Shared TX Panel, and all nested multi-pane split dividers inside <see cref="WorkspaceSplitHost"/>.
+    /// </summary>
+    internal List<OrthogonalSashHandle> FindIntersectingOrthogonalSashes(Point windowPos, bool wantVerticalDrag)
+    {
+        var results = new List<OrthogonalSashHandle>(2);
+        if (wantVerticalDrag)
+        {
+            if (_txSashHandle.IntersectsWindowPoint(this, windowPos))
+            {
+                results.Add(_txSashHandle);
+            }
+        }
+        else
+        {
+            if (_sidebarSashHandle.IntersectsWindowPoint(this, windowPos))
+            {
+                results.Add(_sidebarSashHandle);
+            }
+        }
+
+        WorkspaceSplitHost.CollectIntersectingSashes(this, windowPos, wantVerticalDrag, results);
+        return results;
     }
 
     private void OnMainWindowDataContextChanged(object? sender, EventArgs e)
@@ -153,6 +216,7 @@ public partial class MainWindow : Window
 
     // Shared workspace TX sash delegation (pointer captured on always-visible WorkspaceColumnGrid)
     private void OnSharedTxSplitterPointerEntered(object? sender, PointerEventArgs e) => _txSashController.OnHandlePointerEntered(sender, e);
+    private void OnSharedTxSplitterPointerMoved(object? sender, PointerEventArgs e) => _txSashController.OnHandlePointerMoved(sender, e);
     private void OnSharedTxSplitterPointerExited(object? sender, PointerEventArgs e) => _txSashController.OnHandlePointerExited(sender);
     private void OnSharedTxSplitterPointerPressed(object? sender, PointerPressedEventArgs e) => _txSashController.OnHandlePointerPressed(sender, e);
     private void OnSharedTxSplitterDoubleTapped(object? sender, TappedEventArgs e) => _txSashController.OnHandleDoubleTapped(e);

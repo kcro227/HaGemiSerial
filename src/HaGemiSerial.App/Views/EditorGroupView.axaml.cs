@@ -43,7 +43,22 @@ public partial class EditorGroupView : UserControl
     }
 
     public void FocusTerminal() => TerminalControl.Focus();
-    public void ResetTerminalFontSize() => TerminalControl.ResetFontSize(13.0);
+    public void ResetTerminalFontSize()
+    {
+        if (MainVm is { } mainVm)
+        {
+            mainVm.ResetTerminalFontSize();
+        }
+        else if (_activeSession is not null)
+        {
+            _activeSession.TerminalFontSizeOverride = null;
+            ApplyTerminalTheme();
+        }
+        else
+        {
+            TerminalControl.ResetFontSize(13.0);
+        }
+    }
 
     public async Task SaveRxDisplayAsync()
     {
@@ -166,7 +181,7 @@ public partial class EditorGroupView : UserControl
             var s = mainVm.CurrentSettings;
             TerminalControl.ApplyStyle(
                 s.TerminalFontFamily,
-                s.TerminalFontSize,
+                _activeSession?.ResolveTerminalFontSize(s.TerminalFontSize) ?? s.TerminalFontSize,
                 ThemeService.ResolveEditorBackgroundHex(s),
                 s.RxColorHex,
                 s.TxColorHex,
@@ -242,6 +257,9 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
+                break;
+            case nameof(SessionDocumentViewModel.TerminalFontSizeOverride):
+                ApplyTerminalTheme();
                 break;
         }
     }
@@ -326,10 +344,14 @@ public partial class EditorGroupView : UserControl
 
     private void OnTerminalFontZoomed(object? sender, double newFontSize)
     {
-        if (MainVm is { } mainVm)
+        if (_activeSession is not null)
         {
-            mainVm.TerminalFontSize = newFontSize;
-            mainVm.ShowToast($"字号 {newFontSize:F0} px（Ctrl+0 复位）");
+            _activeSession.TerminalFontSizeOverride = newFontSize;
+            if (MainVm is { } mainVm)
+            {
+                var prefix = mainVm.IsSplitActive ? $"{_activeSession.TabDisplayLabel} " : string.Empty;
+                mainVm.ShowToast($"{prefix}字号 {newFontSize:F0} px（Ctrl+0 复位）");
+            }
         }
     }
 

@@ -238,6 +238,10 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     [ObservableProperty] private long _statusRxFrames;
     [ObservableProperty] private long _statusTxFrames;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusDroppedFrames))] private long _droppedFrames;
+    [ObservableProperty] private double? _terminalFontSizeOverride;
+
+    public double ResolveTerminalFontSize(double globalDefault) =>
+        Math.Clamp(TerminalFontSizeOverride ?? globalDefault, 8.0, 32.0);
 
     public long StatusDroppedFrames => DroppedFrames;
     public bool HasDroppedFrames => DroppedFrames > 0;

@@ -9,12 +9,11 @@ namespace HaGemiSerial.App.Views.Interactions;
 /// <summary>
 /// Encapsulates the single workspace-level VS Code bottom-panel horizontal sash controller.
 /// Captures the pointer on the always-visible workspace host (<c>WorkspaceColumnGrid</c>) so dragging
-/// smoothly across hide/collapse/expand thresholds never loses pointer capture when the splitter or
-/// bottom restore edge toggles visibility, while keeping 0px dead gap when TX is hidden.
+/// smoothly across hide/collapse/expand thresholds never loses pointer capture, and coordinates
+/// 4-way dual-axis resizing with any intersecting vertical sash (sidebar or left/right split dividers).
 /// </summary>
 internal sealed class TxSashController
 {
-    private const double JunctionHitWidth = 14.0;
     private const double HeaderHeight = SessionDocumentViewModel.TxHeaderHeight;
     private const double HideSnapThreshold = 26.0;
     private const double CollapseSnapThreshold = 76.0;
@@ -31,11 +30,10 @@ internal sealed class TxSashController
     private readonly Func<MainWindowViewModel?> _getMainVm;
 
     private bool _draggingTx;
-    private bool _draggingJunction;
     private double _dragStartX;
     private double _dragStartY;
     private double _dragStartTotalHeight;
-    private double _dragStartSidebarWidth;
+    private List<ActiveOrthogonalDrag>? _orthogonalDrags;
 
     public bool IsDragging => _draggingTx;
 
@@ -57,20 +55,22 @@ internal sealed class TxSashController
 
     private SessionDocumentViewModel? GetActiveSession() => _getMainVm()?.ActiveSession;
 
-    public bool TryGetSashYInWindow(Visual window, out double centerY)
+    public OrthogonalSashHandle CreateOrthogonalHandle() => new()
     {
-        centerY = 0;
-        var activeHandle = _splitter.IsEffectivelyVisible
-            ? _splitter
-            : (_restoreEdge.IsEffectivelyVisible ? _restoreEdge : null);
-        if (activeHandle is null || activeHandle.Bounds.Height <= 0) return false;
-
-        var origin = activeHandle.TranslatePoint(new Point(0, activeHandle.Bounds.Height / 2.0), window);
-        if (origin is null) return false;
-
-        centerY = origin.Value.Y;
-        return true;
-    }
+        IsVerticalDrag = true,
+        GetBoundsInWindow = win =>
+        {
+            var activeHandle = _splitter.IsEffectivelyVisible
+                ? _splitter
+                : (_restoreEdge.IsEffectivelyVisible ? _restoreEdge : null);
+            return activeHandle is not null
+                ? OrthogonalSashHandle.TryGetControlRectInWindow(activeHandle, win)
+                : null;
+        },
+        BeginDrag = () => BeginExternalResize(),
+        ApplyDelta = (state, deltaY) => ApplyExternalResize((double)state, deltaY),
+        EndDrag = CommitTxLayoutAfterResize,
+    };
 
     public void SetHighlighted(bool highlighted)
     {
@@ -118,11 +118,32 @@ internal sealed class TxSashController
         }
     }
 
+    public void CommitTxLayoutAfterResize()
+    {
+        if (GetActiveSession() is { } session)
+        {
+            if (session.IsTxHidden)
+            {
+                session.IsTxCollapsed = false;
+            }
+
+            _getMainVm()?.UpdateTxLayout(session.TxBodyHeight, session.IsTxCollapsed, session.IsTxHidden);
+        }
+    }
+
     public void OnHandlePointerEntered(object? sender, PointerEventArgs e)
     {
         if (sender is not Border handle) return;
         SetHighlighted(true);
-        UpdateJunctionHover(handle, e.GetPosition(handle));
+        UpdateJunctionHover(handle, e);
+    }
+
+    public void OnHandlePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_draggingTx && sender is Border handle)
+        {
+            UpdateJunctionHover(handle, e);
+        }
     }
 
     public void OnHandlePointerExited(object? sender)
@@ -130,11 +151,6 @@ internal sealed class TxSashController
         if (!_draggingTx)
         {
             SetHighlighted(false);
-            if (TopLevel.GetTopLevel(_captureHost) is MainWindow mw)
-            {
-                mw.SetSidebarSashHighlighted(false);
-            }
-
             if (sender is Border handle)
             {
                 handle.Cursor = CursorVertical;
@@ -144,7 +160,7 @@ internal sealed class TxSashController
 
     public void OnHandlePointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Border handle
+        if (sender is not Border
             || GetActiveSession() is not { HasTerminal: true, IsTerminalMode: false }
             || !e.GetCurrentPoint(_captureHost).Properties.IsLeftButtonPressed)
         {
@@ -157,12 +173,25 @@ internal sealed class TxSashController
         _dragStartX = winPos.X;
         _dragStartY = winPos.Y;
         _dragStartTotalHeight = BeginExternalResize();
-        _draggingJunction = win is not null && IsNearLeftSidebarJunction(e.GetPosition(handle));
-        if (_draggingJunction && win is not null)
+
+        _orthogonalDrags = null;
+        if (win is not null)
         {
-            _dragStartSidebarWidth = win.BeginExternalSidebarResize();
-            win.SetSidebarSashHighlighted(true);
-            _captureHost.Cursor = CursorJunction;
+            var matches = win.FindIntersectingOrthogonalSashes(winPos, wantVerticalDrag: false);
+            if (matches.Count > 0)
+            {
+                _orthogonalDrags = new List<ActiveOrthogonalDrag>(matches.Count);
+                foreach (var m in matches)
+                {
+                    _orthogonalDrags.Add(new ActiveOrthogonalDrag(m, m.BeginDrag()));
+                }
+
+                _captureHost.Cursor = CursorJunction;
+            }
+            else
+            {
+                _captureHost.Cursor = CursorVertical;
+            }
         }
         else
         {
@@ -182,9 +211,13 @@ internal sealed class TxSashController
         var win = TopLevel.GetTopLevel(_captureHost) as MainWindow;
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_captureHost);
         ApplyExternalResize(_dragStartTotalHeight, winPos.Y - _dragStartY);
-        if (_draggingJunction && win is not null)
+        if (_orthogonalDrags is not null)
         {
-            win.ApplyExternalSidebarResize(_dragStartSidebarWidth, winPos.X - _dragStartX);
+            var dx = winPos.X - _dragStartX;
+            foreach (var partner in _orthogonalDrags)
+            {
+                partner.Handle.ApplyDelta(partner.State, dx);
+            }
         }
     }
 
@@ -193,27 +226,13 @@ internal sealed class TxSashController
         if (!_draggingTx) return;
 
         _draggingTx = false;
-        _draggingJunction = false;
         e.Pointer.Capture(null);
+        FinishOrthogonalDrags();
         _captureHost.Cursor = Cursor.Default;
         _splitter.Cursor = CursorVertical;
         _restoreEdge.Cursor = CursorVertical;
         SetHighlighted(false);
-        if (TopLevel.GetTopLevel(_captureHost) is MainWindow mw)
-        {
-            mw.SetSidebarSashHighlighted(false);
-        }
-
-        if (GetActiveSession() is { } session)
-        {
-            if (session.IsTxHidden)
-            {
-                session.IsTxCollapsed = false;
-            }
-
-            _getMainVm()?.UpdateTxLayout(session.TxBodyHeight, session.IsTxCollapsed, session.IsTxHidden);
-        }
-
+        CommitTxLayoutAfterResize();
         e.Handled = true;
     }
 
@@ -222,15 +241,11 @@ internal sealed class TxSashController
         if (!_draggingTx) return;
 
         _draggingTx = false;
-        _draggingJunction = false;
+        FinishOrthogonalDrags();
         _captureHost.Cursor = Cursor.Default;
         _splitter.Cursor = CursorVertical;
         _restoreEdge.Cursor = CursorVertical;
         SetHighlighted(false);
-        if (TopLevel.GetTopLevel(_captureHost) is MainWindow mw)
-        {
-            mw.SetSidebarSashHighlighted(false);
-        }
     }
 
     public void OnHandleDoubleTapped(TappedEventArgs e)
@@ -251,17 +266,29 @@ internal sealed class TxSashController
         e.Handled = true;
     }
 
-    private bool IsNearLeftSidebarJunction(Point handleLocalPoint) =>
-        handleLocalPoint.X <= JunctionHitWidth
-        && TopLevel.GetTopLevel(_captureHost) is MainWindow;
-
-    private void UpdateJunctionHover(Border handle, Point localPoint)
+    private void FinishOrthogonalDrags()
     {
-        var nearJunction = IsNearLeftSidebarJunction(localPoint);
-        handle.Cursor = nearJunction ? CursorJunction : CursorVertical;
+        if (_orthogonalDrags is not null)
+        {
+            foreach (var partner in _orthogonalDrags)
+            {
+                partner.Handle.EndDrag?.Invoke();
+            }
+
+            _orthogonalDrags = null;
+        }
+    }
+
+    private void UpdateJunctionHover(Border handle, PointerEventArgs e)
+    {
         if (TopLevel.GetTopLevel(_captureHost) is MainWindow mw)
         {
-            mw.SetSidebarSashHighlighted(nearJunction);
+            var matches = mw.FindIntersectingOrthogonalSashes(e.GetPosition(mw), wantVerticalDrag: false);
+            handle.Cursor = matches.Count > 0 ? CursorJunction : CursorVertical;
+        }
+        else
+        {
+            handle.Cursor = CursorVertical;
         }
     }
 }

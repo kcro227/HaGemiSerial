@@ -7,41 +7,44 @@ using HaGemiSerial.App.ViewModels;
 namespace HaGemiSerial.App.Views.Interactions;
 
 /// <summary>
-/// Encapsulates VS Code sidebar vertical sash dragging and orthogonal T-junction
-/// dual-axis resizing coordinated with the workspace's single shared TX sash.
+/// Encapsulates VS Code sidebar vertical sash dragging and universal orthogonal T-junction
+/// dual-axis resizing with ANY intersecting horizontal sash (shared TX sash OR top/bottom split dividers).
 /// </summary>
 internal sealed class SidebarSashController
 {
-    private const double JunctionHitRadius = 12.0;
     private static readonly Cursor CursorHorizontal = new(StandardCursorType.SizeWestEast);
     private static readonly Cursor CursorJunction = new(StandardCursorType.SizeAll);
 
-    private readonly Visual _window;
+    private readonly MainWindow _window;
     private readonly Border _splitter;
     private readonly Border _sashLine;
-    private readonly TxSashController _txSashController;
     private readonly Func<MainWindowViewModel?> _getVm;
 
     private bool _draggingSidebar;
-    private bool _draggingJunction;
     private double _dragStartX;
     private double _dragStartY;
     private double _startWidth;
-    private double _junctionStartTxHeight;
+    private List<ActiveOrthogonalDrag>? _orthogonalDrags;
 
     public SidebarSashController(
-        Visual window,
+        MainWindow window,
         Border splitter,
         Border sashLine,
-        TxSashController txSashController,
         Func<MainWindowViewModel?> getVm)
     {
         _window = window;
         _splitter = splitter;
         _sashLine = sashLine;
-        _txSashController = txSashController;
         _getVm = getVm;
     }
+
+    public OrthogonalSashHandle CreateOrthogonalHandle() => new()
+    {
+        IsVerticalDrag = false,
+        GetBoundsInWindow = win => OrthogonalSashHandle.TryGetControlRectInWindow(_splitter, win),
+        BeginDrag = () => BeginExternalResize(),
+        ApplyDelta = (state, deltaX) => ApplyExternalResize((double)state, deltaX),
+    };
 
     public void SetHighlighted(bool highlighted)
     {
@@ -80,7 +83,6 @@ internal sealed class SidebarSashController
         if (!_draggingSidebar)
         {
             SetHighlighted(false);
-            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -98,12 +100,22 @@ internal sealed class SidebarSashController
         _dragStartX = pos.X;
         _dragStartY = pos.Y;
         _startWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
-        _draggingJunction = IsNearTxJunction(pos);
-        if (_draggingJunction)
+
+        _orthogonalDrags = null;
+        var matches = _window.FindIntersectingOrthogonalSashes(pos, wantVerticalDrag: true);
+        if (matches.Count > 0)
         {
-            _junctionStartTxHeight = _txSashController.BeginExternalResize();
-            _txSashController.SetHighlighted(true);
+            _orthogonalDrags = new List<ActiveOrthogonalDrag>(matches.Count);
+            foreach (var m in matches)
+            {
+                _orthogonalDrags.Add(new ActiveOrthogonalDrag(m, m.BeginDrag()));
+            }
+
             _splitter.Cursor = CursorJunction;
+        }
+        else
+        {
+            _splitter.Cursor = CursorHorizontal;
         }
 
         SetHighlighted(true);
@@ -121,9 +133,13 @@ internal sealed class SidebarSashController
         }
 
         ApplyExternalResize(_startWidth, pos.X - _dragStartX);
-        if (_draggingJunction)
+        if (_orthogonalDrags is not null)
         {
-            _txSashController.ApplyExternalResize(_junctionStartTxHeight, pos.Y - _dragStartY);
+            var dy = pos.Y - _dragStartY;
+            foreach (var partner in _orthogonalDrags)
+            {
+                partner.Handle.ApplyDelta(partner.State, dy);
+            }
         }
     }
 
@@ -132,10 +148,9 @@ internal sealed class SidebarSashController
         if (_draggingSidebar)
         {
             _draggingSidebar = false;
-            _draggingJunction = false;
             e.Pointer.Capture(null);
+            FinishOrthogonalDrags();
             SetHighlighted(false);
-            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -145,21 +160,28 @@ internal sealed class SidebarSashController
         if (_draggingSidebar)
         {
             _draggingSidebar = false;
-            _draggingJunction = false;
+            FinishOrthogonalDrags();
             SetHighlighted(false);
-            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
 
-    private bool IsNearTxJunction(Point windowPoint) =>
-        _txSashController.TryGetSashYInWindow(_window, out var txSashY)
-        && Math.Abs(windowPoint.Y - txSashY) <= JunctionHitRadius;
+    private void FinishOrthogonalDrags()
+    {
+        if (_orthogonalDrags is not null)
+        {
+            foreach (var partner in _orthogonalDrags)
+            {
+                partner.Handle.EndDrag?.Invoke();
+            }
+
+            _orthogonalDrags = null;
+        }
+    }
 
     private void UpdateJunctionHover(Point windowPoint)
     {
-        var nearJunction = IsNearTxJunction(windowPoint);
-        _splitter.Cursor = nearJunction ? CursorJunction : CursorHorizontal;
-        _txSashController.SetHighlighted(nearJunction);
+        var matches = _window.FindIntersectingOrthogonalSashes(windowPoint, wantVerticalDrag: true);
+        _splitter.Cursor = matches.Count > 0 ? CursorJunction : CursorHorizontal;
     }
 }

@@ -9,6 +9,7 @@ using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.App.Views.Interactions;
 
 namespace HaGemiSerial.App.Views;
 
@@ -23,6 +24,7 @@ public sealed class WorkspaceSplitHost : Panel
 {
     private static readonly Cursor CursorHorizontal = new(StandardCursorType.SizeWestEast);
     private static readonly Cursor CursorVertical = new(StandardCursorType.SizeNorthSouth);
+    private static readonly Cursor CursorJunction = new(StandardCursorType.SizeAll);
 
     private readonly Border _treeHost = new() { ClipToBounds = false };
     private readonly Canvas _overlayCanvas = new() { IsHitTestVisible = false, ZIndex = 50 };
@@ -35,6 +37,7 @@ public sealed class WorkspaceSplitHost : Panel
 
     private readonly Dictionary<string, EditorGroupView> _viewPool = new(StringComparer.Ordinal);
     private readonly Dictionary<WorkspaceSplitGroupNode, Grid> _groupGrids = [];
+    private readonly List<OrthogonalSashHandle> _sashHandles = [];
     private MainWindowViewModel? _vm;
 
     // Cross-pane spring-damper drop preview state
@@ -172,6 +175,7 @@ public sealed class WorkspaceSplitHost : Panel
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         StopDropAnimation();
+        _sashHandles.Clear();
         if (_vm is not null)
         {
             _vm.SplitLayoutChanged -= OnSplitLayoutChanged;
@@ -216,6 +220,7 @@ public sealed class WorkspaceSplitHost : Panel
 
         _treeHost.Child = null;
         _groupGrids.Clear();
+        _sashHandles.Clear();
 
         foreach (var staleKey in _viewPool.Keys.Where(k => !liveIds.Contains(k)).ToList())
         {
@@ -342,6 +347,24 @@ public sealed class WorkspaceSplitHost : Panel
         return grid;
     }
 
+    internal void CollectIntersectingSashes(
+        Visual window,
+        Point windowPos,
+        bool wantVerticalDrag,
+        List<OrthogonalSashHandle> results)
+    {
+        for (var i = 0; i < _sashHandles.Count; i++)
+        {
+            var handle = _sashHandles[i];
+            if (handle.IsVerticalDrag == wantVerticalDrag && handle.IntersectsWindowPoint(window, windowPos))
+            {
+                results.Add(handle);
+            }
+        }
+    }
+
+    private readonly record struct SplitDragSnapshot(double StartLeftSize, double StartRightSize, double PairWeightSum);
+
     private Border CreateGroupSplitter(
         WorkspaceSplitGroupNode group,
         Grid groupGrid,
@@ -349,48 +372,140 @@ public sealed class WorkspaceSplitHost : Panel
         Control leftVisual,
         Control rightVisual)
     {
+        var baseCursor = group.IsVertical ? CursorVertical : CursorHorizontal;
         // Distraction-free transparent resize sash (NO blue highlight bar on hover/drag!)
         var splitter = new Border
         {
             Background = Brushes.Transparent,
-            Cursor = group.IsVertical ? CursorVertical : CursorHorizontal,
+            Cursor = baseCursor,
             Width = group.IsVertical ? double.NaN : 6,
             Height = group.IsVertical ? 6 : double.NaN,
             Margin = default,
         };
-        ToolTip.SetTip(splitter, "拖动调整分栏比例（双击均分全部同向分栏）");
+        ToolTip.SetTip(splitter, "拖动调整分栏比例（交汇处支持四向同时调整，双击均分全部同向分栏）");
+
+        SplitDragSnapshot BeginPairSnapshot() => new(
+            group.IsVertical ? leftVisual.Bounds.Height : leftVisual.Bounds.Width,
+            group.IsVertical ? rightVisual.Bounds.Height : rightVisual.Bounds.Width,
+            group.Weights[leftChildIndex] + group.Weights[leftChildIndex + 1]);
+
+        void ApplyPairDelta(SplitDragSnapshot snap, double delta)
+        {
+            var pairPx = Math.Max(1.0, snap.StartLeftSize + snap.StartRightSize);
+            var minPanePx = Math.Min(group.IsVertical ? 110.0 : 140.0, pairPx * 0.35);
+            var wantLeftPx = Math.Clamp(snap.StartLeftSize + delta, minPanePx, Math.Max(minPanePx, pairPx - minPanePx));
+            var leftFrac = Math.Clamp(wantLeftPx / pairPx, 0.12, 0.88);
+            group.Weights[leftChildIndex] = snap.PairWeightSum * leftFrac;
+            group.Weights[leftChildIndex + 1] = snap.PairWeightSum * (1.0 - leftFrac);
+            ApplyGroupWeightsToGrid(group, groupGrid);
+        }
+
+        _sashHandles.Add(new OrthogonalSashHandle
+        {
+            IsVerticalDrag = group.IsVertical,
+            GetBoundsInWindow = win => OrthogonalSashHandle.TryGetControlRectInWindow(splitter, win),
+            BeginDrag = () => BeginPairSnapshot(),
+            ApplyDelta = (state, delta) => ApplyPairDelta((SplitDragSnapshot)state, delta),
+        });
 
         var dragging = false;
-        double startPos = 0;
-        double startLeftSize = 0;
-        double startRightSize = 0;
-        double pairWeightSum = 0;
+        double startX = 0;
+        double startY = 0;
+        SplitDragSnapshot primarySnapshot = default;
+        List<ActiveOrthogonalDrag>? orthogonalDrags = null;
+
+        void UpdateHoverCursor(PointerEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is MainWindow mw)
+            {
+                var matches = mw.FindIntersectingOrthogonalSashes(e.GetPosition(mw), wantVerticalDrag: !group.IsVertical);
+                splitter.Cursor = matches.Count > 0 ? CursorJunction : baseCursor;
+            }
+            else
+            {
+                splitter.Cursor = baseCursor;
+            }
+        }
+
+        void FinishOrthogonalDrags()
+        {
+            if (orthogonalDrags is not null)
+            {
+                foreach (var partner in orthogonalDrags)
+                {
+                    partner.Handle.EndDrag?.Invoke();
+                }
+
+                orthogonalDrags = null;
+            }
+        }
+
+        splitter.PointerEntered += (_, e) =>
+        {
+            if (!dragging) UpdateHoverCursor(e);
+        };
+
+        splitter.PointerExited += (_, _) =>
+        {
+            if (!dragging) splitter.Cursor = baseCursor;
+        };
 
         splitter.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             dragging = true;
-            var pos = e.GetPosition(groupGrid);
-            startPos = group.IsVertical ? pos.Y : pos.X;
-            startLeftSize = group.IsVertical ? leftVisual.Bounds.Height : leftVisual.Bounds.Width;
-            startRightSize = group.IsVertical ? rightVisual.Bounds.Height : rightVisual.Bounds.Width;
-            pairWeightSum = group.Weights[leftChildIndex] + group.Weights[leftChildIndex + 1];
+            var win = TopLevel.GetTopLevel(this) as MainWindow;
+            var pos = win is not null ? e.GetPosition(win) : e.GetPosition(groupGrid);
+            startX = pos.X;
+            startY = pos.Y;
+            primarySnapshot = BeginPairSnapshot();
+
+            orthogonalDrags = null;
+            if (win is not null)
+            {
+                var matches = win.FindIntersectingOrthogonalSashes(pos, wantVerticalDrag: !group.IsVertical);
+                if (matches.Count > 0)
+                {
+                    orthogonalDrags = new List<ActiveOrthogonalDrag>(matches.Count);
+                    foreach (var m in matches)
+                    {
+                        orthogonalDrags.Add(new ActiveOrthogonalDrag(m, m.BeginDrag()));
+                    }
+
+                    splitter.Cursor = CursorJunction;
+                }
+                else
+                {
+                    splitter.Cursor = baseCursor;
+                }
+            }
+
             e.Pointer.Capture(splitter);
             e.Handled = true;
         };
 
         splitter.PointerMoved += (_, e) =>
         {
-            if (!dragging) return;
-            var pos = e.GetPosition(groupGrid);
-            var pairPx = Math.Max(1.0, startLeftSize + startRightSize);
-            var minPanePx = Math.Min(group.IsVertical ? 110.0 : 140.0, pairPx * 0.35);
-            var delta = (group.IsVertical ? pos.Y : pos.X) - startPos;
-            var wantLeftPx = Math.Clamp(startLeftSize + delta, minPanePx, Math.Max(minPanePx, pairPx - minPanePx));
-            var leftFrac = Math.Clamp(wantLeftPx / pairPx, 0.12, 0.88);
-            group.Weights[leftChildIndex] = pairWeightSum * leftFrac;
-            group.Weights[leftChildIndex + 1] = pairWeightSum * (1.0 - leftFrac);
-            ApplyGroupWeightsToGrid(group, groupGrid);
+            if (!dragging)
+            {
+                UpdateHoverCursor(e);
+                return;
+            }
+
+            var win = TopLevel.GetTopLevel(this) as MainWindow;
+            var pos = win is not null ? e.GetPosition(win) : e.GetPosition(groupGrid);
+            var dx = pos.X - startX;
+            var dy = pos.Y - startY;
+
+            ApplyPairDelta(primarySnapshot, group.IsVertical ? dy : dx);
+            if (orthogonalDrags is not null)
+            {
+                var orthoDelta = group.IsVertical ? dx : dy;
+                foreach (var partner in orthogonalDrags)
+                {
+                    partner.Handle.ApplyDelta(partner.State, orthoDelta);
+                }
+            }
         };
 
         splitter.PointerReleased += (_, e) =>
@@ -398,10 +513,18 @@ public sealed class WorkspaceSplitHost : Panel
             if (!dragging) return;
             dragging = false;
             e.Pointer.Capture(null);
+            FinishOrthogonalDrags();
+            splitter.Cursor = baseCursor;
             e.Handled = true;
         };
 
-        splitter.PointerCaptureLost += (_, _) => dragging = false;
+        splitter.PointerCaptureLost += (_, _) =>
+        {
+            if (!dragging) return;
+            dragging = false;
+            FinishOrthogonalDrags();
+            splitter.Cursor = baseCursor;
+        };
 
         splitter.DoubleTapped += (_, e) =>
         {

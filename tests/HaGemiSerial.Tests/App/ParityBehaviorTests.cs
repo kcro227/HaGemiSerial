@@ -1,4 +1,6 @@
+using Avalonia;
 using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.App.Views.Interactions;
 using HaGemiSerial.Core;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Formatting;
@@ -930,6 +932,93 @@ public sealed class ParityBehaviorTests
             s2.RefreshUiTick();
             Assert.Equal("5 B", s1.StatusTxBytesText);
             Assert.Equal("2 B", s2.StatusTxBytesText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void OrthogonalSashHandle_DetectsAllTJunctionsAndFourPaneCrossIntersections()
+    {
+        // Sidebar vertical sash at X=290..296, Y=38..770
+        var sidebarRect = new Rect(290, 38, 6, 732);
+        // Top/Bottom vertical split divider at X=296..1276, Y=400..406 (meets sidebar on left!)
+        var topBottomRect = new Rect(296, 400, 980, 6);
+        // Left|Right split divider at X=780..786, Y=38..620
+        var leftRightRect = new Rect(780, 38, 6, 582);
+        // Shared bottom TX sash at X=296..1276, Y=620..626 (meets sidebar on left & leftRight in center!)
+        var sharedTxRect = new Rect(296, 620, 980, 6);
+
+        // 1. Sidebar ⟂ Top/Bottom split T-junction (exact user screenshot location!)
+        var sidebarTopBottomJunction = new Point(293, 403);
+        Assert.True(OrthogonalSashHandle.Intersects(topBottomRect, sidebarTopBottomJunction, barIsVerticalDrag: true));
+        Assert.True(OrthogonalSashHandle.Intersects(sidebarRect, new Point(300, 403), barIsVerticalDrag: false));
+
+        // 2. Left|Right split ⟂ Shared TX T-junction
+        var splitTxJunction = new Point(783, 623);
+        Assert.True(OrthogonalSashHandle.Intersects(sharedTxRect, splitTxJunction, barIsVerticalDrag: true));
+        Assert.True(OrthogonalSashHandle.Intersects(leftRightRect, splitTxJunction, barIsVerticalDrag: false));
+
+        // 3. 2x2 Grid '+' cross-intersection matches BOTH left and right horizontal dividers simultaneously
+        var leftHoriz = new Rect(296, 350, 484, 6);
+        var rightHoriz = new Rect(786, 350, 490, 6);
+        var crossCenter = new Point(783, 353);
+        Assert.True(OrthogonalSashHandle.Intersects(leftHoriz, crossCenter, barIsVerticalDrag: true));
+        Assert.True(OrthogonalSashHandle.Intersects(rightHoriz, crossCenter, barIsVerticalDrag: true));
+
+        // 4. Mid-bar points far from junctions must NOT trigger false 4-way cursor
+        Assert.False(OrthogonalSashHandle.Intersects(topBottomRect, new Point(293, 200), barIsVerticalDrag: true));
+        Assert.False(OrthogonalSashHandle.Intersects(sidebarRect, new Point(550, 403), barIsVerticalDrag: false));
+    }
+
+    [Fact]
+    public async Task FocusedTerminalFontZoom_OnlyAffectsFocusedSplitPane_AndResetsIndependently()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-focuszoom-v0222-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Port A", IsMock = true };
+            var mock2 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Port B", IsMock = true };
+            await using var vm = new MainWindowViewModel([mock1, mock2]);
+
+            vm.AddNewSession();
+            var s1 = vm.ActiveSession!;
+            s1.SelectedPort = mock1;
+            await s1.ToggleConnectionAsync();
+
+            vm.SplitFocusedPaneRight();
+            var g1 = vm.EditorGroups[0];
+            var g2 = vm.EditorGroups[1];
+            var s2 = vm.ActiveSession!;
+            s2.SelectedPort = mock2;
+            await s2.ToggleConnectionAsync();
+
+            // Focus is on g2 (s2): Ctrl+Wheel +2 zooms ONLY s2; s1 and global setting stay at 13
+            Assert.Equal(13.0, vm.TerminalFontSize);
+            vm.AdjustFocusedTerminalFontSize(+1);
+            vm.AdjustFocusedTerminalFontSize(+1);
+            Assert.Equal(15.0, s2.ResolveTerminalFontSize(vm.TerminalFontSize));
+            Assert.Equal(13.0, s1.ResolveTerminalFontSize(vm.TerminalFontSize));
+            Assert.Null(s1.TerminalFontSizeOverride);
+            Assert.Equal(13.0, vm.TerminalFontSize);
+
+            // Switch focus to g1 (s1): Ctrl+Wheel -2 zooms ONLY s1; s2 remains at 15
+            vm.FocusEditorGroup(g1);
+            vm.AdjustFocusedTerminalFontSize(-1);
+            vm.AdjustFocusedTerminalFontSize(-1);
+            Assert.Equal(11.0, s1.ResolveTerminalFontSize(vm.TerminalFontSize));
+            Assert.Equal(15.0, s2.ResolveTerminalFontSize(vm.TerminalFontSize));
+
+            // Ctrl+0 resets ONLY focused s1 back to 13; s2 stays at 15
+            vm.ResetTerminalFontSize();
+            Assert.Null(s1.TerminalFontSizeOverride);
+            Assert.Equal(13.0, s1.ResolveTerminalFontSize(vm.TerminalFontSize));
+            Assert.Equal(15.0, s2.ResolveTerminalFontSize(vm.TerminalFontSize));
         }
         finally
         {
