@@ -47,6 +47,10 @@
       <SolidColorBrush x:Key="Brush.ButtonHover" Color="#4A4A4F" />
       <SolidColorBrush x:Key="Brush.ButtonPressed" Color="#2E4A66" />
       <SolidColorBrush x:Key="Brush.Focus" Color="#007ACC" />
+      <SolidColorBrush x:Key="Brush.ScrollThumb" Color="#44FFFFFF" />
+      <SolidColorBrush x:Key="Brush.ScrollThumbHover" Color="#80FFFFFF" />
+      <SolidColorBrush x:Key="Brush.ScrollThumbPressed" Color="#D7007ACC" />
+      <SolidColorBrush x:Key="Brush.ScrollTrackHover" Color="#10FFFFFF" />
       <BoxShadows x:Key="Shadow.Sidebar">0 8 24 0 #38000000</BoxShadows>
       <FontFamily x:Key="Font.Ui">Segoe UI, Microsoft YaHei UI, Inter</FontFamily>
       <FontFamily x:Key="Font.Terminal">avares://HaGemiSerial.App/Assets/Fonts#JetBrains Mono, Cascadia Mono, Consolas, Courier New</FontFamily>

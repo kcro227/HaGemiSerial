@@ -287,9 +287,9 @@
               </Grid>
             </Border>
 
-            <!-- Skia GPU Virtualized Terminal + ScrollBar + RX Context Menu + Jump Button -->
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-              <ctrl:VirtualTerminalControl Name="TerminalControl" Grid.Column="0">
+            <!-- Skia GPU Virtualized Terminal + Overlaid Minimal ScrollBar + RX Context Menu + Jump Button -->
+            <Panel Grid.Row="2">
+              <ctrl:VirtualTerminalControl Name="TerminalControl">
                 <ctrl:VirtualTerminalControl.ContextMenu>
                   <ContextMenu>
                     <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
@@ -306,13 +306,15 @@
                 </ctrl:VirtualTerminalControl.ContextMenu>
               </ctrl:VirtualTerminalControl>
 
-              <ScrollBar Name="TerminalScrollBar" Grid.Column="1" Orientation="Vertical"
+              <ScrollBar Name="TerminalScrollBar" Classes="terminal-scroll" Orientation="Vertical"
+                         HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                         Margin="0,3,2,3" ZIndex="10" IsVisible="False"
                          Minimum="0" Maximum="0" Value="0" ViewportSize="20"
                          SmallChange="1" LargeChange="20" AllowAutoHide="False"
                          ValueChanged="OnScrollBarValueChanged" />
 
               <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
-              <Border Grid.Column="0" Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+              <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                       Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
                       Background="{DynamicResource Brush.BgPanelElevated}"
                       BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
@@ -322,7 +324,7 @@
                            FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
               </Border>
 
-              <Button Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
                       Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
                       IsVisible="{Binding !IsAtBottom}" Command="{Binding JumpToBottomCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -330,7 +332,7 @@
                   <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
                 </StackPanel>
               </Button>
-            </Grid>
+            </Panel>
           </Grid>
         </Border>
         <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the 10px corner arcs -->

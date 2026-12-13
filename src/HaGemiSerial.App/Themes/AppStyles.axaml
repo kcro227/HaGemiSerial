@@ -832,6 +832,185 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
 
+  <!-- ==================== UNIFIED VS CODE / MACOS MINIMAL PILL SCROLLBARS ==================== -->
+  <Style Selector="ScrollViewer">
+    <Setter Property="AllowAutoHide" Value="True" />
+  </Style>
+
+  <Style Selector="RepeatButton.scroll-track-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Thumb.scroll-thumb-v">
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumb}" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <Border Name="ThumbPill"
+                  Background="{TemplateBinding Background}"
+                  CornerRadius="4"
+                  Margin="3,0"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+                <ThicknessTransition Property="Margin" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Thumb.scroll-thumb-h">
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumb}" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <Border Name="ThumbPill"
+                  Background="{TemplateBinding Background}"
+                  CornerRadius="4"
+                  Margin="0,3"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+                <ThicknessTransition Property="Margin" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="ScrollBar">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.65" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="ScrollBar:pointerover">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="ScrollBar.terminal-scroll">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="ScrollBar.terminal-scroll:pointerover">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <Style Selector="ScrollBar:vertical">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="MinWidth" Value="10" />
+    <Setter Property="Padding" Value="0,3" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_TrackBackground"
+                Background="Transparent"
+                CornerRadius="5"
+                Padding="{TemplateBinding Padding}">
+          <Border.Transitions>
+            <Transitions>
+              <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+            </Transitions>
+          </Border.Transitions>
+          <Track Name="PART_Track"
+                 Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}"
+                 Orientation="Vertical"
+                 IsDirectionReversed="True"
+                 DeferThumbDrag="False">
+            <Track.DecreaseButton>
+              <RepeatButton Name="PART_PageUpButton" Classes="scroll-track-btn" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Name="PART_PageDownButton" Classes="scroll-track-btn" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Classes="scroll-thumb-v" />
+            </Track.Thumb>
+          </Track>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="ScrollBar:horizontal">
+    <Setter Property="Height" Value="10" />
+    <Setter Property="MinHeight" Value="10" />
+    <Setter Property="Padding" Value="3,0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_TrackBackground"
+                Background="Transparent"
+                CornerRadius="5"
+                Padding="{TemplateBinding Padding}">
+          <Border.Transitions>
+            <Transitions>
+              <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+            </Transitions>
+          </Border.Transitions>
+          <Track Name="PART_Track"
+                 Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 ViewportSize="{TemplateBinding ViewportSize}"
+                 Orientation="Horizontal"
+                 IsDirectionReversed="False"
+                 DeferThumbDrag="False">
+            <Track.DecreaseButton>
+              <RepeatButton Name="PART_PageUpButton" Classes="scroll-track-btn" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Name="PART_PageDownButton" Classes="scroll-track-btn" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Classes="scroll-thumb-h" />
+            </Track.Thumb>
+          </Track>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="ScrollBar:pointerover /template/ Border#PART_TrackBackground">
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollTrackHover}" />
+  </Style>
+  <Style Selector="ScrollBar:vertical:pointerover /template/ Thumb.scroll-thumb-v /template/ Border#ThumbPill">
+    <Setter Property="Margin" Value="1.5,0" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumbHover}" />
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Thumb.scroll-thumb-v:pressed /template/ Border#ThumbPill">
+    <Setter Property="Margin" Value="1,0" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumbPressed}" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal:pointerover /template/ Thumb.scroll-thumb-h /template/ Border#ThumbPill">
+    <Setter Property="Margin" Value="0,1.5" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumbHover}" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Thumb.scroll-thumb-h:pressed /template/ Border#ThumbPill">
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumbPressed}" />
+  </Style>
+
   <!-- ==================== MOTION ENTRANCE CLASSES (Popovers, Panels, Floating Pills, Toasts) ==================== -->
   <Style Selector="Border.ios-toast">
     <Style.Animations>

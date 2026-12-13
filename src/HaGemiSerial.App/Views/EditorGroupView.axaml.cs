@@ -377,6 +377,7 @@ public partial class EditorGroupView : UserControl
         try
         {
             var max = Math.Max(0, metrics.TotalLines - metrics.VisibleLines);
+            TerminalScrollBar.IsVisible = max > 0;
             TerminalScrollBar.Maximum = max;
             TerminalScrollBar.ViewportSize = Math.Max(1, metrics.VisibleLines);
             TerminalScrollBar.LargeChange = Math.Max(1, metrics.VisibleLines);

@@ -245,6 +245,10 @@ public static class ThemeService
             SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(64, 0, 0, 0));
             SetBrush(res, "Brush.Hover", Color.FromArgb(18, 255, 255, 255));
             SetBrush(res, "Brush.HoverStrong", Color.FromArgb(28, 255, 255, 255));
+            SetBrush(res, "Brush.ScrollThumb", Color.FromArgb(68, 255, 255, 255));
+            SetBrush(res, "Brush.ScrollThumbHover", Color.FromArgb(128, 255, 255, 255));
+            SetBrush(res, "Brush.ScrollThumbPressed", WithAlpha(focus, 215));
+            SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(16, 255, 255, 255));
             SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(44, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(72, 255, 255, 255) : cBorderStrong);
             SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(48, 255, 255, 255) : cBorderSubtle);
@@ -309,6 +313,10 @@ public static class ThemeService
             SetBrush(res, "Brush.OverlayChip2", Color.FromArgb(18, 0, 0, 0));
             SetBrush(res, "Brush.Hover", Color.FromArgb(13, 0, 0, 0));
             SetBrush(res, "Brush.HoverStrong", Color.FromArgb(23, 0, 0, 0));
+            SetBrush(res, "Brush.ScrollThumb", Color.FromArgb(64, 0, 0, 0));
+            SetBrush(res, "Brush.ScrollThumbHover", Color.FromArgb(120, 0, 0, 0));
+            SetBrush(res, "Brush.ScrollThumbPressed", WithAlpha(focus, 210));
+            SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(14, 0, 0, 0));
             SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(28, 0, 0, 0) : cBorderSubtle);
             SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(52, 0, 0, 0) : cBorderStrong);
             SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(190, 255, 255, 255) : cBorderSubtle);
