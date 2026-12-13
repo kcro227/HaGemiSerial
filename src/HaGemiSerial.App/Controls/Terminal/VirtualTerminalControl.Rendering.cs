@@ -173,7 +173,7 @@ public sealed partial class VirtualTerminalControl
             if (tsText.Length > 0)
             {
                 var tsFt = new FormattedText(tsText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, _terminalFontSize, _timestampBrush);
-                context.DrawText(tsFt, new Point(cx, y + (_lineHeight - tsFt.Height) * 0.5));
+                context.DrawText(tsFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - tsFt.Height) * 0.5)));
                 cx += tsFt.WidthIncludingTrailingWhitespace;
             }
 
@@ -186,7 +186,7 @@ public sealed partial class VirtualTerminalControl
                     _ => _rxMarkBrush,
                 };
                 var markFt = new FormattedText(markText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, _terminalFontSize, markBrush);
-                context.DrawText(markFt, new Point(cx, y + (_lineHeight - markFt.Height) * 0.5));
+                context.DrawText(markFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - markFt.Height) * 0.5)));
                 cx += markFt.WidthIncludingTrailingWhitespace;
             }
 
@@ -197,7 +197,7 @@ public sealed partial class VirtualTerminalControl
                 if (bodyOut.Length > 0)
                 {
                     var bodyFt = new FormattedText(bodyOut, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, baseTypeface, _terminalFontSize, baseBrush);
-                    context.DrawText(bodyFt, new Point(cx, y + (_lineHeight - bodyFt.Height) * 0.5));
+                    context.DrawText(bodyFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - bodyFt.Height) * 0.5)));
                 }
             }
             else if (hasAnsi)
@@ -255,10 +255,19 @@ public sealed partial class VirtualTerminalControl
 
     private void DrawTerminalCursor(DrawingContext context, double x, double y)
     {
-        var cursorW = Math.Max(7.0, _charWidth);
-        var rect = new Rect(x, y + 1, cursorW, Math.Max(10, _lineHeight - 2));
-        if (IsFocused) context.FillRectangle(_txBrush, rect);
-        else context.DrawRectangle(null, _cursorOutlinePen, rect);
+        var sx = Math.Round(x);
+        var sy = Math.Round(y) + 1;
+        var sh = Math.Max(10, _lineHeight - 2);
+        if (IsFocused)
+        {
+            var barRect = new Rect(sx, sy, 2, sh);
+            context.FillRectangle(_txBrush, barRect);
+        }
+        else
+        {
+            var rect = new Rect(sx, sy, Math.Max(7.0, Math.Round(_charWidth)), sh);
+            context.DrawRectangle(null, _cursorOutlinePen, rect);
+        }
     }
 
     private void RenderVt100Screen(DrawingContext context, Rect bounds)
@@ -415,7 +424,7 @@ public sealed partial class VirtualTerminalControl
             context.FillRectangle(bg, new Rect(cx - 1, y + 1, width + 2, _lineHeight - 2), 3f);
         }
 
-        context.DrawText(ft, new Point(cx, y + (_lineHeight - ft.Height) * 0.5));
+        context.DrawText(ft, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - ft.Height) * 0.5)));
         return cx + width;
     }
 

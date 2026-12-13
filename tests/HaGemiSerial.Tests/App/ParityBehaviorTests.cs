@@ -1152,4 +1152,51 @@ public sealed class ParityBehaviorTests
         Assert.True(ring.TryCopyFrame(0, outBuf, out _, out var copied));
         Assert.Equal("hello-lazy", System.Text.Encoding.UTF8.GetString(outBuf, 0, copied));
     }
+
+    [Fact]
+    public void OpacityRangesAndBundledTerminalFonts_PersistAndResolveCorrectly()
+    {
+        // 1. Widened opacity & blur ranges survive AppSettings.Sanitize and export/import round-trip
+        var raw = AppSettings.CreateDefault() with
+        {
+            PanelGlassOpacity = 0.08,
+            BackgroundImageOpacity = 0.96,
+            BackgroundImageBlurRadius = 44.0,
+            CustomThemes =
+            [
+                new CustomThemeDefinition { Name = "UltraGlass", PanelGlassOpacity = 0.10 },
+            ],
+        };
+
+        var sanitized = AppConfigStore.ImportSettingsJson(AppConfigStore.ExportSettingsJson(raw));
+        Assert.Equal(0.08, sanitized.PanelGlassOpacity, 3);
+        Assert.Equal(0.96, sanitized.BackgroundImageOpacity, 3);
+        Assert.Equal(44.0, sanitized.BackgroundImageBlurRadius, 3);
+        Assert.Equal(0.10, sanitized.CustomThemes[0].PanelGlassOpacity, 3);
+
+        // Extreme out-of-range values still clamp safely to new bounds [0.05..1.0], [0.0..1.0], [0..48]
+        var extreme = AppConfigStore.ImportSettingsJson(AppConfigStore.ExportSettingsJson(raw with
+        {
+            PanelGlassOpacity = 0.0,
+            BackgroundImageOpacity = 1.5,
+            BackgroundImageBlurRadius = 99.0,
+        }));
+        Assert.Equal(0.05, extreme.PanelGlassOpacity, 3);
+        Assert.Equal(1.0, extreme.BackgroundImageOpacity, 3);
+        Assert.Equal(48.0, extreme.BackgroundImageBlurRadius, 3);
+
+        // 2. All 4 bundled serial monospace fonts resolve to avares:// embedded font families
+        foreach (var (name, expectedFragment) in new[]
+                 {
+                     ("JetBrains Mono", "Assets/Fonts#JetBrains Mono"),
+                     ("JetBrains Mono (内置)", "Assets/Fonts#JetBrains Mono"),
+                     ("IBM Plex Mono", "Assets/Fonts#IBM Plex Mono"),
+                     ("Hack", "Assets/Fonts#Hack"),
+                     ("Fira Code", "Assets/Fonts#Fira Code"),
+                 })
+        {
+            var family = HaGemiSerial.App.Services.ThemeService.ResolveTerminalFontFamily(name);
+            Assert.Contains(expectedFragment, family.ToString(), StringComparison.Ordinal);
+        }
+    }
 }

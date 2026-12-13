@@ -135,10 +135,10 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             TxMarkColorHex = settings.TxMarkColorHex;
             SelectedBackdropMode = settings.BackdropMode;
             BackgroundImagePath = settings.BackgroundImagePath;
-            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.02, 0.85);
-            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 30.0);
+            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0);
+            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0);
             BackgroundImageStretch = string.IsNullOrWhiteSpace(settings.BackgroundImageStretch) ? "UniformToFill" : settings.BackgroundImageStretch;
-            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0);
+            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0);
             UiFontFamily = settings.UiFontFamily;
             TerminalFontFamily = settings.TerminalFontFamily;
             TerminalFontSize = settings.TerminalFontSize;
@@ -149,7 +149,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
                 AvailableUiFonts = BuildFontList(UiFontFamily,
                     ["Segoe UI, Microsoft YaHei UI, Inter", "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "SimHei", "Arial"]);
                 AvailableTerminalFonts = BuildFontList(TerminalFontFamily,
-                    ["JetBrains Mono", "Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Fira Code", "Source Code Pro", "Courier New"]);
+                    ["JetBrains Mono", "IBM Plex Mono", "Hack", "Fira Code", "Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Source Code Pro", "Courier New"]);
             }
 
             ReloadBackgroundImage();
@@ -338,7 +338,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             Name = name,
             IsDark = IsDarkTheme,
             BackdropMode = SelectedBackdropMode,
-            PanelGlassOpacity = Math.Clamp(PanelGlassOpacity, 0.35, 1.0),
+            PanelGlassOpacity = Math.Clamp(PanelGlassOpacity, 0.05, 1.0),
             AccentHex = accentHex,
             DeepHex = string.IsNullOrWhiteSpace(CustomDeepHex) ? (IsDarkTheme ? "#181818" : "#F8F8F8") : CustomDeepHex.Trim(),
             SidebarHex = string.IsNullOrWhiteSpace(CustomSidebarHex) ? (IsDarkTheme ? "#252526" : "#F3F3F3") : CustomSidebarHex.Trim(),

@@ -62,7 +62,7 @@ public static class ThemeService
             IsDark: custom.IsDark,
             AccentPreset: "Custom",
             BackdropMode: custom.BackdropMode,
-            PanelGlassOpacity: Math.Clamp(custom.PanelGlassOpacity, 0.35, 1.0),
+            PanelGlassOpacity: Math.Clamp(custom.PanelGlassOpacity, 0.05, 1.0),
             PreviewBgHex: string.IsNullOrWhiteSpace(custom.EditorHex) ? (custom.IsDark ? "#1E1E1E" : "#FFFFFF") : custom.EditorHex,
             PreviewSidebarHex: string.IsNullOrWhiteSpace(custom.SidebarHex) ? (custom.IsDark ? "#252526" : "#F3F3F3") : custom.SidebarHex,
             PreviewAccentHex: string.IsNullOrWhiteSpace(custom.AccentHex) ? "#0E639C" : custom.AccentHex,
@@ -101,6 +101,24 @@ public static class ThemeService
             || trimmed.Equals("JetBrains Mono (内置)", StringComparison.OrdinalIgnoreCase))
         {
             return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#JetBrains Mono, Cascadia Mono, Consolas, Courier New");
+        }
+
+        if (trimmed.Equals("IBM Plex Mono", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("IBM Plex Mono (内置)", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#IBM Plex Mono, Cascadia Mono, Consolas, Courier New");
+        }
+
+        if (trimmed.Equals("Hack", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Hack (内置)", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#Hack, Cascadia Mono, Consolas, Courier New");
+        }
+
+        if (trimmed.Equals("Fira Code", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Fira Code (内置)", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#Fira Code, Cascadia Mono, Consolas, Courier New");
         }
 
         return new FontFamily(trimmed);
@@ -187,15 +205,17 @@ public static class ThemeService
         var hasBgImage = !string.IsNullOrWhiteSpace(settings.BackgroundImagePath)
                          && File.Exists(settings.BackgroundImagePath);
         var isTranslucent = settings.BackdropMode != AppBackdropMode.Solid;
-        var glassAlpha = hasBgImage
-            ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0) * 255)
-            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity, 0.68, 0.96) * 255) : (byte)255);
-        var deepAlpha = hasBgImage
-            ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.78, 0.20, 1.0) * 255)
-            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.76, 0.54, 0.90) * 255) : (byte)255);
-        var chromeAlpha = hasBgImage
-            ? glassAlpha
-            : (isTranslucent ? (byte)Math.Round(Math.Clamp(settings.PanelGlassOpacity * 0.86, 0.64, 0.94) * 255) : (byte)255);
+        var clampedGlass = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0);
+        var glassAlpha = (hasBgImage || isTranslucent)
+            ? (byte)Math.Round(clampedGlass * 255)
+            : (byte)255;
+        var deepAlpha = (hasBgImage || isTranslucent)
+            ? (byte)Math.Round(Math.Clamp(clampedGlass * 0.78, 0.04, 1.0) * 255)
+            : (byte)255;
+        var chromeAlpha = (hasBgImage || isTranslucent)
+            ? (byte)Math.Round(Math.Clamp(clampedGlass * 0.90, 0.08, 1.0) * 255)
+            : (byte)255;
+        var inputAlpha = (byte)Math.Clamp(glassAlpha + 56, 130, 236);
 
         static Color WithAlpha(Color c, byte alpha) => Color.FromArgb(alpha, c.R, c.G, c.B);
         static Color BlendToward(Color baseColor, Color target, double amount) => Color.FromArgb(
@@ -238,7 +258,7 @@ public static class ThemeService
             SetBrush(res, "Brush.BgTerminal", WithAlpha(cEditor, glassAlpha));
             SetBrush(res, "Brush.BgStatus", WithAlpha(cDeep, chromeAlpha));
             SetBrush(res, "Brush.BgCardDark", WithAlpha(cCard, glassAlpha));
-            SetBrush(res, "Brush.BgInput", isTranslucent ? WithAlpha(cInput, 212) : cInput);
+            SetBrush(res, "Brush.BgInput", (isTranslucent || hasBgImage) ? WithAlpha(cInput, inputAlpha) : cInput);
             SetBrush(res, "Brush.ButtonHover", BlendToward(cInput, Colors.White, 0.16));
             SetBrush(res, "Brush.ButtonPressed", BlendToward(cInput, focus, 0.34));
             SetBrush(res, "Brush.BgHover", Color.FromArgb(36, 255, 255, 255));
@@ -265,7 +285,7 @@ public static class ThemeService
             SetBrush(res, "TextControlForeground", Color.Parse("#F0F2F5"));
             SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#FFFFFF"));
             SetBrush(res, "TextControlForegroundFocused", Color.Parse("#FFFFFF"));
-            SetBrush(res, "TextControlBackground", isTranslucent ? WithAlpha(cInput, 212) : cInput);
+            SetBrush(res, "TextControlBackground", (isTranslucent || hasBgImage) ? WithAlpha(cInput, inputAlpha) : cInput);
             SetBrush(res, "TextControlBackgroundPointerOver", cInputHover);
             SetBrush(res, "TextControlBackgroundFocused", cInputHover);
             SetBrush(res, "ComboBoxForeground", Color.Parse("#F0F2F5"));
@@ -286,7 +306,7 @@ public static class ThemeService
             var cCard = TryParseColor(cardHex, Color.Parse("#F8F8F8"));
             var cActivity = titlebarHex is not null ? cTitlebar : Color.Parse("#E8E8E8");
             var cElevated = cardHex is not null ? cCard : Color.Parse("#FFFFFF");
-            var cInput = isTranslucent ? Color.FromArgb(228, 255, 255, 255) : Color.Parse("#FFFFFF");
+            var cInput = (isTranslucent || hasBgImage) ? Color.FromArgb(inputAlpha, 255, 255, 255) : Color.Parse("#FFFFFF");
             var cBorderSubtle = titlebarHex is not null
                 ? BlendToward(cTitlebar, Colors.Black, 0.08)
                 : Color.Parse("#E0E0E0");
@@ -348,14 +368,19 @@ public static class ThemeService
         var accentPressed = settings.IsDarkTheme
             ? BlendToward(accent, Colors.Black, 0.24)
             : BlendToward(accent, Colors.Black, 0.20);
+        var caretColor = settings.IsDarkTheme
+            ? BlendToward(focus, Colors.White, 0.58)
+            : BlendToward(focus, Colors.Black, 0.22);
+        var selectionColor = Color.FromArgb(108, focus.R, focus.G, focus.B);
         SetBrush(res, "Brush.Accent", accent);
         SetBrush(res, "Brush.AccentSoft", accentSoft);
         SetBrush(res, "Brush.AccentHover", accentHover);
         SetBrush(res, "Brush.AccentPressed", accentPressed);
         SetBrush(res, "Brush.Focus", focus);
-        SetBrush(res, "Brush.Selection", Color.FromArgb(90, focus.R, focus.G, focus.B));
+        SetBrush(res, "Brush.Caret", caretColor);
+        SetBrush(res, "Brush.Selection", selectionColor);
         res["SystemAccentColor"] = accent;
-        SetBrush(res, "TextControlSelectionHighlightColor", Color.FromArgb(90, focus.R, focus.G, focus.B));
+        SetBrush(res, "TextControlSelectionHighlightColor", selectionColor);
         SetBrush(res, "SliderTrackValueFill", accent);
         SetBrush(res, "SliderTrackValueFillPointerOver", accentHover);
         SetBrush(res, "SliderTrackValueFillPressed", focus);

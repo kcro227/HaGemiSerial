@@ -422,7 +422,7 @@ public sealed class AppConfigStore
             .Select(t => t with
             {
                 Name = t.Name.Trim(),
-                PanelGlassOpacity = Math.Clamp(t.PanelGlassOpacity, 0.35, 1.0),
+                PanelGlassOpacity = Math.Clamp(t.PanelGlassOpacity, 0.05, 1.0),
             })
             .ToList();
 
@@ -442,9 +442,9 @@ public sealed class AppConfigStore
             RxMark = settings.RxMark ?? "«",
             CustomThemes = customThemes,
             BackgroundImagePath = bgPath,
-            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.05, 1.0),
-            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 40.0),
-            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.35, 1.0),
+            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0),
+            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0),
+            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
             TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 9.0, 36.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
             RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 4, 1024),

@@ -501,9 +501,14 @@
 
   <!-- ==================== GLOBAL TEXTBOX & COMPACT INPUTS (True Animated Focus Border) ==================== -->
   <Style Selector="TextBox">
-    <Setter Property="CaretBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource Brush.Caret}" />
+    <Setter Property="CaretBlinkInterval" Value="0:0:0.53" />
     <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Selection}" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="TextBox /template/ TextPresenter#PART_TextPresenter">
+    <Setter Property="Margin" Value="1,0,2,0" />
   </Style>
 
   <Style Selector="TextBox.compact">

@@ -373,7 +373,7 @@ public sealed partial class VirtualTerminalControl : Control
             var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, viewportHeight - BottomPadding) / _lineHeight);
             var firstRow = Math.Max(0, totalLines - rowsNeeded);
             var lastRow = totalLines - 1;
-            var startY = viewportHeight - BottomPadding - (lastRow - firstRow + 1) * _lineHeight;
+            var startY = Math.Floor(viewportHeight - BottomPadding - (lastRow - firstRow + 1) * _lineHeight);
             return (firstRow, lastRow, startY);
         }
 

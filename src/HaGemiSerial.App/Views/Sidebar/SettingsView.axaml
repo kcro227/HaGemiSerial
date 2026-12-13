@@ -59,7 +59,7 @@
           </Grid>
           <Grid ColumnDefinitions="74,*,36">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.GlassOpacity}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Slider Grid.Column="1" Minimum="0.45" Maximum="1.0" Value="{Binding PanelGlassOpacity}" VerticalAlignment="Center" />
+            <Slider Grid.Column="1" Minimum="0.05" Maximum="1.0" Value="{Binding PanelGlassOpacity}" VerticalAlignment="Center" />
             <TextBlock Grid.Column="2" Text="{Binding PanelGlassOpacity, StringFormat='{}{0:P0}'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           </Grid>
           <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
@@ -108,12 +108,12 @@
           </Grid>
           <Grid ColumnDefinitions="74,*,36">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.BgOpacity}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Slider Grid.Column="1" Minimum="0.02" Maximum="0.75" Value="{Binding BackgroundImageOpacity}" VerticalAlignment="Center" />
+            <Slider Grid.Column="1" Minimum="0.0" Maximum="1.0" Value="{Binding BackgroundImageOpacity}" VerticalAlignment="Center" />
             <TextBlock Grid.Column="2" Text="{Binding BackgroundImageOpacity, StringFormat='{}{0:P0}'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           </Grid>
           <Grid ColumnDefinitions="74,*,36">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.BgBlur}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <Slider Grid.Column="1" Minimum="0" Maximum="24" Value="{Binding BackgroundImageBlurRadius}" VerticalAlignment="Center" />
+            <Slider Grid.Column="1" Minimum="0" Maximum="48" Value="{Binding BackgroundImageBlurRadius}" VerticalAlignment="Center" />
             <TextBlock Grid.Column="2" Text="{Binding BackgroundImageBlurRadius, StringFormat='{}{0:F0}px'}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           </Grid>
           <Grid ColumnDefinitions="74,*">

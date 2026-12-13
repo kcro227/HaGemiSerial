@@ -18,6 +18,8 @@
         WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="0"
+        TextOptions.TextRenderingMode="SubpixelAntialias"
+        RenderOptions.BitmapInterpolationMode="HighQuality"
         KeyDown="OnWindowKeyDown">
 
   <Border Name="RootFrameBorder" Background="{DynamicResource Brush.BgCanvasBase}">
