@@ -20,7 +20,6 @@ public partial class EditorGroupView : UserControl
     internal bool IsReparenting { get; set; }
 
     private readonly TabDragSplitController _tabDragController;
-    private readonly TxSashController _txSashController;
 
     private MainWindowViewModel? MainVm => TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
 
@@ -31,17 +30,8 @@ public partial class EditorGroupView : UserControl
             this,
             () => _groupVm,
             () => MainVm);
-        _txSashController = new TxSashController(
-            this,
-            TxDragSplitter,
-            TxSashLine,
-            TxCard,
-            () => _groupVm,
-            () => _activeSession,
-            () => MainVm);
-        SizeChanged += OnEditorGroupSizeChanged;
-        // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, ScrollBar, SendInputBox,
-        // ComboBox, Button, etc.) immediately activates this split pane as the focused RX target!
+        // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, ScrollBar,
+        // ComboBox, Button, etc.) immediately activates this split pane as the focused RX & TX target!
         AddHandler(PointerPressedEvent, OnPanePointerPressedTunnel, RoutingStrategies.Tunnel);
         GotFocus += OnPaneGotFocus;
         DataContextChanged += OnDataContextChanged;
@@ -52,6 +42,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
     }
 
+    public void FocusTerminal() => TerminalControl.Focus();
     public void ResetTerminalFontSize() => TerminalControl.ResetFontSize(13.0);
 
     public async Task SaveRxDisplayAsync()
@@ -129,7 +120,6 @@ public partial class EditorGroupView : UserControl
         }
         SyncTerminalFlags();
         ApplyTerminalTheme();
-        BindHistoryList();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -144,19 +134,7 @@ public partial class EditorGroupView : UserControl
             AttachActiveSession(_groupVm.ActiveTab);
         }
 
-        BindHistoryList();
         ApplyTerminalTheme();
-        UpdateTxMaxHeight();
-    }
-
-    private void OnEditorGroupSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateTxMaxHeight();
-
-    private void UpdateTxMaxHeight()
-    {
-        if (Bounds.Height > 180)
-        {
-            TxCard.MaxHeight = Math.Max(110.0, Bounds.Height - 130.0);
-        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -177,14 +155,6 @@ public partial class EditorGroupView : UserControl
 
         AttachActiveSession(null);
         base.OnDetachedFromVisualTree(e);
-    }
-
-    private void BindHistoryList()
-    {
-        if (MainVm is { } mainVm)
-        {
-            HistoryPopoverList.ItemsSource = mainVm.SendHistory;
-        }
     }
 
     private void OnThemeUpdated(object? sender, EventArgs e) => ApplyTerminalTheme();
@@ -272,27 +242,6 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
-                break;
-            case nameof(SessionDocumentViewModel.TxBodyHeight):
-                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
-                break;
-            case nameof(SessionDocumentViewModel.IsTxCollapsed):
-                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
-                break;
-            case nameof(SessionDocumentViewModel.IsTxHidden):
-                MainVm?.UpdateTxLayout(_activeSession.TxBodyHeight, _activeSession.IsTxCollapsed, _activeSession.IsTxHidden);
-                if (App.VisualVerification is null)
-                {
-                    if (_activeSession.IsTxHidden)
-                    {
-                        Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
-                    }
-                    else if (!_txSashController.IsDragging)
-                    {
-                        var targetInput = _activeSession.IsTxCollapsed ? QuickSendBox : SendInputBox;
-                        Dispatcher.UIThread.Post(() => targetInput.Focus(), DispatcherPriority.Input);
-                    }
-                }
                 break;
         }
     }
@@ -425,25 +374,11 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    // TX Sash & T-Junction delegation
-    public bool TryGetTxSashYInWindow(Visual window, out double centerY) => _txSashController.TryGetSashYInWindow(window, out centerY);
-    public void SetTxSashHighlighted(bool highlighted) => _txSashController.SetHighlighted(highlighted);
-    public double BeginExternalTxResize() => _txSashController.BeginExternalResize();
-    public void ApplyExternalTxResize(double startHeight, double deltaY) => _txSashController.ApplyExternalResize(startHeight, deltaY);
-
     // Tab Drag-to-Split / Cross-Pane Move delegation
     private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e) => _tabDragController.OnTabPointerPressed(sender, e);
     private void OnTabPointerMoved(object? sender, PointerEventArgs e) => _tabDragController.OnTabPointerMoved(sender, e);
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e) => _tabDragController.OnTabPointerReleased(e);
     private void OnTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _tabDragController.OnTabPointerCaptureLost();
-
-    private void OnTxSplitterPointerEntered(object? sender, PointerEventArgs e) => _txSashController.OnPointerEntered(e);
-    private void OnTxSplitterPointerExited(object? sender, PointerEventArgs e) => _txSashController.OnPointerExited();
-    private void OnTxSplitterPointerPressed(object? sender, PointerPressedEventArgs e) => _txSashController.OnPointerPressed(e);
-    private void OnTxSplitterPointerMoved(object? sender, PointerEventArgs e) => _txSashController.OnPointerMoved(e);
-    private void OnTxSplitterPointerReleased(object? sender, PointerReleasedEventArgs e) => _txSashController.OnPointerReleased(e);
-    private void OnTxSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _txSashController.OnPointerCaptureLost();
-    private void OnTxSplitterDoubleTapped(object? sender, TappedEventArgs e) => _txSashController.OnDoubleTapped(e);
 
     private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
     {
@@ -472,59 +407,6 @@ public partial class EditorGroupView : UserControl
             e.Handled = true;
         }
     }
-
-    private void OnSendInputKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (_activeSession is null)
-        {
-            return;
-        }
-
-        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-        {
-            _activeSession.SendCurrentPayloadCommand.Execute(null);
-            e.Handled = true;
-            return;
-        }
-
-        // FeiyuSerial ↑ / ↓ send history recall:
-        // Only intercept when there is no selection and caret is on the first line (Up) or last line (Down).
-        if ((e.Key == Key.Up || e.Key == Key.Down)
-            && SendInputBox.SelectionStart == SendInputBox.SelectionEnd)
-        {
-            var text = _activeSession.SendText ?? string.Empty;
-            var caret = Math.Clamp(SendInputBox.CaretIndex, 0, text.Length);
-            var onFirstLine = text.LastIndexOf('\n', Math.Max(0, caret - 1)) < 0 || caret == 0;
-            var onLastLine = text.IndexOf('\n', caret) < 0;
-            var canRecall = e.Key == Key.Up ? onFirstLine : onLastLine;
-            if (canRecall && MainVm is { } mainVm && mainVm.SendHistory.Count > 0)
-            {
-                _activeSession.RecallHistory(e.Key == Key.Up ? +1 : -1, mainVm.SendHistory);
-                SendInputBox.CaretIndex = _activeSession.SendText?.Length ?? 0;
-                e.Handled = true;
-            }
-        }
-    }
-
-    private void OnQuickSendKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && _activeSession is not null)
-        {
-            _activeSession.SendQuickPayloadCommand.Execute(null);
-            e.Handled = true;
-        }
-    }
-
-    private void OnHistoryItemClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: string item } && _activeSession is not null)
-        {
-            _activeSession.SelectHistoryPayloadCommand.Execute(item);
-            SendInputBox.Focus();
-        }
-    }
-
-    private void OnClearHistoryClick(object? sender, RoutedEventArgs e) => MainVm?.ClearSendHistoryCommand.Execute(null);
 
     private async void OnSaveRxDisplayClick(object? sender, RoutedEventArgs e)
     {
@@ -582,39 +464,6 @@ public partial class EditorGroupView : UserControl
         catch (Exception ex)
         {
             MainVm?.ShowToast($"粘贴发送失败: {ex.Message}", ToastKind.Error);
-        }
-    }
-
-    private async void OnCopyTxClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var text = string.IsNullOrEmpty(SendInputBox.SelectedText) ? SendInputBox.Text : SendInputBox.SelectedText;
-            if (MainVm is { } mainVm && !string.IsNullOrEmpty(text))
-            {
-                await mainVm.DialogService.SetClipboardTextAsync(text);
-            }
-        }
-        catch (Exception ex)
-        {
-            MainVm?.ShowToast($"复制失败: {ex.Message}", ToastKind.Error);
-        }
-    }
-
-    private async void OnPasteTxClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (MainVm is not { } mainVm || _activeSession is null) return;
-            var text = await mainVm.DialogService.GetClipboardTextAsync();
-            if (!string.IsNullOrEmpty(text))
-            {
-                _activeSession.SendText = (_activeSession.SendText ?? string.Empty) + text;
-            }
-        }
-        catch (Exception ex)
-        {
-            MainVm?.ShowToast($"粘贴失败: {ex.Message}", ToastKind.Error);
         }
     }
 }

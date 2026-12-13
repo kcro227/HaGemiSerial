@@ -31,6 +31,8 @@ internal enum VisualVerificationScene
     SplitDropPreview,
     QuickCommands,
     QuickCommandsEditor,
+    SplitVerticalTxVisible,
+    SplitVerticalTxHidden,
 }
 
 internal sealed class VisualVerificationOptions
@@ -206,6 +208,30 @@ internal sealed class VisualVerificationOptions
             viewModel.SplitFocusedPaneRight();
             var rightGroup = viewModel.SecondaryGroup;
             viewModel.SplitPaneByDirection(rightGroup, sourceTab: null, SplitDropDirection.Bottom);
+        }
+        else if (Scene is VisualVerificationScene.SplitVerticalTxVisible or VisualVerificationScene.SplitVerticalTxHidden)
+        {
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "COM16 Loopback", IsMock = true };
+            var mock2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "COM17 Loopback", IsMock = true };
+            viewModel.AvailablePorts.Add(mock1);
+            viewModel.AvailablePorts.Add(mock2);
+            if (viewModel.ActiveSession is { } s1)
+            {
+                s1.SelectedPort = mock1;
+                _ = s1.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+
+            viewModel.SplitFocusedPaneDown();
+            if (viewModel.ActiveSession is { } s2)
+            {
+                s2.SelectedPort = mock2;
+                _ = s2.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+
+            if (Scene == VisualVerificationScene.SplitVerticalTxHidden)
+            {
+                viewModel.UpdateTxLayout(124.0, isCollapsed: false, isHidden: true);
+            }
         }
         else if (Scene is VisualVerificationScene.SplitDefault or VisualVerificationScene.SplitResized or VisualVerificationScene.SplitClosed or VisualVerificationScene.SplitVertical)
         {

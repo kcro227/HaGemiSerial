@@ -356,7 +356,7 @@ public sealed class WorkspaceSplitHost : Panel
             Cursor = group.IsVertical ? CursorVertical : CursorHorizontal,
             Width = group.IsVertical ? double.NaN : 6,
             Height = group.IsVertical ? 6 : double.NaN,
-            Margin = group.IsVertical ? new Thickness(4, 0) : new Thickness(0, 4),
+            Margin = default,
         };
         ToolTip.SetTip(splitter, "拖动调整分栏比例（双击均分全部同向分栏）");
 

@@ -275,6 +275,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private double _txPaneHeight = 124.0;
     [ObservableProperty] private bool _isTxPaneCollapsed;
     [ObservableProperty] private bool _isTxPaneHidden;
+    private bool _syncingTxLayout;
     private double _savedWindowWidth = 1280.0;
     private double _savedWindowHeight = 800.0;
     private bool _savedWindowMaximized;
@@ -290,6 +291,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsAboutTab => ActiveActivity == SidebarActivity.About;
     public double TitleBarHeight => IsFocusMode ? 28.0 : 34.0;
     public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
+    public bool ShowSharedTxPane =>
+        !IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false, IsTxHidden: false };
+    public bool ShowSharedTxRestoreEdge =>
+        !IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false, IsTxHidden: true };
     public Avalonia.Thickness WindowFrameBorderThickness => IsWindowMaximized ? default : new Avalonia.Thickness(0);
 
     // Status bar bindings delegated to ActiveSession
@@ -409,9 +414,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnActiveSessionChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
     {
         if (oldValue is not null) oldValue.PropertyChanged -= OnActiveSessionPropertyChanged;
-        if (newValue is not null) newValue.PropertyChanged += OnActiveSessionPropertyChanged;
+        if (newValue is not null)
+        {
+            newValue.PropertyChanged += OnActiveSessionPropertyChanged;
+            // Keep the single shared TX pane geometry stable when switching focus between split panes.
+            if (!_syncingTxLayout)
+            {
+                _syncingTxLayout = true;
+                try
+                {
+                    if (Math.Abs(newValue.TxBodyHeight - TxPaneHeight) > 0.5) newValue.TxBodyHeight = TxPaneHeight;
+                    if (newValue.IsTxCollapsed != IsTxPaneCollapsed) newValue.IsTxCollapsed = IsTxPaneCollapsed;
+                    if (newValue.IsTxHidden != IsTxPaneHidden) newValue.IsTxHidden = IsTxPaneHidden;
+                }
+                finally
+                {
+                    _syncingTxLayout = false;
+                }
+            }
+        }
 
         NotifyStatusBarProperties();
+        NotifySharedTxProperties();
         SyncSidebarSelectedPortFromActive();
     }
 
@@ -438,6 +462,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         OnPropertyChanged(nameof(ShowSidebar));
         OnPropertyChanged(nameof(TitleBarHeight));
+        NotifySharedTxProperties();
         _settings = _settings with { IsFocusMode = value };
         SaveSettingsQuietly();
     }
@@ -464,7 +489,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (Math.Abs(TxPaneHeight - clamped) > 0.5) TxPaneHeight = clamped;
         if (IsTxPaneCollapsed != isCollapsed) IsTxPaneCollapsed = isCollapsed;
         if (isHidden.HasValue && IsTxPaneHidden != isHidden.Value) IsTxPaneHidden = isHidden.Value;
+
+        if (!_syncingTxLayout)
+        {
+            _syncingTxLayout = true;
+            try
+            {
+                foreach (var s in Sessions)
+                {
+                    if (Math.Abs(s.TxBodyHeight - TxPaneHeight) > 0.5) s.TxBodyHeight = TxPaneHeight;
+                    if (s.IsTxCollapsed != IsTxPaneCollapsed) s.IsTxCollapsed = IsTxPaneCollapsed;
+                    if (s.IsTxHidden != IsTxPaneHidden) s.IsTxHidden = IsTxPaneHidden;
+                }
+            }
+            finally
+            {
+                _syncingTxLayout = false;
+            }
+        }
+
+        NotifySharedTxProperties();
         ScheduleDeferredSettingsSave();
+    }
+
+    private void NotifySharedTxProperties()
+    {
+        OnPropertyChanged(nameof(ShowSharedTxPane));
+        OnPropertyChanged(nameof(ShowSharedTxRestoreEdge));
     }
 
     private void ScheduleDeferredSettingsSave()
@@ -747,6 +798,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             or nameof(SessionDocumentViewModel.LoggedBytesText))
         {
             NotifyStatusBarProperties();
+        }
+
+        if (e.PropertyName is nameof(SessionDocumentViewModel.TxBodyHeight)
+            or nameof(SessionDocumentViewModel.IsTxCollapsed)
+            or nameof(SessionDocumentViewModel.IsTxHidden))
+        {
+            if (!_syncingTxLayout && ActiveSession is { } active)
+            {
+                UpdateTxLayout(active.TxBodyHeight, active.IsTxCollapsed, active.IsTxHidden);
+            }
+            else
+            {
+                NotifySharedTxProperties();
+            }
+        }
+        else if (e.PropertyName is nameof(SessionDocumentViewModel.HasTerminal)
+                 or nameof(SessionDocumentViewModel.IsTerminalMode))
+        {
+            NotifySharedTxProperties();
         }
     }
 

@@ -8,7 +8,7 @@ namespace HaGemiSerial.App.Views.Interactions;
 
 /// <summary>
 /// Encapsulates VS Code sidebar vertical sash dragging and orthogonal T-junction
-/// dual-axis resizing coordinated with the primary editor group's TX sash.
+/// dual-axis resizing coordinated with the workspace's single shared TX sash.
 /// </summary>
 internal sealed class SidebarSashController
 {
@@ -19,7 +19,7 @@ internal sealed class SidebarSashController
     private readonly Visual _window;
     private readonly Border _splitter;
     private readonly Border _sashLine;
-    private readonly Func<EditorGroupView?> _getPrimaryGroupView;
+    private readonly TxSashController _txSashController;
     private readonly Func<MainWindowViewModel?> _getVm;
 
     private bool _draggingSidebar;
@@ -33,13 +33,13 @@ internal sealed class SidebarSashController
         Visual window,
         Border splitter,
         Border sashLine,
-        Func<EditorGroupView?> getPrimaryGroupView,
+        TxSashController txSashController,
         Func<MainWindowViewModel?> getVm)
     {
         _window = window;
         _splitter = splitter;
         _sashLine = sashLine;
-        _getPrimaryGroupView = getPrimaryGroupView;
+        _txSashController = txSashController;
         _getVm = getVm;
     }
 
@@ -80,7 +80,7 @@ internal sealed class SidebarSashController
         if (!_draggingSidebar)
         {
             SetHighlighted(false);
-            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
+            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -99,10 +99,10 @@ internal sealed class SidebarSashController
         _dragStartY = pos.Y;
         _startWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
         _draggingJunction = IsNearTxJunction(pos);
-        if (_draggingJunction && _getPrimaryGroupView() is { } primaryView)
+        if (_draggingJunction)
         {
-            _junctionStartTxHeight = primaryView.BeginExternalTxResize();
-            primaryView.SetTxSashHighlighted(true);
+            _junctionStartTxHeight = _txSashController.BeginExternalResize();
+            _txSashController.SetHighlighted(true);
             _splitter.Cursor = CursorJunction;
         }
 
@@ -123,7 +123,7 @@ internal sealed class SidebarSashController
         ApplyExternalResize(_startWidth, pos.X - _dragStartX);
         if (_draggingJunction)
         {
-            _getPrimaryGroupView()?.ApplyExternalTxResize(_junctionStartTxHeight, pos.Y - _dragStartY);
+            _txSashController.ApplyExternalResize(_junctionStartTxHeight, pos.Y - _dragStartY);
         }
     }
 
@@ -135,7 +135,7 @@ internal sealed class SidebarSashController
             _draggingJunction = false;
             e.Pointer.Capture(null);
             SetHighlighted(false);
-            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
+            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
@@ -147,20 +147,19 @@ internal sealed class SidebarSashController
             _draggingSidebar = false;
             _draggingJunction = false;
             SetHighlighted(false);
-            _getPrimaryGroupView()?.SetTxSashHighlighted(false);
+            _txSashController.SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
         }
     }
 
     private bool IsNearTxJunction(Point windowPoint) =>
-        _getPrimaryGroupView() is { } primaryView
-        && primaryView.TryGetTxSashYInWindow(_window, out var txSashY)
+        _txSashController.TryGetSashYInWindow(_window, out var txSashY)
         && Math.Abs(windowPoint.Y - txSashY) <= JunctionHitRadius;
 
     private void UpdateJunctionHover(Point windowPoint)
     {
         var nearJunction = IsNearTxJunction(windowPoint);
         _splitter.Cursor = nearJunction ? CursorJunction : CursorHorizontal;
-        _getPrimaryGroupView()?.SetTxSashHighlighted(nearJunction);
+        _txSashController.SetHighlighted(nearJunction);
     }
 }

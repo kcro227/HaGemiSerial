@@ -855,4 +855,86 @@ public sealed class ParityBehaviorTests
             try { profile.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task SharedTxPane_FollowsFocusedSplitPane_AndSyncsVisibilityWithoutGap()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-sharedtx-v0221-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Port A", IsMock = true };
+            var mock2 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Port B", IsMock = true };
+            await using var vm = new MainWindowViewModel([mock1, mock2]);
+
+            // Draft tab has no shared TX card and no restore edge
+            Assert.False(vm.ShowSharedTxPane);
+            Assert.False(vm.ShowSharedTxRestoreEdge);
+
+            // Open first connected session in primary pane
+            vm.AddNewSession();
+            var s1 = vm.ActiveSession!;
+            s1.SelectedPort = mock1;
+            await s1.ToggleConnectionAsync();
+            Assert.True(vm.ShowSharedTxPane);
+            Assert.False(vm.ShowSharedTxRestoreEdge);
+            Assert.Same(s1, vm.ToolbarSession);
+
+            // Split down and open second connected session in secondary pane
+            vm.SplitFocusedPaneDown();
+            var g1 = vm.EditorGroups[0];
+            var g2 = vm.EditorGroups[1];
+            var s2 = vm.ActiveSession!;
+            s2.SelectedPort = mock2;
+            await s2.ToggleConnectionAsync();
+            Assert.Same(s2, vm.ToolbarSession);
+            Assert.True(vm.ShowSharedTxPane);
+
+            // Hiding TX via focused pane hides the single shared TX pane and syncs layout to g1 too
+            s2.HideTxPaneCommand.Execute(null);
+            Assert.False(vm.ShowSharedTxPane);
+            Assert.True(vm.ShowSharedTxRestoreEdge);
+            Assert.True(s1.IsTxHidden);
+            Assert.True(s2.IsTxHidden);
+
+            // Switching focus back to g1 keeps TX hidden (no jump) and retargets ToolbarSession to s1
+            vm.FocusEditorGroup(g1);
+            Assert.Same(s1, vm.ToolbarSession);
+            Assert.False(vm.ShowSharedTxPane);
+            Assert.True(vm.ShowSharedTxRestoreEdge);
+
+            // Restoring TX via s1 makes shared TX visible and targets s1 exclusively
+            s1.ToggleTxHiddenCommand.Execute(null);
+            Assert.True(vm.ShowSharedTxPane);
+            Assert.False(vm.ShowSharedTxRestoreEdge);
+            Assert.False(s2.IsTxHidden);
+
+            vm.ToolbarSession.SendText = "PING1";
+            vm.ToolbarSession.SelectedLineEnding = "None";
+            await vm.ToolbarSession.SendCurrentPayloadAsync();
+            await Task.Delay(150);
+            s1.RefreshUiTick();
+            s2.RefreshUiTick();
+            Assert.Equal("5 B", s1.StatusTxBytesText);
+            Assert.Equal("0 B", s2.StatusTxBytesText);
+
+            // Switch focus to g2 -> shared TX now sends to s2 exclusively
+            vm.FocusEditorGroup(g2);
+            Assert.Same(s2, vm.ToolbarSession);
+            vm.ToolbarSession.SendText = "HI";
+            vm.ToolbarSession.SelectedLineEnding = "None";
+            await vm.ToolbarSession.SendCurrentPayloadAsync();
+            await Task.Delay(150);
+            s1.RefreshUiTick();
+            s2.RefreshUiTick();
+            Assert.Equal("5 B", s1.StatusTxBytesText);
+            Assert.Equal("2 B", s2.StatusTxBytesText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
+    }
 }

@@ -12,6 +12,7 @@ namespace HaGemiSerial.App.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly TxSashController _txSashController;
     private readonly SidebarSashController _sidebarSashController;
     private MainWindowViewModel? _boundVm;
     private WindowState _lastAnimatedWindowState = WindowState.Normal;
@@ -19,12 +20,20 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _txSashController = new TxSashController(
+            WorkspaceColumnGrid,
+            SharedTxDragSplitter,
+            SharedTxRestoreEdge,
+            SharedTxSashLine,
+            SharedTxCard,
+            () => _boundVm);
         _sidebarSashController = new SidebarSashController(
             this,
             SidebarDragSplitter,
             SidebarSashLine,
-            () => WorkspaceSplitHost.FindLeftmostView(),
+            _txSashController,
             () => _boundVm);
+        WorkspaceColumnGrid.SizeChanged += OnWorkspaceColumnSizeChanged;
         PropertyChanged += OnWindowPropertyChanged;
         DataContextChanged += OnMainWindowDataContextChanged;
     }
@@ -40,6 +49,11 @@ public partial class MainWindow : Window
         if (_boundVm is not null)
         {
             _boundVm.PropertyChanged += OnViewModelPropertyChanged;
+            SharedHistoryPopoverList.ItemsSource = _boundVm.SendHistory;
+        }
+        else
+        {
+            SharedHistoryPopoverList.ItemsSource = null;
         }
 
         WorkspaceSplitHost.AttachViewModel(_boundVm);
@@ -49,11 +63,13 @@ public partial class MainWindow : Window
     {
         base.OnOpened(e);
         SyncOffScreenMarginPadding();
+        UpdateSharedTxMaxHeight();
         _lastAnimatedWindowState = WindowState;
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        WorkspaceColumnGrid.SizeChanged -= OnWorkspaceColumnSizeChanged;
         PropertyChanged -= OnWindowPropertyChanged;
         DataContextChanged -= OnMainWindowDataContextChanged;
         WorkspaceSplitHost.AttachViewModel(null);
@@ -64,6 +80,16 @@ public partial class MainWindow : Window
         }
 
         base.OnClosed(e);
+    }
+
+    private void OnWorkspaceColumnSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateSharedTxMaxHeight();
+
+    private void UpdateSharedTxMaxHeight()
+    {
+        if (WorkspaceColumnGrid.Bounds.Height > 180)
+        {
+            SharedTxCard.MaxHeight = Math.Max(110.0, WorkspaceColumnGrid.Bounds.Height - 130.0);
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -88,6 +114,22 @@ public partial class MainWindow : Window
                 SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
             }, DispatcherPriority.Render);
         }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsTxPaneHidden) && _boundVm is { } vm && App.VisualVerification is null)
+        {
+            if (vm.IsTxPaneHidden)
+            {
+                var view = WorkspaceSplitHost.FindViewForSession(vm.ActiveSession);
+                if (view is not null)
+                {
+                    Dispatcher.UIThread.Post(() => view.FocusTerminal(), DispatcherPriority.Input);
+                }
+            }
+            else if (!_txSashController.IsDragging && vm.ShowSharedTxPane)
+            {
+                var targetInput = vm.IsTxPaneCollapsed ? SharedQuickSendBox : SharedSendInputBox;
+                Dispatcher.UIThread.Post(() => targetInput.Focus(), DispatcherPriority.Input);
+            }
+        }
     }
 
     // Multi-pane split workspace helpers
@@ -108,6 +150,104 @@ public partial class MainWindow : Window
     private void OnSidebarSplitterPointerMoved(object? sender, PointerEventArgs e) => _sidebarSashController.OnPointerMoved(e);
     private void OnSidebarSplitterPointerReleased(object? sender, PointerReleasedEventArgs e) => _sidebarSashController.OnPointerReleased(e);
     private void OnSidebarSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _sidebarSashController.OnPointerCaptureLost();
+
+    // Shared workspace TX sash delegation (pointer captured on always-visible WorkspaceColumnGrid)
+    private void OnSharedTxSplitterPointerEntered(object? sender, PointerEventArgs e) => _txSashController.OnHandlePointerEntered(sender, e);
+    private void OnSharedTxSplitterPointerExited(object? sender, PointerEventArgs e) => _txSashController.OnHandlePointerExited(sender);
+    private void OnSharedTxSplitterPointerPressed(object? sender, PointerPressedEventArgs e) => _txSashController.OnHandlePointerPressed(sender, e);
+    private void OnSharedTxSplitterDoubleTapped(object? sender, TappedEventArgs e) => _txSashController.OnHandleDoubleTapped(e);
+    private void OnWorkspaceTxPointerMoved(object? sender, PointerEventArgs e) => _txSashController.OnHostPointerMoved(e);
+    private void OnWorkspaceTxPointerReleased(object? sender, PointerReleasedEventArgs e) => _txSashController.OnHostPointerReleased(e);
+    private void OnWorkspaceTxPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _txSashController.OnHostPointerCaptureLost();
+
+    // Shared TX input & history interactions (always operate on focused ToolbarSession)
+    private void OnSharedSendInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        var active = _boundVm?.ActiveSession;
+        if (active is null)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            active.SendCurrentPayloadCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if ((e.Key == Key.Up || e.Key == Key.Down)
+            && SharedSendInputBox.SelectionStart == SharedSendInputBox.SelectionEnd)
+        {
+            var text = active.SendText ?? string.Empty;
+            var caret = Math.Clamp(SharedSendInputBox.CaretIndex, 0, text.Length);
+            var onFirstLine = text.LastIndexOf('\n', Math.Max(0, caret - 1)) < 0 || caret == 0;
+            var onLastLine = text.IndexOf('\n', caret) < 0;
+            var canRecall = e.Key == Key.Up ? onFirstLine : onLastLine;
+            if (canRecall && _boundVm is { } mainVm && mainVm.SendHistory.Count > 0)
+            {
+                active.RecallHistory(e.Key == Key.Up ? +1 : -1, mainVm.SendHistory);
+                SharedSendInputBox.CaretIndex = active.SendText?.Length ?? 0;
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnSharedQuickSendKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _boundVm?.ActiveSession is { } active)
+        {
+            active.SendQuickPayloadCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSharedHistoryItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: string item } && _boundVm?.ActiveSession is { } active)
+        {
+            active.SelectHistoryPayloadCommand.Execute(item);
+            SharedSendInputBox.Focus();
+        }
+    }
+
+    private void OnSharedClearHistoryClick(object? sender, RoutedEventArgs e) =>
+        _boundVm?.ClearSendHistoryCommand.Execute(null);
+
+    private async void OnSharedCopyTxClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var text = string.IsNullOrEmpty(SharedSendInputBox.SelectedText)
+                ? SharedSendInputBox.Text
+                : SharedSendInputBox.SelectedText;
+            if (_boundVm is { } mainVm && !string.IsNullOrEmpty(text))
+            {
+                await mainVm.DialogService.SetClipboardTextAsync(text);
+            }
+        }
+        catch (Exception ex)
+        {
+            _boundVm?.ShowToast($"复制失败: {ex.Message}", ToastKind.Error);
+        }
+    }
+
+    private async void OnSharedPasteTxClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_boundVm is not { ActiveSession: { } active } mainVm) return;
+            var text = await mainVm.DialogService.GetClipboardTextAsync();
+            if (!string.IsNullOrEmpty(text))
+            {
+                active.SendText = (active.SendText ?? string.Empty) + text;
+            }
+        }
+        catch (Exception ex)
+        {
+            _boundVm?.ShowToast($"粘贴失败: {ex.Message}", ToastKind.Error);
+        }
+    }
 
     // Window chrome interactions
     private void SyncOffScreenMarginPadding()
