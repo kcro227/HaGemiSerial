@@ -212,6 +212,7 @@
   <sys:String x:Key="Loc.Settings.RingBuffer">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
   <!-- Waveform Plotter -->
+  <sys:String x:Key="Loc.Plotter.Title">波形</sys:String>
   <sys:String x:Key="Loc.Plotter.ModeLabel">提取模式</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetLabel">预设:</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>

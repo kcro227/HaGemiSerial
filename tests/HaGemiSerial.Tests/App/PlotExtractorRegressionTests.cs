@@ -164,4 +164,23 @@ public sealed class PlotExtractorRegressionTests
             viewModel.Dispose();
         }
     }
+
+    [Fact]
+    public void PlotViewModel_NonPresetPointCount_IsExposedInDropdownOptions()
+    {
+        var viewModel = new PlotExtractorViewModel(new PlotExtractorEngine(), static () => { });
+        try
+        {
+            viewModel.LoadFrom(new PlotExtractorConfig { MaxPoints = 650 });
+            Assert.Equal(650, viewModel.MaxPoints);
+            Assert.Contains(650, viewModel.PointCountOptions);
+
+            viewModel.MaxPoints = 100;
+            Assert.Contains(650, viewModel.PointCountOptions);
+        }
+        finally
+        {
+            viewModel.Dispose();
+        }
+    }
 }

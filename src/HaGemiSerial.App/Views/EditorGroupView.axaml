@@ -25,6 +25,21 @@
     <Style Selector="UserControl.focused-pane Border.rx-terminal-card">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     </Style>
+    <Style Selector="Button.plotter-tool">
+      <Setter Property="Height" Value="22" />
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.plotter-tool-sep">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+      <Setter Property="Margin" Value="6,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
     <!-- In Focus mode, RX tools live in the title bar so the tab strip stays hidden for 100% unobstructed RX -->
     <Style Selector="UserControl.focus Border.editor-group-toolbar">
       <Setter Property="IsVisible" Value="False" />
@@ -134,11 +149,13 @@
 
       <!-- ==================== 2. FLOATING 10px ROUNDED RX TERMINAL CARD ==================== -->
       <views:DraftConnectionView Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding IsDraft, FallbackValue=False}"/>
-      <Panel Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}" MinHeight="88">
-        <!-- Layer 0: Clipped content surface (1px inset keeps opaque Skia/FindBar/Plotter strictly inside border perimeter) -->
-        <Border Background="{DynamicResource Brush.BgEditor}"
-                CornerRadius="10" Padding="1" ClipToBounds="True">
-          <Grid RowDefinitions="Auto,Auto,*">
+      <!-- ==================== 2. FLOATING 10px ROUNDED RX TERMINAL CARD ==================== -->
+      <Grid Grid.Row="1" DataContext="{Binding ActiveTab}" IsVisible="{Binding HasTerminal, FallbackValue=False}" RowDefinitions="*,Auto,Auto" MinHeight="88">
+        <Panel Grid.Row="0">
+          <!-- Layer 0: Clipped content surface (1px inset keeps opaque Skia/FindBar strictly inside border perimeter) -->
+          <Border Background="{DynamicResource Brush.BgEditor}"
+                  CornerRadius="10" Padding="1" ClipToBounds="True">
+            <Grid RowDefinitions="Auto,*">
             <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
             <Border Grid.Row="0" Classes="anim-slide-down" IsVisible="{Binding IsFindBarOpen}"
                     Background="{DynamicResource Brush.BgSidebar}"
@@ -162,47 +179,136 @@
                 </Button>
               </Grid>
             </Border>
+            <Panel Name="TerminalPanel" Grid.Row="1">
+              <ctrl:VirtualTerminalControl Name="TerminalControl"
+                                              EmptyStateHint="{DynamicResource Loc.Terminal.EmptyHint}">
+                <ctrl:VirtualTerminalControl.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
+                    <MenuItem Header="插入书签分割线 (Ctrl+M)" Command="{Binding InsertBookmarkCommand}" />
+                    <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
+                    <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
+                    <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
+                    <MenuItem Header="显示 / 隐藏发送区 (Ctrl+J)" Command="{Binding ToggleTxHiddenCommand}" />
+                    <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
+                    <Separator />
+                    <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
+                    <MenuItem Header="粘贴并发送 (Ctrl+V)" Click="OnPasteRxClick" />
+                  </ContextMenu>
+                </ctrl:VirtualTerminalControl.ContextMenu>
+              </ctrl:VirtualTerminalControl>
 
-            <!-- Native Skia Real-Time Multi-Channel Waveform Plotter + Collapsible Custom Extractor Config + Resizable Sash -->
-            <Border Grid.Row="1" Classes="anim-slide-down" IsVisible="{Binding IsPlotterOpen}"
-                    Background="{DynamicResource Brush.BgCardDark}"
-                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
-              <Grid RowDefinitions="Auto,Auto,Auto">
+              <ScrollBar Name="TerminalScrollBar" Classes="terminal-scroll" Orientation="Vertical"
+                         HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                         Margin="0,3,2,3" ZIndex="10" IsVisible="False"
+                         Minimum="0" Maximum="0" Value="0" ViewportSize="20"
+                         SmallChange="1" LargeChange="20" AllowAutoHide="False"
+                         ValueChanged="OnScrollBarValueChanged" />
+
+              <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
+              <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                      Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
+                      Background="{DynamicResource Brush.BgPanelElevated}"
+                      BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+                      IsVisible="{Binding SelectionInspectorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      IsHitTestVisible="False">
+                <TextBlock Text="{Binding SelectionInspectorText}" FontFamily="{DynamicResource Font.Terminal}"
+                           FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+              </Border>
+
+              <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                      Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
+                      IsVisible="{Binding !IsAtBottom}" Command="{Binding JumpToBottomCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
+                </StackPanel>
+              </Button>
+            </Panel>
+            </Grid>
+          </Border>
+          <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the 10px corner arcs -->
+          <Border Classes="rx-terminal-card"
+                  CornerRadius="10" BorderThickness="1"
+                  Background="Transparent" IsHitTestVisible="False" />
+        </Panel>
+
+        <!-- Resizable Sash Splitter between Terminal and Waveform -->
+        <Border Grid.Row="1" Name="PlotterDragSplitter" Height="6"
+                IsVisible="{Binding IsPlotterOpen}"
+                Background="Transparent" Cursor="SizeNorthSouth"
+                PointerPressed="OnPlotterSplitterPointerPressed"
+                PointerMoved="OnPlotterSplitterPointerMoved"
+                PointerReleased="OnPlotterSplitterPointerReleased"
+                PointerCaptureLost="OnPlotterSplitterPointerCaptureLost"
+                DoubleTapped="OnPlotterSplitterDoubleTapped"
+                ToolTip.Tip="{DynamicResource Loc.Plotter.SplitterTooltip}">
+          <Border Height="1" Margin="10,0" VerticalAlignment="Center"
+                  Background="{DynamicResource Brush.BorderSubtle}" IsHitTestVisible="False" />
+        </Border>
+
+        <!-- ==================== 3. INDEPENDENT WAVEFORM RECEIVE CARD ==================== -->
+        <Grid Grid.Row="2" IsVisible="{Binding IsPlotterOpen}">
+          <Border Classes="anim-slide-down"
+                  Background="{DynamicResource Brush.BgCardDark}"
+                  CornerRadius="10" Padding="1" ClipToBounds="True">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+              <!-- Waveform Card Header -->
+              <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
+                      BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                      Padding="8,4">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.Title}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="compact terminal-toggle plotter-tool"
+                            Classes.active="{Binding IsPlotterConfigOpen}"
+                            Focusable="False"
+                            Content="{DynamicResource Loc.Plotter.ExtractionRules}"
+                            Command="{Binding TogglePlotterConfigCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Plotter.ExtractionRulesTooltip}" />
+                    <Border Classes="plotter-tool-sep" Margin="0" />
+                    <Button Classes="compact plotter-tool"
+                            Focusable="False"
+                            Content="{DynamicResource Loc.Plotter.ClearWaveform}"
+                            Command="{Binding ClearPlotterCommand}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
                 <!-- Collapsible Custom Extraction Rule Bar -->
-                <Border Grid.Row="0" IsVisible="{Binding IsPlotterConfigOpen}"
+                <Border Grid.Row="1" IsVisible="{Binding IsPlotterConfigOpen}"
                         Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                         Padding="8,6">
                   <StackPanel Spacing="5"
                               DataContext="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel}"
                               x:DataType="features:PlotExtractorViewModel">
-                    <!-- Row 1: Extraction Mode + One-Click Presets + Status -->
-                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
-                      <TextBlock Text="{DynamicResource Loc.Plotter.ModeLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                                 VerticalAlignment="Center" Margin="0,0,6,0" />
-                      <ComboBox Classes="compact" Width="178" Margin="0,0,8,0"
-                                ItemsSource="{Binding ModeOptions}"
-                                SelectedIndex="{Binding SelectedModeIndex}" />
-                      <TextBlock Text="{DynamicResource Loc.Plotter.PresetLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                    <!-- Row 1: Extraction Mode + Presets + Status -->
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+                      <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ModeLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox Grid.Column="1" Classes="compact" Width="196"
+                                  ItemsSource="{Binding ModeOptions}"
+                                  SelectedIndex="{Binding SelectedModeIndex}" />
+                      </Grid>
+                      <Border Grid.Column="1" Classes="plotter-tool-sep" Margin="8,0" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.PresetLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,4,0" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetDelimiter}" Command="{Binding ApplyPresetDelimiterCommand}" />
-                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,8,0" FontSize="10.5"
-                              Content="{DynamicResource Loc.Plotter.PresetBinary}" Command="{Binding ApplyPresetBinaryCommand}" />
-                      <TextBlock Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="11" Foreground="#89D185" VerticalAlignment="Center"
-                                 IsVisible="{Binding !HasValidationError}" />
-                      <TextBlock Text="{Binding ValidationError}" FontSize="11" Foreground="#F14C4C"
-                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"
-                                 IsVisible="{Binding HasValidationError}" />
-                    </WrapPanel>
+                      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetDelimiter}" Command="{Binding ApplyPresetDelimiterCommand}" />
+                        <Button Classes="compact plotter-tool" Content="{DynamicResource Loc.Plotter.PresetBinary}" Command="{Binding ApplyPresetBinaryCommand}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="4" Text="{Binding ValidationError}" FontSize="11" Foreground="#F14C4C"
+                                 VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                                 MaxWidth="360" Margin="8,0,0,0" IsVisible="{Binding HasValidationError}" />
+                      <TextBlock Grid.Column="5" Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="11" Foreground="#89D185"
+                                 VerticalAlignment="Center" Margin="8,0,0,0" IsVisible="{Binding !HasValidationError}" />
+                    </Grid>
 
                     <!-- Row 2A: Auto Mode Options -->
                     <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsAutoMode}">
@@ -283,22 +389,27 @@
 
                     <!-- Row 3: Shared Display Options (Points count, Point dot markers + radius, Scale/Offset) -->
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
-                      <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                                 VerticalAlignment="Center" Margin="0,0,5,0" />
-                      <NumericUpDown Classes="compact" Width="108" Margin="0,0,10,0"
-                                     Minimum="20" Maximum="4000" Increment="50"
-                                     Value="{Binding MaxPointsValue, Mode=TwoWay}"
-                                     ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}" />
-                      <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="{DynamicResource Loc.Plotter.ShowMarkers}" Margin="0,0,8,0"
-                                VerticalAlignment="Center" ToolTip.Tip="{DynamicResource Loc.Plotter.ShowMarkersTooltip}" />
-                      <TextBlock Text="{DynamicResource Loc.Plotter.MarkerRadius}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                                 VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
-                      <Slider Width="68" Minimum="1.5" Maximum="6.5" Value="{Binding PointMarkerRadius}"
-                              VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
-                      <TextBlock Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
-                                 FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                                 Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center"
-                                 Margin="0,0,10,0" IsVisible="{Binding ShowPointMarkers}" />
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <ComboBox Classes="compact" Width="94"
+                                  ItemsSource="{Binding PointCountOptions}"
+                                  SelectedItem="{Binding MaxPoints, Mode=TwoWay}"
+                                  ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}" />
+                      </StackPanel>
+                      <Border Classes="plotter-tool-sep" />
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="{DynamicResource Loc.Plotter.ShowMarkers}"
+                                  VerticalAlignment="Center" ToolTip.Tip="{DynamicResource Loc.Plotter.ShowMarkersTooltip}" />
+                        <TextBlock Text="{DynamicResource Loc.Plotter.MarkerRadius}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                   VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="{Binding ShowPointMarkers}" />
+                        <Slider Width="68" Minimum="1.5" Maximum="6.5" Value="{Binding PointMarkerRadius}"
+                                VerticalAlignment="Center" IsVisible="{Binding ShowPointMarkers}" />
+                        <TextBlock Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
+                                   FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                   Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowPointMarkers}" />
+                      </StackPanel>
+                      <Border Classes="plotter-tool-sep" IsVisible="{Binding !IsBinaryMode}" />
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding !IsBinaryMode}">
                         <TextBlock Text="{DynamicResource Loc.Plotter.Scale}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                         <TextBox Classes="compact" Width="52" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ScaleText}" />
@@ -320,91 +431,22 @@
                     </Grid>
                   </StackPanel>
                 </Border>
-
-                <!-- Skia Waveform Canvas + Floating Micro Controls (Height dynamically resizable!) -->
-                <Grid Name="PlotterCanvasHost" Grid.Row="1" Height="{Binding PlotterHeight}">
-                  <ctrl:SerialPlotterControl Name="PlotterControl"
-                      MaxPoints="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.MaxPoints}"
-                      ShowPointMarkers="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.ShowPointMarkers}"
-                      PointMarkerRadius="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.PointMarkerRadius}"
-                      EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}" />
-                  <StackPanel Orientation="Horizontal" Spacing="4"
-                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0">
-                    <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterConfigOpen}"
-                            Focusable="False" Height="20" Padding="7,0" FontSize="10.5"
-                            Content="{DynamicResource Loc.Plotter.ExtractionRules}" Command="{Binding TogglePlotterConfigCommand}"
-                            ToolTip.Tip="{DynamicResource Loc.Plotter.ExtractionRulesTooltip}" />
-                    <Button Classes="ghost" Focusable="False" Height="20" Padding="6,0" FontSize="10.5"
-                            Content="{DynamicResource Loc.Plotter.ClearWaveform}" Command="{Binding ClearPlotterCommand}" />
-                  </StackPanel>
-                </Grid>
-
-                <!-- Resizable Bottom Sash Splitter (drag to resize waveform height, double-click to reset) -->
-                <Border Name="PlotterDragSplitter" Grid.Row="2" Height="6"
-                        Background="Transparent" Cursor="SizeNorthSouth"
-                        PointerPressed="OnPlotterSplitterPointerPressed"
-                        PointerMoved="OnPlotterSplitterPointerMoved"
-                        PointerReleased="OnPlotterSplitterPointerReleased"
-                        PointerCaptureLost="OnPlotterSplitterPointerCaptureLost"
-                        DoubleTapped="OnPlotterSplitterDoubleTapped"
-                        ToolTip.Tip="{DynamicResource Loc.Plotter.SplitterTooltip}" />
+              <!-- Skia Waveform Canvas -->
+              <Grid Name="PlotterCanvasHost" Grid.Row="2" Height="{Binding PlotterHeight}">
+                <ctrl:SerialPlotterControl Name="PlotterControl"
+                    MaxPoints="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.MaxPoints}"
+                    ShowPointMarkers="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.ShowPointMarkers}"
+                    PointMarkerRadius="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.PointMarkerRadius}"
+                    EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}" />
               </Grid>
-            </Border>
-
-            <!-- Skia GPU Virtualized Terminal + Overlaid Minimal ScrollBar + RX Context Menu + Jump Button -->
-            <Panel Name="TerminalPanel" Grid.Row="2">
-              <ctrl:VirtualTerminalControl Name="TerminalControl"
-                                              EmptyStateHint="{DynamicResource Loc.Terminal.EmptyHint}">
-                <ctrl:VirtualTerminalControl.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
-                    <MenuItem Header="插入书签分割线 (Ctrl+M)" Command="{Binding InsertBookmarkCommand}" />
-                    <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
-                    <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
-                    <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
-                    <MenuItem Header="显示 / 隐藏发送区 (Ctrl+J)" Command="{Binding ToggleTxHiddenCommand}" />
-                    <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
-                    <Separator />
-                    <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
-                    <MenuItem Header="粘贴并发送 (Ctrl+V)" Click="OnPasteRxClick" />
-                  </ContextMenu>
-                </ctrl:VirtualTerminalControl.ContextMenu>
-              </ctrl:VirtualTerminalControl>
-
-              <ScrollBar Name="TerminalScrollBar" Classes="terminal-scroll" Orientation="Vertical"
-                         HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                         Margin="0,3,2,3" ZIndex="10" IsVisible="False"
-                         Minimum="0" Maximum="0" Value="0" ViewportSize="20"
-                         SmallChange="1" LargeChange="20" AllowAutoHide="False"
-                         ValueChanged="OnScrollBarValueChanged" />
-
-              <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
-              <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                      Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
-                      Background="{DynamicResource Brush.BgPanelElevated}"
-                      BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
-                      IsVisible="{Binding SelectionInspectorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                      IsHitTestVisible="False">
-                <TextBlock Text="{Binding SelectionInspectorText}" FontFamily="{DynamicResource Font.Terminal}"
-                           FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
-              </Border>
-
-              <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                      Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
-                      IsVisible="{Binding !IsAtBottom}" Command="{Binding JumpToBottomCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
-                </StackPanel>
-              </Button>
-            </Panel>
-          </Grid>
-        </Border>
-        <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the 10px corner arcs -->
-        <Border Classes="rx-terminal-card"
-                CornerRadius="10" BorderThickness="1"
-                Background="Transparent" IsHitTestVisible="False" />
-      </Panel>
+            </Grid>
+          </Border>
+          <!-- Layer 1: Crisp 1px rounded rim -->
+          <Border Classes="rx-terminal-card"
+                  CornerRadius="10" BorderThickness="1"
+                  Background="Transparent" IsHitTestVisible="False" />
+        </Grid>
+      </Grid>
     </Grid>
   </Panel>
 </UserControl>

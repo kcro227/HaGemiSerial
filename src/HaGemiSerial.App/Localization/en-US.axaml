@@ -212,6 +212,7 @@
   <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
   <!-- Waveform Plotter -->
+  <sys:String x:Key="Loc.Plotter.Title">Waveform</sys:String>
   <sys:String x:Key="Loc.Plotter.ModeLabel">Mode</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetLabel">Presets:</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>

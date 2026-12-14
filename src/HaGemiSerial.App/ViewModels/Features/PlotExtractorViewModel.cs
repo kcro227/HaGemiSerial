@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -63,22 +64,24 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _validationError = string.Empty;
     [ObservableProperty] private string _testPreviewText = string.Empty;
 
-    public decimal? MaxPointsValue
-    {
-        get => MaxPoints;
-        set
-        {
-            if (value is not { } requested)
-            {
-                return;
-            }
+    private static readonly int[] DefaultPointCountPresets = [50, 100, 200, 400, 600, 1200, 2000, 4000];
 
-            var rounded = (int)Math.Clamp(decimal.Round(requested), 20m, PlotDataBuffer.MaxSamplesPerChannel);
-            if (MaxPoints != rounded)
-            {
-                MaxPoints = rounded;
-            }
+    public ObservableCollection<int> PointCountOptions { get; } = new(DefaultPointCountPresets);
+
+    private void EnsurePointCountOption(int value)
+    {
+        if (PointCountOptions.Contains(value))
+        {
+            return;
         }
+
+        var insertAt = 0;
+        while (insertAt < PointCountOptions.Count && PointCountOptions[insertAt] < value)
+        {
+            insertAt++;
+        }
+
+        PointCountOptions.Insert(insertAt, value);
     }
 
     public bool IsAutoMode => SelectedModeIndex == (int)PlotExtractMode.Auto;
@@ -113,7 +116,9 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
                 : cfg.BinaryFieldSpec;
             ScaleText = cfg.Scale.ToString(CultureInfo.InvariantCulture);
             OffsetText = cfg.Offset.ToString(CultureInfo.InvariantCulture);
-            MaxPoints = Math.Clamp(cfg.MaxPoints <= 0 ? 600 : cfg.MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
+            var maxPoints = Math.Clamp(cfg.MaxPoints <= 0 ? 600 : cfg.MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
+            EnsurePointCountOption(maxPoints);
+            MaxPoints = maxPoints;
             ShowPointMarkers = cfg.ShowPointMarkers;
             var markerRadius = double.IsFinite(cfg.PointMarkerRadius) && cfg.PointMarkerRadius > 0
                 ? cfg.PointMarkerRadius
@@ -311,7 +316,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
     {
         var clamped = Math.Clamp(value, 20, PlotDataBuffer.MaxSamplesPerChannel);
         if (clamped != value) { MaxPoints = clamped; return; }
-        OnPropertyChanged(nameof(MaxPointsValue));
+        EnsurePointCountOption(value);
         if (!_suppressApply)
         {
             ApplyAndPersist(save: true);
