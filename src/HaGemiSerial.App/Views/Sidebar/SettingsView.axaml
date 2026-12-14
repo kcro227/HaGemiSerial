@@ -100,7 +100,7 @@
           <TextBlock Text="{DynamicResource Loc.Settings.BgImage}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid ColumnDefinitions="*,5,Auto,4,Auto">
             <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding BackgroundImagePath}" PlaceholderText="PNG / JPG / WebP..." />
+                     Text="{Binding BackgroundImagePath}" PlaceholderText="PNG / JPG / WebP / BMP / GIF / TIFF / HEIC / AVIF..." />
             <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseBackgroundImageCommand}" />
             <Button Grid.Column="4" Classes="icon-btn" Command="{Binding ClearBackgroundImageCommand}">
               <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />

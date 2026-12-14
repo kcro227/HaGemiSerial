@@ -278,7 +278,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnBackgroundImagePathChanged(string value)
     {
         if (_suppressNotifications) return;
-        ReloadBackgroundImage();
+        ReloadBackgroundImage(notifyOnFailure: true);
         _applyTheme();
         _saveSettings();
     }
@@ -426,7 +426,10 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         {
             var path = await _dialogService.PickOpenFileAsync(
                 "选择自定义背景图片",
-                [new FileFilterOption("图片文件", ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"])]);
+                [
+                    new FileFilterOption("图片文件", BackgroundImageLoader.SupportedExtensions),
+                    new FileFilterOption("所有文件", ["*.*"]),
+                ]);
             if (!string.IsNullOrEmpty(path))
             {
                 BackgroundImagePath = path;
@@ -477,20 +480,16 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         }
     }
 
-    public void ReloadBackgroundImage()
+    public void ReloadBackgroundImage(bool notifyOnFailure = false)
     {
         var old = BackgroundImageBitmap;
         Bitmap? next = null;
         if (!string.IsNullOrWhiteSpace(BackgroundImagePath) && File.Exists(BackgroundImagePath))
         {
-            try
+            next = BackgroundImageLoader.TryLoadBitmap(BackgroundImagePath, maxDimension: 1920);
+            if (next is null && notifyOnFailure)
             {
-                using var stream = File.OpenRead(BackgroundImagePath);
-                next = Bitmap.DecodeToWidth(stream, 1920);
-            }
-            catch
-            {
-                next = null;
+                _toastService.Show("无法加载该背景图片（格式不支持、缺少系统解码器或文件已损坏）", ToastKind.Warn);
             }
         }
 

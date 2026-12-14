@@ -1199,4 +1199,79 @@ public sealed class ParityBehaviorTests
             Assert.Contains(expectedFragment, family.ToString(), StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void BackgroundImageLoader_SupportsMultiFormatExtensions_AndWicDecodesTiff()
+    {
+        var exts = HaGemiSerial.App.Services.BackgroundImageLoader.SupportedExtensions;
+        Assert.Contains("*.png", exts);
+        Assert.Contains("*.jpg", exts);
+        Assert.Contains("*.webp", exts);
+        Assert.Contains("*.bmp", exts);
+        Assert.Contains("*.gif", exts);
+        Assert.Contains("*.ico", exts);
+        Assert.Contains("*.tif", exts);
+        Assert.Contains("*.tiff", exts);
+        Assert.Contains("*.heic", exts);
+        Assert.Contains("*.avif", exts);
+
+        // Minimal valid 2x2 uncompressed 24-bit RGB little-endian TIFF (Skia cannot decode TIFF; WIC must succeed!)
+        var tmpDir = Directory.CreateTempSubdirectory("hagemi-wic-test-");
+        try
+        {
+            var tifPath = Path.Combine(tmpDir.FullName, "sample.tif");
+            using (var ms = new MemoryStream())
+            using (var bw = new BinaryWriter(ms))
+            {
+                // Header: "II" (LE), magic 42, IFD offset = 8
+                bw.Write((byte)'I'); bw.Write((byte)'I');
+                bw.Write((ushort)42);
+                bw.Write((uint)8);
+
+                // IFD at offset 8: 9 entries (2 + 9*12 + 4 = 114 bytes -> ends at 122)
+                const uint bpsOffset = 122;   // 6 bytes (3 x ushort = 8,8,8)
+                const uint stripOffset = 128; // 12 bytes (2x2x3 RGB pixels)
+                bw.Write((ushort)9);
+
+                void WriteTag(ushort tag, ushort type, uint count, uint val)
+                {
+                    bw.Write(tag); bw.Write(type); bw.Write(count); bw.Write(val);
+                }
+
+                WriteTag(256, 4, 1, 2);           // ImageWidth = 2
+                WriteTag(257, 4, 1, 2);           // ImageLength = 2
+                WriteTag(258, 3, 3, bpsOffset);   // BitsPerSample = [8,8,8]
+                WriteTag(259, 3, 1, 1);           // Compression = None
+                WriteTag(262, 3, 1, 2);           // PhotometricInterpretation = RGB
+                WriteTag(273, 4, 1, stripOffset); // StripOffsets
+                WriteTag(277, 3, 1, 3);           // SamplesPerPixel = 3
+                WriteTag(278, 4, 1, 2);           // RowsPerStrip = 2
+                WriteTag(279, 4, 1, 12);          // StripByteCounts = 12
+                bw.Write((uint)0);                // Next IFD = 0
+
+                // BitsPerSample values (offset 122)
+                bw.Write((ushort)8); bw.Write((ushort)8); bw.Write((ushort)8);
+                // 2x2 RGB pixels (offset 128): pure red (255,0,0), green, blue, white
+                bw.Write(new byte[] { 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255 });
+
+                File.WriteAllBytes(tifPath, ms.ToArray());
+            }
+
+            var ok = HaGemiSerial.App.Services.BackgroundImageLoader.TryDecodePixelsWithWic(
+                tifPath, 1920, out var w, out var h, out var bgra);
+            Assert.True(ok);
+            Assert.Equal(2, w);
+            Assert.Equal(2, h);
+            Assert.Equal(2 * 2 * 4, bgra.Length);
+            // Pixel 0 (RGB 255,0,0) -> BGRA (0,0,255,255)
+            Assert.Equal(0, bgra[0]);
+            Assert.Equal(0, bgra[1]);
+            Assert.Equal(255, bgra[2]);
+            Assert.Equal(255, bgra[3]);
+        }
+        finally
+        {
+            try { tmpDir.Delete(recursive: true); } catch { }
+        }
+    }
 }
