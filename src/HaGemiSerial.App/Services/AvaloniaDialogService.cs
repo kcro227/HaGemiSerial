@@ -16,6 +16,7 @@ public interface IDialogService
     void AttachWindow(Window? window);
     Task<string?> PickOpenFileAsync(string title, IReadOnlyList<FileFilterOption>? filters = null);
     Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension);
+    Task<string?> PickFolderAsync(string title);
     Task<string?> GetClipboardTextAsync();
     Task SetClipboardTextAsync(string text);
     void OpenDirectoryInShell(string directoryPath, bool createIfMissing = false);
@@ -72,6 +73,22 @@ public sealed class AvaloniaDialogService : IDialogService
             DefaultExtension = defaultExtension,
         });
         return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var storage = _window?.StorageProvider;
+        if (storage is null)
+        {
+            return null;
+        }
+
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+        });
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
     public async Task<string?> GetClipboardTextAsync()

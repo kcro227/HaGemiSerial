@@ -269,8 +269,8 @@
 
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="Transparent">
-          <!-- 1. Left VS Code Activity Bar (42px compact, hidden in Focus Mode) -->
-          <shell:ActivityBarView Grid.Column="0" Width="42" IsVisible="{Binding !IsFocusMode}" />
+          <!-- 1. Left VS Code Activity Bar (rounded floating rail, hidden in Focus Mode) -->
+          <shell:ActivityBarView Grid.Column="0" Width="46" IsVisible="{Binding !IsFocusMode}" />
 
           <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow + fluid reveal) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"

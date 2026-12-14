@@ -219,7 +219,7 @@
           </StackPanel>
         </Expander>
 
-        <!-- Accordion 2: Merged Serial Parameters & Signal Lines -->
+        <!-- Accordion 2: Serial Parameters -->
         <Expander Classes="accordion" IsExpanded="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsParamsExpanded}">
           <Expander.Header>
             <Grid ColumnDefinitions="*,Auto">
@@ -227,84 +227,111 @@
                 <Path Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"
                       Data="{StaticResource IconGroupParams}" Fill="Transparent" Stroke="{DynamicResource Brush.TextSecondary}"
                       StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" />
-                <TextBlock Text="{DynamicResource Loc.Connections.ParamsAndPinsSection}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                <TextBlock Text="{DynamicResource Loc.Connections.ParamsSection}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
               </StackPanel>
               <TextBlock Grid.Column="1" Text="{Binding ParamsSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="8,0,0,0" />
             </Grid>
           </Expander.Header>
-          <StackPanel Spacing="7">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="72,*">
-              <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Connections.BaudRate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                        ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}" SelectedItem="{Binding SelectedBaudPreset}" />
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="72,*">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Connections.BaudRate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
+                      ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}" SelectedItem="{Binding SelectedBaudPreset}" />
 
-              <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Draft.Custom}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}"
-                         IsVisible="{Binding IsCustomBaudSelected}" />
-              <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}"
-                       Text="{Binding CustomBaudText}" PlaceholderText="115200"
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Draft.Custom}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}"
                        IsVisible="{Binding IsCustomBaudSelected}" />
+            <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}"
+                     Text="{Binding CustomBaudText}" PlaceholderText="115200"
+                     IsVisible="{Binding IsCustomBaudSelected}" />
 
-              <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Connections.DataBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="2" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                        ItemsSource="{x:Static vm:SessionDocumentViewModel.DataBitsOptions}" SelectedItem="{Binding DataBits}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Connections.DataBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="2" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
+                      ItemsSource="{x:Static vm:SessionDocumentViewModel.DataBitsOptions}" SelectedItem="{Binding DataBits}" />
 
-              <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Connections.Parity}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="3" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                        ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity}" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Connections.Parity}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="3" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
+                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                      ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity}" />
 
-              <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Connections.StopBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="4" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                        ItemsSource="{x:Static vm:SessionDocumentViewModel.StopBitsOptions}" SelectedItem="{Binding StopBits}" />
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Connections.StopBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="4" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
+                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                      ItemsSource="{x:Static vm:SessionDocumentViewModel.StopBitsOptions}" SelectedItem="{Binding StopBits}" />
 
-              <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource Loc.Connections.FlowControl}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="5" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                        ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl}" />
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource Loc.Connections.FlowControl}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Row="5" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
+                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                      ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl}" />
+          </Grid>
+        </Expander>
+
+        <!-- Accordion 3: Independent Signal Lines (DTR/RTS Output Control + CTS/DSR/DCD/RI Status) -->
+        <Expander Classes="accordion" IsExpanded="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPinsExpanded}">
+          <Expander.Header>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Path Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="{StaticResource IconGroupPins}" Fill="Transparent" Stroke="{DynamicResource Brush.TextSecondary}"
+                      StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" />
+                <TextBlock Text="{DynamicResource Loc.Connections.PinsSection}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding PinsSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="8,0,0,0" />
+            </Grid>
+          </Expander.Header>
+          <StackPanel Spacing="7">
+            <!-- Output Control Cards (2 equal columns) -->
+            <Grid ColumnDefinitions="*,6,*">
+              <Border Grid.Column="0" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="8,5">
+                <CheckBox Classes="sidebar-option" IsChecked="{Binding DtrEnabled}" Content="DTR" Margin="0"
+                          HorizontalAlignment="Stretch"
+                          ToolTip.Tip="数据终端就绪（部分 USB-CDC/MCU 需勾选 DTR 才发送数据）" />
+              </Border>
+              <Border Grid.Column="2" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="8,5">
+                <CheckBox Classes="sidebar-option" IsChecked="{Binding RtsEnabled}" Content="RTS" Margin="0"
+                          HorizontalAlignment="Stretch"
+                          IsEnabled="{Binding IsRtsManualControlEnabled}"
+                          ToolTip.Tip="请求发送（硬件流控下由驱动自动拉高；流控为无时若设备监听 RTS 需手动勾选）" />
+              </Border>
             </Grid>
 
-            <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+            <!-- Input Modem Status Indicators (4 balanced horizontal pills) -->
+            <Grid ColumnDefinitions="*,4,*,4,*,4,*">
+              <Border Grid.Column="0" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="5,5">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+                  <Ellipse Width="7" Height="7" Fill="#89D185" VerticalAlignment="Center" IsVisible="{Binding CtsHigh}" />
+                  <Ellipse Width="7" Height="7" Fill="#555555" VerticalAlignment="Center" IsVisible="{Binding !CtsHigh}" />
+                  <TextBlock Text="CTS" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="2" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="5,5">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+                  <Ellipse Width="7" Height="7" Fill="#89D185" VerticalAlignment="Center" IsVisible="{Binding DsrHigh}" />
+                  <Ellipse Width="7" Height="7" Fill="#555555" VerticalAlignment="Center" IsVisible="{Binding !DsrHigh}" />
+                  <TextBlock Text="DSR" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="4" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="5,5">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+                  <Ellipse Width="7" Height="7" Fill="#89D185" VerticalAlignment="Center" IsVisible="{Binding DcdHigh}" />
+                  <Ellipse Width="7" Height="7" Fill="#555555" VerticalAlignment="Center" IsVisible="{Binding !DcdHigh}" />
+                  <TextBlock Text="DCD" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="6" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="5,5">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+                  <Ellipse Width="7" Height="7" Fill="#CCA700" VerticalAlignment="Center" IsVisible="{Binding RiHigh}" />
+                  <Ellipse Width="7" Height="7" Fill="#555555" VerticalAlignment="Center" IsVisible="{Binding !RiHigh}" />
+                  <TextBlock Text="RI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Border>
+            </Grid>
 
-            <!-- Signal Lines (DTR/RTS + CTS/DSR/DCD/RI) -->
-            <StackPanel Orientation="Horizontal" Spacing="16">
-              <CheckBox Classes="sidebar-option" IsChecked="{Binding DtrEnabled}" Content="DTR" Margin="0"
-                        ToolTip.Tip="数据终端就绪（部分 USB-CDC/MCU 需勾选 DTR 才发送数据）" />
-              <CheckBox Classes="sidebar-option" IsChecked="{Binding RtsEnabled}" Content="RTS" Margin="0"
-                        IsEnabled="{Binding IsRtsManualControlEnabled}"
-                        ToolTip.Tip="请求发送（硬件流控下由驱动自动拉高；流控为无时若设备监听 RTS 需手动勾选）" />
-            </StackPanel>
-            <UniformGrid Columns="4">
-              <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="4,4" Margin="2">
-                <StackPanel HorizontalAlignment="Center" Spacing="2">
-                  <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding CtsHigh}" />
-                  <Ellipse Width="7" Height="7" Fill="#555555" IsVisible="{Binding !CtsHigh}" />
-                  <TextBlock Text="CTS" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" HorizontalAlignment="Center" />
-                </StackPanel>
-              </Border>
-              <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="4,4" Margin="2">
-                <StackPanel HorizontalAlignment="Center" Spacing="2">
-                  <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding DsrHigh}" />
-                  <Ellipse Width="7" Height="7" Fill="#555555" IsVisible="{Binding !DsrHigh}" />
-                  <TextBlock Text="DSR" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" HorizontalAlignment="Center" />
-                </StackPanel>
-              </Border>
-              <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="4,4" Margin="2">
-                <StackPanel HorizontalAlignment="Center" Spacing="2">
-                  <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding DcdHigh}" />
-                  <Ellipse Width="7" Height="7" Fill="#555555" IsVisible="{Binding !DcdHigh}" />
-                  <TextBlock Text="DCD" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" HorizontalAlignment="Center" />
-                </StackPanel>
-              </Border>
-              <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="4,4" Margin="2">
-                <StackPanel HorizontalAlignment="Center" Spacing="2">
-                  <Ellipse Width="7" Height="7" Fill="#CCA700" IsVisible="{Binding RiHigh}" />
-                  <Ellipse Width="7" Height="7" Fill="#555555" IsVisible="{Binding !RiHigh}" />
-                  <TextBlock Text="RI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" HorizontalAlignment="Center" />
-                </StackPanel>
-              </Border>
-            </UniformGrid>
-            <TextBlock Text="{DynamicResource Loc.Connections.DtrHint}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Text="{DynamicResource Loc.Connections.DtrHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
           </StackPanel>
         </Expander>
 

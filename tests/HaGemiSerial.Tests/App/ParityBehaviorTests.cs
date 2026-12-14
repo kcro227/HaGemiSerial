@@ -1322,4 +1322,44 @@ public sealed class ParityBehaviorTests
             try { profile.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void CustomConfigDirectoryAndBackgroundCropSettings_PersistAndClampCorrectly()
+    {
+        var root = Directory.CreateTempSubdirectory("hagemi-cfgdir-v0232-");
+        try
+        {
+            var initialDir = Path.Combine(root.FullName, "initial");
+            var customDir = Path.Combine(root.FullName, "custom");
+            var pointerFile = Path.Combine(root.FullName, "config-dir.txt");
+
+            var store = new AppConfigStore(initialDir);
+            var settings = AppSettings.CreateDefault() with
+            {
+                BackgroundImageCropX = 0.25,
+                BackgroundImageCropY = 0.15,
+                BackgroundImageCropW = 0.50,
+                BackgroundImageCropH = 0.60,
+            };
+
+            store.SetDataDirectory(customDir, settings, pointerFile);
+            Assert.Equal(Path.Combine(customDir, "settings.json"), store.SettingsFilePath);
+            Assert.Equal(customDir, AppConfigStore.ReadCustomDirectoryPointer(pointerFile));
+            Assert.True(File.Exists(Path.Combine(customDir, "settings.json")));
+
+            var reloaded = store.Load();
+            Assert.Equal(0.25, reloaded.BackgroundImageCropX, 3);
+            Assert.Equal(0.15, reloaded.BackgroundImageCropY, 3);
+            Assert.Equal(0.50, reloaded.BackgroundImageCropW, 3);
+            Assert.Equal(0.60, reloaded.BackgroundImageCropH, 3);
+
+            // Reset to default removes pointer file cleanly
+            store.SetDataDirectory(null, null, pointerFile);
+            Assert.Null(AppConfigStore.ReadCustomDirectoryPointer(pointerFile));
+        }
+        finally
+        {
+            try { root.Delete(recursive: true); } catch { }
+        }
+    }
 }

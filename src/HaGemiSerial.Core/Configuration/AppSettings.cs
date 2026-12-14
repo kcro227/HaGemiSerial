@@ -103,6 +103,10 @@ public sealed record AppSettings
     public double BackgroundImageOpacity { get; init; } = 0.22;
     public double BackgroundImageBlurRadius { get; init; }
     public string BackgroundImageStretch { get; init; } = "UniformToFill";
+    public double BackgroundImageCropX { get; init; }
+    public double BackgroundImageCropY { get; init; }
+    public double BackgroundImageCropW { get; init; } = 1.0;
+    public double BackgroundImageCropH { get; init; } = 1.0;
     public double PanelGlassOpacity { get; init; } = 0.84;
     public string UiFontFamily { get; init; } = "Segoe UI, Microsoft YaHei UI, Inter";
     public string TerminalFontFamily { get; init; } = "JetBrains Mono";
@@ -228,19 +232,111 @@ public sealed partial class AppJsonSerializerContext : JsonSerializerContext;
 public sealed class AppConfigStore
 {
     private readonly Lock _fileSync = new();
-    private readonly string _settingsPath;
+    private readonly bool _hasExplicitOverride;
+    private string _settingsPath;
+
+    public static string DefaultDataDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "HaGemiSerial");
+
+    private static string PointerFilePath => Path.Combine(DefaultDataDirectory, "config-dir.txt");
 
     public AppConfigStore(string? directoryPath = null)
     {
-        var dataDirectory = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
-        var dir = directoryPath ?? (string.IsNullOrWhiteSpace(dataDirectory) ? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HaGemiSerial") : dataDirectory);
-        Directory.CreateDirectory(dir);
+        var envDirectory = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        _hasExplicitOverride = !string.IsNullOrWhiteSpace(directoryPath) || !string.IsNullOrWhiteSpace(envDirectory);
+
+        string dir;
+        if (!string.IsNullOrWhiteSpace(directoryPath))
+        {
+            dir = directoryPath.Trim();
+        }
+        else if (!string.IsNullOrWhiteSpace(envDirectory))
+        {
+            dir = envDirectory.Trim();
+        }
+        else
+        {
+            dir = ReadCustomDirectoryPointer() ?? DefaultDataDirectory;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(dir);
+        }
+        catch
+        {
+            dir = DefaultDataDirectory;
+            Directory.CreateDirectory(dir);
+        }
+
         _settingsPath = Path.Combine(dir, "settings.json");
     }
 
-    public string SettingsFilePath => _settingsPath;
+    public string SettingsFilePath
+    {
+        get
+        {
+            using (_fileSync.EnterScope())
+            {
+                return _settingsPath;
+            }
+        }
+    }
+
+    public string DataDirectoryPath => Path.GetDirectoryName(SettingsFilePath) ?? DefaultDataDirectory;
+
+    public static string? ReadCustomDirectoryPointer(string? pointerFileOverride = null)
+    {
+        var path = pointerFileOverride ?? PointerFilePath;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var raw = File.ReadAllText(path, System.Text.Encoding.UTF8).Trim();
+            return !string.IsNullOrWhiteSpace(raw) && Path.IsPathRooted(raw) ? raw : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void SetDataDirectory(string? newDirectoryPath, AppSettings? settingsToMigrate = null, string? pointerFileOverride = null)
+    {
+        var trimmed = newDirectoryPath?.Trim();
+        var useDefault = string.IsNullOrWhiteSpace(trimmed);
+        var targetDir = useDefault ? DefaultDataDirectory : Path.GetFullPath(trimmed!);
+
+        using (_fileSync.EnterScope())
+        {
+            Directory.CreateDirectory(targetDir);
+            var targetSettingsPath = Path.Combine(targetDir, "settings.json");
+
+            if (!_hasExplicitOverride || pointerFileOverride is not null)
+            {
+                var ptrPath = pointerFileOverride ?? PointerFilePath;
+                Directory.CreateDirectory(Path.GetDirectoryName(ptrPath) ?? DefaultDataDirectory);
+                if (useDefault || string.Equals(
+                        targetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        DefaultDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    if (File.Exists(ptrPath)) File.Delete(ptrPath);
+                }
+                else
+                {
+                    File.WriteAllText(ptrPath, targetDir, System.Text.Encoding.UTF8);
+                }
+            }
+
+            _settingsPath = targetSettingsPath;
+        }
+
+        if (settingsToMigrate is not null && !File.Exists(_settingsPath))
+        {
+            Save(settingsToMigrate);
+        }
+    }
 
     public AppSettings Load()
     {
@@ -444,6 +540,10 @@ public sealed class AppConfigStore
             BackgroundImagePath = bgPath,
             BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0),
             BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0),
+            BackgroundImageCropX = Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95),
+            BackgroundImageCropY = Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95),
+            BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95)),
+            BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95)),
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
             TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 9.0, 36.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),

@@ -265,7 +265,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         get => Appearance.TerminalFontSize;
         set => Appearance.TerminalFontSize = value;
     }
-    public Avalonia.Media.Imaging.Bitmap? BackgroundImageBitmap => Appearance.BackgroundImageBitmap;
+    public Avalonia.Media.IImage? BackgroundImageBitmap => Appearance.BackgroundImageBitmap;
     public bool HasBackgroundImage => Appearance.HasBackgroundImage;
     public double BackgroundImageOpacity => Appearance.BackgroundImageOpacity;
     public double BackgroundImageBlurRadius => Appearance.BackgroundImageBlurRadius;
@@ -636,6 +636,46 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     [RelayCommand]
     public void OpenConfigDirectory() => _services.DialogService.OpenDirectoryInShell(DataDirectoryPath);
+
+    [RelayCommand]
+    public async Task BrowseConfigDirectoryAsync()
+    {
+        try
+        {
+            var picked = await _services.DialogService.PickFolderAsync("选择配置保存目录");
+            if (string.IsNullOrWhiteSpace(picked))
+            {
+                return;
+            }
+
+            _services.ConfigStore.SetDataDirectory(picked, _settings);
+            OnPropertyChanged(nameof(DataDirectoryPath));
+            OnPropertyChanged(nameof(SettingsFilePath));
+            Appearance.SettingsStatusMessage = $"配置目录已切换至 {DataDirectoryPath}";
+            ShowToast($"配置目录已设为：{DataDirectoryPath}", ToastKind.Success);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"设置配置目录失败：{ex.Message}", ToastKind.Error);
+        }
+    }
+
+    [RelayCommand]
+    public void ResetConfigDirectory()
+    {
+        try
+        {
+            _services.ConfigStore.SetDataDirectory(null, _settings);
+            OnPropertyChanged(nameof(DataDirectoryPath));
+            OnPropertyChanged(nameof(SettingsFilePath));
+            Appearance.SettingsStatusMessage = $"已恢复默认配置目录：{DataDirectoryPath}";
+            ShowToast("已恢复默认配置目录", ToastKind.Info);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"恢复默认目录失败：{ex.Message}", ToastKind.Error);
+        }
+    }
 
     [RelayCommand]
     public void OpenActiveLogDirectory()

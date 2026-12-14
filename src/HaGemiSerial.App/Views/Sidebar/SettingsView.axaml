@@ -122,6 +122,25 @@
                       ItemsSource="{x:Static features:AppearanceSettingsViewModel.BackgroundStretchOptions}"
                       SelectedItem="{Binding BackgroundImageStretch}" />
           </Grid>
+
+          <!-- Interactive Background Crop Picker -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasBackgroundImage}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding BackgroundImageCropSummary, StringFormat='裁剪区域：{0}'}"
+                         FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <Button Grid.Column="1" Classes="compact" Height="20" Padding="7,0" FontSize="10.5"
+                      Content="重置裁剪" Command="{Binding ResetBackgroundImageCropCommand}" />
+            </Grid>
+            <Border Background="#24000000" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="1" CornerRadius="6" ClipToBounds="True" Height="132"
+                    ToolTip.Tip="拖动四角缩放裁剪框，拖动框内平移，框外拖动可重绘，双击重置全图">
+              <ctrl:ImageCropPickerControl SourceImage="{Binding BackgroundImageSourceBitmap}"
+                                           CropX="{Binding BackgroundImageCropX}"
+                                           CropY="{Binding BackgroundImageCropY}"
+                                           CropW="{Binding BackgroundImageCropW}"
+                                           CropH="{Binding BackgroundImageCropH}" />
+            </Border>
+          </StackPanel>
         </StackPanel>
       </Border>
 
@@ -189,18 +208,31 @@
         </StackPanel>
       </Border>
 
+      <!-- Config Directory -->
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="5">
+          <TextBlock Text="配置存储目录" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBox Classes="compact" IsReadOnly="True" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                   Text="{Binding DataDirectoryPath, Mode=OneWay}" ToolTip.Tip="{Binding DataDirectoryPath}" />
+          <Grid ColumnDefinitions="*,5,*,5,*">
+            <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="更改目录…" Command="{Binding BrowseConfigDirectoryCommand}" />
+            <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="打开目录" Command="{Binding OpenConfigDirectoryCommand}" />
+            <Button Grid.Column="4" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="恢复默认" Command="{Binding ResetConfigDirectoryCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
       <Grid ColumnDefinitions="*,6,*">
         <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Content="{DynamicResource Loc.Settings.Save}" Command="{Binding SaveAllSettingsCommand}" />
         <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="{DynamicResource Loc.Settings.OpenConfigDir}" Command="{Binding OpenConfigDirectoryCommand}" />
-      </Grid>
-      <Grid ColumnDefinitions="*,6,*">
-        <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Content="导出完整配置" Command="{Binding Appearance.ExportAllConfigCommand}" />
-        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="导入完整配置" Command="{Binding Appearance.ImportAllConfigCommand}" />
       </Grid>
+      <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+              Content="导入完整配置" Command="{Binding Appearance.ImportAllConfigCommand}" />
       <TextBlock Text="{Binding Appearance.SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
                  IsVisible="{Binding Appearance.SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>

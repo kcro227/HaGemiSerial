@@ -85,15 +85,25 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     [ObservableProperty] private double _backgroundImageOpacity = 0.22;
     [ObservableProperty] private double _backgroundImageBlurRadius;
     [ObservableProperty] private string _backgroundImageStretch = "UniformToFill";
+    [ObservableProperty] private double _backgroundImageCropX;
+    [ObservableProperty] private double _backgroundImageCropY;
+    [ObservableProperty] private double _backgroundImageCropW = 1.0;
+    [ObservableProperty] private double _backgroundImageCropH = 1.0;
     [ObservableProperty] private double _panelGlassOpacity = 0.84;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private Bitmap? _backgroundImageBitmap;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private Bitmap? _backgroundImageSourceBitmap;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private IImage? _backgroundImageBitmap;
     [ObservableProperty] private string _uiFontFamily = "Segoe UI, Microsoft YaHei UI, Inter";
     [ObservableProperty] private string _terminalFontFamily = "JetBrains Mono";
     [ObservableProperty] private double _terminalFontSize = 13.0;
     [ObservableProperty] private int _ringBufferCapacity = 200_000;
     [ObservableProperty] private string _settingsStatusMessage = string.Empty;
 
-    public bool HasBackgroundImage => BackgroundImageBitmap is not null;
+    public bool HasBackgroundImage => BackgroundImageSourceBitmap is not null;
+    public string BackgroundImageCropSummary =>
+        BackgroundImageCropX <= 0.001 && BackgroundImageCropY <= 0.001
+        && BackgroundImageCropW >= 0.999 && BackgroundImageCropH >= 0.999
+            ? "全图 (100% × 100%)"
+            : $"X:{BackgroundImageCropX:P0} Y:{BackgroundImageCropY:P0} · {BackgroundImageCropW:P0} × {BackgroundImageCropH:P0}";
     public bool CanDeleteSelectedCustomTheme => !ThemeService.IsBuiltInTheme(SelectedThemePreset)
         && _getCurrentSettings().CustomThemes.Any(t => string.Equals(t.Name, SelectedThemePreset, StringComparison.OrdinalIgnoreCase));
 
@@ -138,6 +148,10 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0);
             BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0);
             BackgroundImageStretch = string.IsNullOrWhiteSpace(settings.BackgroundImageStretch) ? "UniformToFill" : settings.BackgroundImageStretch;
+            BackgroundImageCropX = Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95);
+            BackgroundImageCropY = Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95);
+            BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - BackgroundImageCropX);
+            BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - BackgroundImageCropY);
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0);
             UiFontFamily = settings.UiFontFamily;
             TerminalFontFamily = settings.TerminalFontFamily;
@@ -185,6 +199,10 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         BackgroundImageOpacity = BackgroundImageOpacity,
         BackgroundImageBlurRadius = BackgroundImageBlurRadius,
         BackgroundImageStretch = BackgroundImageStretch,
+        BackgroundImageCropX = BackgroundImageCropX,
+        BackgroundImageCropY = BackgroundImageCropY,
+        BackgroundImageCropW = BackgroundImageCropW,
+        BackgroundImageCropH = BackgroundImageCropH,
         PanelGlassOpacity = PanelGlassOpacity,
         UiFontFamily = UiFontFamily,
         TerminalFontFamily = TerminalFontFamily,
@@ -289,6 +307,40 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     {
         OnPropertyChanged(nameof(BackgroundImageStretchMode));
         if (!_suppressNotifications) _saveSettings();
+    }
+
+    partial void OnBackgroundImageCropXChanged(double value) => HandleCropChanged();
+    partial void OnBackgroundImageCropYChanged(double value) => HandleCropChanged();
+    partial void OnBackgroundImageCropWChanged(double value) => HandleCropChanged();
+    partial void OnBackgroundImageCropHChanged(double value) => HandleCropChanged();
+
+    private void HandleCropChanged()
+    {
+        OnPropertyChanged(nameof(BackgroundImageCropSummary));
+        if (_suppressNotifications) return;
+        UpdateCroppedBackgroundImage();
+        _saveSettings();
+    }
+
+    [RelayCommand]
+    public void ResetBackgroundImageCrop()
+    {
+        _suppressNotifications = true;
+        try
+        {
+            BackgroundImageCropX = 0.0;
+            BackgroundImageCropY = 0.0;
+            BackgroundImageCropW = 1.0;
+            BackgroundImageCropH = 1.0;
+        }
+        finally
+        {
+            _suppressNotifications = false;
+        }
+
+        OnPropertyChanged(nameof(BackgroundImageCropSummary));
+        UpdateCroppedBackgroundImage();
+        _saveSettings();
     }
 
     partial void OnPanelGlassOpacityChanged(double value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
@@ -432,6 +484,19 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
                 ]);
             if (!string.IsNullOrEmpty(path))
             {
+                _suppressNotifications = true;
+                try
+                {
+                    BackgroundImageCropX = 0.0;
+                    BackgroundImageCropY = 0.0;
+                    BackgroundImageCropW = 1.0;
+                    BackgroundImageCropH = 1.0;
+                }
+                finally
+                {
+                    _suppressNotifications = false;
+                }
+                OnPropertyChanged(nameof(BackgroundImageCropSummary));
                 BackgroundImagePath = path;
             }
         }
@@ -482,7 +547,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
     public void ReloadBackgroundImage(bool notifyOnFailure = false)
     {
-        var old = BackgroundImageBitmap;
+        var oldSource = BackgroundImageSourceBitmap;
         Bitmap? next = null;
         if (!string.IsNullOrWhiteSpace(BackgroundImagePath) && File.Exists(BackgroundImagePath))
         {
@@ -493,14 +558,45 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             }
         }
 
-        BackgroundImageBitmap = next;
-        old?.Dispose();
+        BackgroundImageSourceBitmap = next;
+        UpdateCroppedBackgroundImage();
+        oldSource?.Dispose();
+    }
+
+    private void UpdateCroppedBackgroundImage()
+    {
+        var src = BackgroundImageSourceBitmap;
+        if (src is null)
+        {
+            BackgroundImageBitmap = null;
+            return;
+        }
+
+        var cx = Math.Clamp(BackgroundImageCropX, 0.0, 0.95);
+        var cy = Math.Clamp(BackgroundImageCropY, 0.0, 0.95);
+        var cw = Math.Clamp(BackgroundImageCropW <= 0 ? 1.0 : BackgroundImageCropW, 0.05, 1.0 - cx);
+        var ch = Math.Clamp(BackgroundImageCropH <= 0 ? 1.0 : BackgroundImageCropH, 0.05, 1.0 - cy);
+
+        if (cx <= 0.001 && cy <= 0.001 && cw >= 0.999 && ch >= 0.999)
+        {
+            BackgroundImageBitmap = src;
+            return;
+        }
+
+        var pxW = src.PixelSize.Width;
+        var pxH = src.PixelSize.Height;
+        var x = Math.Clamp((int)Math.Round(cx * pxW), 0, Math.Max(0, pxW - 1));
+        var y = Math.Clamp((int)Math.Round(cy * pxH), 0, Math.Max(0, pxH - 1));
+        var w = Math.Clamp((int)Math.Round(cw * pxW), 1, Math.Max(1, pxW - x));
+        var h = Math.Clamp((int)Math.Round(ch * pxH), 1, Math.Max(1, pxH - y));
+        BackgroundImageBitmap = new CroppedBitmap(src, new Avalonia.PixelRect(x, y, w, h));
     }
 
     public void Dispose()
     {
-        var oldBitmap = BackgroundImageBitmap;
+        var oldBitmap = BackgroundImageSourceBitmap;
         BackgroundImageBitmap = null;
+        BackgroundImageSourceBitmap = null;
         oldBitmap?.Dispose();
     }
 

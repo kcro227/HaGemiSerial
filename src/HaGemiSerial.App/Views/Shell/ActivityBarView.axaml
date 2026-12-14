@@ -22,7 +22,8 @@
     </Style>
   </UserControl.Styles>
   <Border Name="ActivityBarRoot" Background="{DynamicResource Brush.BgActivity}"
-          BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,1,0">
+          BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+          CornerRadius="10" Margin="4,4,0,4" ClipToBounds="True">
     <Panel>
       <!-- Smoothly gliding vertical accent indicator pill (GPU RenderTransform) -->
       <Border Name="ActiveIndicatorPill" Width="3" Height="22" CornerRadius="2"
