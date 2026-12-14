@@ -128,7 +128,7 @@ public partial class ActivityBarView : UserControl
         _lastSidebarOpen = open;
         var scaleY = open ? 1.0 : 0.45;
         ActiveIndicatorPill.RenderTransform = TransformOperations.Parse(
-            string.Create(CultureInfo.InvariantCulture, $"translateY({targetY:0.##}px) scaleY({scaleY:0.##})"));
+            string.Create(CultureInfo.InvariantCulture, $"scaleY({scaleY:0.##}) translateY({targetY:0.##}px)"));
         ActiveIndicatorPill.Opacity = open ? 1.0 : 0.4;
     }
 }

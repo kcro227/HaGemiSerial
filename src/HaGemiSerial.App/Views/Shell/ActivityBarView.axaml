@@ -30,7 +30,7 @@
               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,0,0,0"
               Background="{DynamicResource Brush.Focus}"
               IsHitTestVisible="False" Opacity="0"
-              RenderTransformOrigin="50%,50%" RenderTransform="translateY(14px) scaleY(1)">
+              RenderTransformOrigin="50%,50%" RenderTransform="scaleY(1) translateY(14px)">
         <Border.Transitions>
           <Transitions>
             <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.26" Easing="0.22,1,0.36,1" />
