@@ -163,11 +163,11 @@
               </Grid>
             </Border>
 
-            <!-- Native Skia Real-Time Multi-Channel Waveform Plotter + Collapsible Custom Extractor Config -->
+            <!-- Native Skia Real-Time Multi-Channel Waveform Plotter + Collapsible Custom Extractor Config + Resizable Sash -->
             <Border Grid.Row="1" Classes="anim-slide-down" IsVisible="{Binding IsPlotterOpen}"
                     Background="{DynamicResource Brush.BgCardDark}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
-              <Grid RowDefinitions="Auto,168">
+              <Grid RowDefinitions="Auto,Auto,Auto">
                 <!-- Collapsible Custom Extraction Rule Bar -->
                 <Border Grid.Row="0" IsVisible="{Binding IsPlotterConfigOpen}"
                         Background="{DynamicResource Brush.BgSidebar}"
@@ -188,6 +188,10 @@
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
                               Content="KEY=VAL" Command="{Binding ApplyPresetAutoCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
+                              Content="scanf" Command="{Binding ApplyPresetScanfCommand}" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
+                              Content="JSON" Command="{Binding ApplyPresetJsonCommand}" />
+                      <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
                               Content="正则" Command="{Binding ApplyPresetRegexCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
                               Content="CSV列" Command="{Binding ApplyPresetDelimiterCommand}" />
@@ -201,19 +205,11 @@
                     </WrapPanel>
 
                     <!-- Row 2A: Auto Mode Options -->
-                    <Grid ColumnDefinitions="Auto,*,Auto,58,Auto,58" IsVisible="{Binding IsAutoMode}">
+                    <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsAutoMode}">
                       <TextBlock Grid.Column="0" Text="通道过滤" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
-                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                                Text="{Binding KeyFilter}" PlaceholderText="可选，逗号分隔（如 TEMP, VOLT；留空提取全部）" />
-                      <TextBlock Grid.Column="2" Text="缩放" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                                 VerticalAlignment="Center" Margin="0,0,4,0" />
-                      <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding ScaleText}" />
-                      <TextBlock Grid.Column="4" Text="偏移" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
-                                 VerticalAlignment="Center" Margin="0,0,4,0" />
-                      <TextBox Grid.Column="5" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                               Text="{Binding OffsetText}" />
                     </Grid>
 
                     <!-- Row 2B: Regex Mode Options -->
@@ -257,7 +253,60 @@
                                PlaceholderText="名称@偏移:类型[*缩放][+偏移]，如 Temp@2:i16le*0.01, Volt@4:u16le*0.001" />
                     </Grid>
 
-                    <!-- Row 3: Live Sample Test & Extraction Preview -->
+                    <!-- Row 2E: C scanf Format String Mode Options -->
+                    <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsScanfMode}">
+                      <TextBlock Grid.Column="0" Text="scanf格式" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding ScanfFormat}"
+                               PlaceholderText="支持 %f/%lf/%d/%u/%x/%*d/%*s 与命名 %{Temp:f}"
+                               ToolTip.Tip="C 语言 scanf 风格格式串：支持 %f/%lf/%d/%i/%u/%x/%X、%*d/%*f/%*s 跳过项、以及 %{通道名:f} 内联命名" />
+                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
+                               PlaceholderText="可选，依次命名各占位符（如 Temp, Volt）" />
+                    </Grid>
+
+                    <!-- Row 2F: JSON Path Mode Options -->
+                    <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsJsonMode}">
+                      <TextBlock Grid.Column="0" Text="JSON路径" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
+                               Text="{Binding JsonPaths}"
+                               PlaceholderText="留空自动提取全部数值字段，或写点路径如 temp, imu.pitch, ch[0]" />
+                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
+                               PlaceholderText="可选，自定义通道显示名" />
+                    </Grid>
+
+                    <!-- Row 3: Shared Display Options (Points count, Point dot markers + radius, Scale/Offset) -->
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
+                      <TextBlock Text="显示点数" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                      <ComboBox Classes="compact" Width="76" Margin="0,0,10,0"
+                                ItemsSource="{x:Static features:PlotExtractorViewModel.PointCountPresets}"
+                                SelectedItem="{Binding MaxPoints}"
+                                ToolTip.Tip="波形窗口显示的最近采样点数 (20 ~ 4000)" />
+                      <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="显示点球" Margin="0,0,8,0"
+                                VerticalAlignment="Center" ToolTip.Tip="在波形曲线上绘制采样数据点圆球标记" />
+                      <TextBlock Text="点半径" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                                 VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
+                      <Slider Width="68" Minimum="1.5" Maximum="6.0" Value="{Binding PointMarkerRadius}"
+                              VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
+                      <TextBlock Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
+                                 FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                 Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center"
+                                 Margin="0,0,10,0" IsVisible="{Binding ShowPointMarkers}" />
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding !IsBinaryMode}">
+                        <TextBlock Text="缩放" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <TextBox Classes="compact" Width="52" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ScaleText}" />
+                        <TextBlock Text="偏移" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        <TextBox Classes="compact" Width="52" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding OffsetText}" />
+                      </StackPanel>
+                    </WrapPanel>
+
+                    <!-- Row 4: Live Sample Test & Extraction Preview -->
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <TextBlock Grid.Column="0" Text="测试样本" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -271,19 +320,29 @@
                   </StackPanel>
                 </Border>
 
-                <!-- Skia Waveform Canvas + Floating Micro Controls -->
-                <Grid Grid.Row="1">
+                <!-- Skia Waveform Canvas + Floating Micro Controls (Height dynamically resizable!) -->
+                <Grid Name="PlotterCanvasHost" Grid.Row="1" Height="{Binding PlotterHeight}">
                   <ctrl:SerialPlotterControl Name="PlotterControl" />
                   <StackPanel Orientation="Horizontal" Spacing="4"
                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0">
                     <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterConfigOpen}"
                             Focusable="False" Height="20" Padding="7,0" FontSize="10.5"
                             Content="提取规则" Command="{Binding TogglePlotterConfigCommand}"
-                            ToolTip.Tip="自定义波形数据提取方式（智能自动 / 正则 / 分隔符按列 / 二进制HEX偏移）" />
+                            ToolTip.Tip="自定义波形提取方式（自动 / C scanf / JSON / 正则 / 分隔符 / 二进制）与显示点数/点球" />
                     <Button Classes="ghost" Focusable="False" Height="20" Padding="6,0" FontSize="10.5"
                             Content="清空波形" Command="{Binding ClearPlotterCommand}" />
                   </StackPanel>
                 </Grid>
+
+                <!-- Resizable Bottom Sash Splitter (drag to resize waveform height, double-click to reset) -->
+                <Border Name="PlotterDragSplitter" Grid.Row="2" Height="6"
+                        Background="Transparent" Cursor="SizeNorthSouth"
+                        PointerPressed="OnPlotterSplitterPointerPressed"
+                        PointerMoved="OnPlotterSplitterPointerMoved"
+                        PointerReleased="OnPlotterSplitterPointerReleased"
+                        PointerCaptureLost="OnPlotterSplitterPointerCaptureLost"
+                        DoubleTapped="OnPlotterSplitterDoubleTapped"
+                        ToolTip.Tip="上下拖动调整波形窗口高度（双击恢复默认高度）" />
               </Grid>
             </Border>
 

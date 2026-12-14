@@ -270,7 +270,7 @@
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <Path Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"
-                      Data="{StaticResource IconGroupPins}" Fill="Transparent" Stroke="{DynamicResource Brush.TextSecondary}"
+                      Data="{StaticResource IconGroupSignals}" Fill="Transparent" Stroke="{DynamicResource Brush.TextSecondary}"
                       StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" />
                 <TextBlock Text="{DynamicResource Loc.Connections.PinsSection}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
               </StackPanel>

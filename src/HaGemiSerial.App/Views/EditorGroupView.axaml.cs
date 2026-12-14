@@ -172,6 +172,10 @@ public partial class EditorGroupView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
+    private bool _isDraggingPlotterSplitter;
+    private double _plotterDragStartScreenY;
+    private double _plotterDragStartHeight;
+
     private void OnThemeUpdated(object? sender, EventArgs e) => ApplyTerminalTheme();
 
     private void ApplyTerminalTheme()
@@ -179,6 +183,8 @@ public partial class EditorGroupView : UserControl
         if (MainVm is { } mainVm)
         {
             var s = mainVm.CurrentSettings;
+            var pe = mainVm.PlotExtractorPanel;
+            PlotterControl.ConfigureDisplay(pe.MaxPoints, pe.ShowPointMarkers, pe.PointMarkerRadius);
             TerminalControl.ApplyStyle(
                 s.TerminalFontFamily,
                 _activeSession?.ResolveTerminalFontSize(s.TerminalFontSize) ?? s.TerminalFontSize,
@@ -450,6 +456,58 @@ public partial class EditorGroupView : UserControl
     }
 
     private void OnResetFontSizeClick(object? sender, RoutedEventArgs e) => ResetTerminalFontSize();
+
+    private void OnPlotterSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || _activeSession is null) return;
+        _isDraggingPlotterSplitter = true;
+        _plotterDragStartScreenY = e.GetPosition(this).Y;
+        _plotterDragStartHeight = _activeSession.PlotterHeight;
+        e.Pointer.Capture(PlotterDragSplitter);
+        e.Handled = true;
+    }
+
+    private void OnPlotterSplitterPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_isDraggingPlotterSplitter || _activeSession is null) return;
+        var dy = e.GetPosition(this).Y - _plotterDragStartScreenY;
+        var maxAllowed = Math.Clamp(Math.Max(140.0, Bounds.Height - 130.0), 140.0, 560.0);
+        var next = Math.Clamp(Math.Round(_plotterDragStartHeight + dy), 90.0, maxAllowed);
+        _activeSession.PlotterHeight = next;
+        e.Handled = true;
+    }
+
+    private void OnPlotterSplitterPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_isDraggingPlotterSplitter) return;
+        _isDraggingPlotterSplitter = false;
+        if (Equals(e.Pointer.Captured, PlotterDragSplitter)) e.Pointer.Capture(null);
+        if (_activeSession is not null)
+        {
+            MainVm?.UpdatePlotterHeight(_activeSession.PlotterHeight);
+        }
+        e.Handled = true;
+    }
+
+    private void OnPlotterSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_isDraggingPlotterSplitter)
+        {
+            _isDraggingPlotterSplitter = false;
+            if (_activeSession is not null)
+            {
+                MainVm?.UpdatePlotterHeight(_activeSession.PlotterHeight);
+            }
+        }
+    }
+
+    private void OnPlotterSplitterDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_activeSession is null) return;
+        _activeSession.PlotterHeight = 180.0;
+        MainVm?.UpdatePlotterHeight(180.0);
+        e.Handled = true;
+    }
 
     private async void OnCopyRxClick(object? sender, RoutedEventArgs e)
     {

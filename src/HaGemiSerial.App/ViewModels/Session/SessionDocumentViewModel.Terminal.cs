@@ -54,6 +54,7 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private bool _isFindBarOpen;
     [ObservableProperty] private bool _isPlotterOpen;
     [ObservableProperty] private bool _isPlotterConfigOpen;
+    [ObservableProperty] private double _plotterHeight = 180.0;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _searchMatchBadge = "—";
     [ObservableProperty] private string _selectionInspectorText = string.Empty;

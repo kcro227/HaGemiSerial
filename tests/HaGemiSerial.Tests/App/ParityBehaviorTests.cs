@@ -1460,4 +1460,70 @@ public sealed class ParityBehaviorTests
             try { root.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void PlotExtractor_ScanfJsonAndConfigurablePointsWindow_WorkEndToEnd()
+    {
+        // 1. C scanf mode with suppressed %*s/%*d, named %{Temp:f}, %lf, and %x hex
+        var scanfCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Scanf,
+            ScanfFormat = "[%*s] SEQ=%*d TEMP=%{Temp:f}C VOLT=%{Volt:lf}V ERR=0x%{Code:x}",
+            MaxPoints = 100,
+            ShowPointMarkers = true,
+            PointMarkerRadius = 3.5,
+        };
+        var (scanfPts, scanfErr) = PlotExtractorEngine.TestExtract(
+            scanfCfg,
+            "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V ERR=0x1A");
+        Assert.Null(scanfErr);
+        Assert.Equal(3, scanfPts.Count);
+        Assert.Equal("Temp", scanfPts[0].Name);
+        Assert.Equal(25.42, scanfPts[0].Value, 3);
+        Assert.Equal("Volt", scanfPts[1].Name);
+        Assert.Equal(3.301, scanfPts[1].Value, 3);
+        Assert.Equal("Code", scanfPts[2].Name);
+        Assert.Equal(26.0, scanfPts[2].Value, 3);
+
+        // 2. JSON nested dot-path & auto numeric leaf extraction
+        var jsonCfg = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Json,
+            JsonPaths = "temp, imu.pitch, arr[1]",
+            ChannelNames = "Temp, Pitch, Second",
+        };
+        var (jsonPts, jsonErr) = PlotExtractorEngine.TestExtract(
+            jsonCfg,
+            """[RX] {"temp": 26.5, "imu": {"pitch": -4.25}, "arr": [10, 42.5]}""");
+        Assert.Null(jsonErr);
+        Assert.Equal(3, jsonPts.Count);
+        Assert.Equal(("Temp", 26.5), jsonPts[0]);
+        Assert.Equal(("Pitch", -4.25), jsonPts[1]);
+        Assert.Equal(("Second", 42.5), jsonPts[2]);
+
+        // 3. PlotDataBuffer configurable maxPoints window slices to latest N samples
+        var buf = new PlotDataBuffer();
+        for (var i = 1; i <= 50; i++) buf.FeedNamedValue("CH1", i);
+        var pool = new List<ReusablePlotSeries>();
+        var chCount = buf.SnapshotInto(pool, maxPoints: 10, out var minV, out var maxV);
+        Assert.Equal(1, chCount);
+        Assert.Equal(10, pool[0].Count);
+        Assert.Equal(41.0, pool[0].Buffer[0], 3);
+        Assert.Equal(50.0, pool[0].Buffer[9], 3);
+        Assert.Equal(41.0, minV, 3);
+        Assert.Equal(50.0, maxV, 3);
+
+        // 4. PlotterHeight & PlotExtractor display fields survive export/import round-trip
+        var settings = AppSettings.CreateDefault() with
+        {
+            PlotterHeight = 290.0,
+            PlotExtractor = scanfCfg,
+        };
+        var roundTrip = AppConfigStore.ImportSettingsJson(AppConfigStore.ExportSettingsJson(settings));
+        Assert.Equal(290.0, roundTrip.PlotterHeight, 1);
+        Assert.Equal(PlotExtractMode.Scanf, roundTrip.PlotExtractor.Mode);
+        Assert.Equal(100, roundTrip.PlotExtractor.MaxPoints);
+        Assert.True(roundTrip.PlotExtractor.ShowPointMarkers);
+        Assert.Equal(3.5, roundTrip.PlotExtractor.PointMarkerRadius, 2);
+    }
 }

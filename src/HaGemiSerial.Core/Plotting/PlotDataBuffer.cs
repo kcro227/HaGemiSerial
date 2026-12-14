@@ -19,7 +19,7 @@ public sealed class ReusablePlotSeries
 public sealed class PlotDataBuffer
 {
     public const int MaxChannels = 8;
-    public const int MaxSamplesPerChannel = 1200;
+    public const int MaxSamplesPerChannel = 4000;
 
     private sealed class ChannelRing
     {
@@ -45,17 +45,18 @@ public sealed class PlotDataBuffer
             }
         }
 
-        public void CopyInto(ReusablePlotSeries dest)
+        public void CopyInto(ReusablePlotSeries dest, int maxPoints)
         {
             dest.Name = Name;
-            dest.Count = _count;
-            var start = (_head - _count + MaxSamplesPerChannel) % MaxSamplesPerChannel;
-            for (var i = 0; i < _count; i++)
+            var take = Math.Min(_count, Math.Clamp(maxPoints, 1, MaxSamplesPerChannel));
+            dest.Count = take;
+            var start = (_head - take + MaxSamplesPerChannel) % MaxSamplesPerChannel;
+            for (var i = 0; i < take; i++)
             {
                 dest.Buffer[i] = _ring[(start + i) % MaxSamplesPerChannel];
             }
 
-            dest.LatestValue = _count > 0 ? dest.Buffer[_count - 1] : 0;
+            dest.LatestValue = take > 0 ? dest.Buffer[take - 1] : 0;
         }
 
         public PlotSeriesSnapshot ToSnapshot()
@@ -211,7 +212,10 @@ public sealed class PlotDataBuffer
     /// <summary>
     /// Zero-allocation snapshot copying samples into caller-reused <see cref="ReusablePlotSeries"/> buffers.
     /// </summary>
-    public int SnapshotInto(List<ReusablePlotSeries> pool, out double minVal, out double maxVal)
+    public int SnapshotInto(List<ReusablePlotSeries> pool, out double minVal, out double maxVal) =>
+        SnapshotInto(pool, MaxSamplesPerChannel, out minVal, out maxVal);
+
+    public int SnapshotInto(List<ReusablePlotSeries> pool, int maxPoints, out double minVal, out double maxVal)
     {
         minVal = double.PositiveInfinity;
         maxVal = double.NegativeInfinity;
@@ -228,7 +232,7 @@ public sealed class PlotDataBuffer
             for (var c = 0; c < channelCount; c++)
             {
                 var dst = pool[c];
-                _channels[c].CopyInto(dst);
+                _channels[c].CopyInto(dst, maxPoints);
                 for (var i = 0; i < dst.Count; i++)
                 {
                     var v = dst.Buffer[i];

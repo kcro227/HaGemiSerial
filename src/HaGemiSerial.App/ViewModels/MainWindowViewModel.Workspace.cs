@@ -879,6 +879,7 @@ public sealed partial class MainWindowViewModel
             preset);
 
         sessionVm.TxBodyHeight = TxPaneHeight;
+        sessionVm.PlotterHeight = PlotterHeight;
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.IsTxHidden = IsTxPaneHidden;
         sessionVm.ImmediateRenderEnabled = Display.IsUnlimitedRefreshCap;

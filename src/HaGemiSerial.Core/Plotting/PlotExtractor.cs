@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace HaGemiSerial.Core.Plotting;
@@ -11,6 +12,8 @@ public enum PlotExtractMode
     Regex = 1,
     Delimiter = 2,
     Binary = 3,
+    Scanf = 4,
+    Json = 5,
 }
 
 public sealed record PlotExtractorConfig
@@ -18,6 +21,8 @@ public sealed record PlotExtractorConfig
     public PlotExtractMode Mode { get; init; } = PlotExtractMode.Auto;
     public string KeyFilter { get; init; } = string.Empty;
     public string RegexPattern { get; init; } = @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)";
+    public string ScanfFormat { get; init; } = "TEMP=%fC VOLT=%fV";
+    public string JsonPaths { get; init; } = string.Empty;
     public string Delimiter { get; init; } = ",";
     public string ColumnIndices { get; init; } = "0, 1";
     public string ChannelNames { get; init; } = string.Empty;
@@ -25,6 +30,9 @@ public sealed record PlotExtractorConfig
     public string BinaryFieldSpec { get; init; } = "CH1@0:f32le, CH2@4:f32le";
     public double Scale { get; init; } = 1.0;
     public double Offset { get; init; }
+    public int MaxPoints { get; init; } = 600;
+    public bool ShowPointMarkers { get; init; }
+    public double PointMarkerRadius { get; init; } = 2.5;
 }
 
 /// <summary>
@@ -50,12 +58,19 @@ public sealed class PlotExtractorEngine
         double Scale,
         double Offset);
 
+    private sealed record ScanfCaptureDescriptor(
+        string? ExplicitName,
+        bool IsHex,
+        bool IsAutoBase);
+
     private sealed class CompiledPlan
     {
         public PlotExtractorConfig Config { get; init; } = new();
         public HashSet<string>? AutoKeyWhitelist { get; init; }
         public Regex? CompiledRegex { get; init; }
         public string[] RegexNamedGroups { get; init; } = [];
+        public ScanfCaptureDescriptor[] ScanfCaptures { get; init; } = [];
+        public string[] JsonPaths { get; init; } = [];
         public string[] CustomChannelNames { get; init; } = [];
         public string Delimiter { get; init; } = ",";
         public int[] ColumnIndices { get; init; } = [];
@@ -203,6 +218,8 @@ public sealed class PlotExtractorEngine
                 PlotExtractMode.Auto => ExtractAutoLine(line, plan, target, previewOut),
                 PlotExtractMode.Regex => ExtractRegexLine(line, plan, target, previewOut),
                 PlotExtractMode.Delimiter => ExtractDelimiterLine(line, plan, target, previewOut),
+                PlotExtractMode.Scanf => ExtractScanfLine(line, plan, target, previewOut),
+                PlotExtractMode.Json => ExtractJsonLine(line, plan, target, previewOut),
                 _ => 0,
             };
         }
@@ -383,6 +400,229 @@ public sealed class PlotExtractorEngine
         }
 
         return emitted;
+    }
+
+    private static int ExtractScanfLine(
+        string line,
+        CompiledPlan plan,
+        PlotDataBuffer? target,
+        List<(string Name, double Value)>? previewOut)
+    {
+        if (plan.CompiledRegex is null || plan.ScanfCaptures.Length == 0
+            || Volatile.Read(ref plan.RegexTimeouts) >= MaxConsecutiveRegexTimeouts)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var m = plan.CompiledRegex.Match(line);
+            if (!m.Success)
+            {
+                return 0;
+            }
+
+            var emitted = 0;
+            for (var i = 0; i < plan.ScanfCaptures.Length && i + 1 < m.Groups.Count; i++)
+            {
+                var g = m.Groups[i + 1];
+                if (!g.Success) continue;
+
+                var desc = plan.ScanfCaptures[i];
+                if (!TryParseScanfNumber(g.Value, desc.IsHex, desc.IsAutoBase, out var val))
+                {
+                    continue;
+                }
+
+                var chName = !string.IsNullOrWhiteSpace(desc.ExplicitName)
+                    ? desc.ExplicitName!
+                    : (i < plan.CustomChannelNames.Length ? plan.CustomChannelNames[i] : $"CH{i + 1}");
+                Emit(chName, ApplyTransform(val, plan), target, previewOut);
+                emitted++;
+            }
+
+            return emitted;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            Interlocked.Increment(ref plan.RegexTimeouts);
+            return 0;
+        }
+    }
+
+    private static bool TryParseScanfNumber(string raw, bool isHex, bool isAutoBase, out double value)
+    {
+        value = 0;
+        var s = raw.Trim();
+        if (s.Length == 0) return false;
+
+        if (isHex || (isAutoBase && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)))
+        {
+            var hexPart = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+            if (long.TryParse(hexPart, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsedHex))
+            {
+                value = parsedHex;
+                return true;
+            }
+
+            return false;
+        }
+
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+    }
+
+    private static int ExtractJsonLine(
+        string line,
+        CompiledPlan plan,
+        PlotDataBuffer? target,
+        List<(string Name, double Value)>? previewOut)
+    {
+        var start = line.IndexOf('{');
+        var end = line.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            return 0;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(line.AsMemory(start, end - start + 1));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return 0;
+            }
+
+            var emitted = 0;
+            if (plan.JsonPaths.Length > 0)
+            {
+                for (var i = 0; i < plan.JsonPaths.Length; i++)
+                {
+                    var path = plan.JsonPaths[i];
+                    if (TryResolveJsonPath(root, path, out var elem) && TryReadJsonNumber(elem, out var val))
+                    {
+                        var name = i < plan.CustomChannelNames.Length ? plan.CustomChannelNames[i] : path;
+                        Emit(name, ApplyTransform(val, plan), target, previewOut);
+                        emitted++;
+                    }
+                }
+            }
+            else
+            {
+                ExtractJsonNumericLeaves(root, string.Empty, plan, target, previewOut, ref emitted);
+            }
+
+            return emitted;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
+
+    private static bool TryResolveJsonPath(JsonElement root, string path, out JsonElement result)
+    {
+        result = root;
+        var segments = path.Split(['.', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0) return false;
+
+        foreach (var seg in segments)
+        {
+            if (result.ValueKind == JsonValueKind.Object)
+            {
+                if (!result.TryGetProperty(seg, out var next))
+                {
+                    var found = false;
+                    foreach (var prop in result.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, seg, StringComparison.OrdinalIgnoreCase))
+                        {
+                            next = prop.Value;
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (!found) return false;
+                }
+
+                result = next;
+            }
+            else if (result.ValueKind == JsonValueKind.Array
+                     && int.TryParse(seg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx)
+                     && idx >= 0 && idx < result.GetArrayLength())
+            {
+                result = result[idx];
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void ExtractJsonNumericLeaves(
+        JsonElement element,
+        string prefix,
+        CompiledPlan plan,
+        PlotDataBuffer? target,
+        List<(string Name, double Value)>? previewOut,
+        ref int emitted)
+    {
+        if (emitted >= PlotDataBuffer.MaxChannels) return;
+
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in element.EnumerateObject())
+            {
+                if (emitted >= PlotDataBuffer.MaxChannels) break;
+                var key = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
+                if (TryReadJsonNumber(prop.Value, out var val))
+                {
+                    var name = emitted < plan.CustomChannelNames.Length ? plan.CustomChannelNames[emitted] : key;
+                    Emit(name, ApplyTransform(val, plan), target, previewOut);
+                    emitted++;
+                }
+                else if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    ExtractJsonNumericLeaves(prop.Value, key, plan, target, previewOut, ref emitted);
+                }
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            var idx = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                if (emitted >= PlotDataBuffer.MaxChannels) break;
+                var key = string.IsNullOrEmpty(prefix) ? $"CH{idx + 1}" : $"{prefix}[{idx}]";
+                if (TryReadJsonNumber(item, out var val))
+                {
+                    var name = emitted < plan.CustomChannelNames.Length ? plan.CustomChannelNames[emitted] : key;
+                    Emit(name, ApplyTransform(val, plan), target, previewOut);
+                    emitted++;
+                }
+                idx++;
+            }
+        }
+    }
+
+    private static bool TryReadJsonNumber(JsonElement elem, out double value)
+    {
+        value = 0;
+        if (elem.ValueKind == JsonValueKind.Number && elem.TryGetDouble(out value) && double.IsFinite(value))
+        {
+            return true;
+        }
+
+        if (elem.ValueKind == JsonValueKind.String && elem.GetString() is { } s)
+        {
+            return TryParseLeadingNumber(s, out value);
+        }
+
+        return false;
     }
 
     private static int ExtractBinary(
@@ -598,9 +838,232 @@ public sealed class PlotExtractorEngine
                 };
             }
 
+            case PlotExtractMode.Scanf:
+            {
+                var fmt = config.ScanfFormat?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(fmt))
+                {
+                    return new CompiledPlan { Config = config, ValidationError = "请输入 C scanf 格式串（如 TEMP=%fC VOLT=%fV）" };
+                }
+
+                if (!TryCompileScanfFormat(fmt, out var rxPattern, out var captures, out var err))
+                {
+                    return new CompiledPlan { Config = config, ValidationError = err };
+                }
+
+                try
+                {
+                    Regex rx;
+                    try
+                    {
+                        rx = new Regex(rxPattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, RegexTimeout);
+                    }
+                    catch (NotSupportedException)
+                    {
+                        rx = new Regex(rxPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
+                    }
+
+                    return new CompiledPlan
+                    {
+                        Config = config,
+                        CompiledRegex = rx,
+                        ScanfCaptures = captures,
+                        CustomChannelNames = customNames,
+                        Scale = scale,
+                        Offset = offset,
+                    };
+                }
+                catch (ArgumentException ex)
+                {
+                    return new CompiledPlan { Config = config, ValidationError = $"scanf 格式编译失败: {ex.Message}" };
+                }
+            }
+
+            case PlotExtractMode.Json:
+            {
+                var paths = SplitList(config.JsonPaths);
+                return new CompiledPlan
+                {
+                    Config = config,
+                    JsonPaths = paths,
+                    CustomChannelNames = customNames,
+                    Scale = scale,
+                    Offset = offset,
+                };
+            }
+
             default:
                 return new CompiledPlan { Config = config };
         }
+    }
+
+    /// <summary>
+    /// Compiles a C-style <c>scanf</c> format string (e.g. <c>[%*d] TEMP=%fC VOLT=%{Volt:f}V</c>)
+    /// into a linear-time Regex and ordered capture descriptors.
+    /// Supports <c>%f/%lf/%g/%e</c>, <c>%d/%i/%u/%ld/%lld</c>, <c>%x/%X</c>,
+    /// suppressed <c>%*d/%*f/%*s/%*c</c>, inline named <c>%{Name:f}</c>, and <c>%%</c>.
+    /// </summary>
+    private static bool TryCompileScanfFormat(
+        string format,
+        out string regexPattern,
+        out ScanfCaptureDescriptor[] captures,
+        out string? error)
+    {
+        regexPattern = string.Empty;
+        captures = [];
+        error = null;
+
+        var sb = new StringBuilder(format.Length * 2);
+        var list = new List<ScanfCaptureDescriptor>(8);
+        var i = 0;
+
+        while (i < format.Length)
+        {
+            var ch = format[i];
+            if (char.IsWhiteSpace(ch))
+            {
+                while (i < format.Length && char.IsWhiteSpace(format[i])) i++;
+                sb.Append(@"\s+");
+                continue;
+            }
+
+            if (ch != '%')
+            {
+                sb.Append(Regex.Escape(ch.ToString()));
+                i++;
+                continue;
+            }
+
+            i++; // skip '%'
+            if (i >= format.Length)
+            {
+                error = "格式串末尾存在不完整的 '%'";
+                return false;
+            }
+
+            if (format[i] == '%')
+            {
+                sb.Append('%');
+                i++;
+                continue;
+            }
+
+            // Optional inline channel name: %{Temp:f} or %{Volt:lf}
+            string? explicitName = null;
+            var braced = false;
+            if (format[i] == '{')
+            {
+                var closeIdx = format.IndexOf('}', i + 1);
+                var colonIdx = closeIdx > i ? format.IndexOf(':', i + 1) : -1;
+                if (closeIdx <= i || colonIdx <= i + 1 || colonIdx >= closeIdx - 1)
+                {
+                    error = "命名占位符格式应为 %{名称:格式}（如 %{Temp:f}）";
+                    return false;
+                }
+
+                explicitName = format[(i + 1)..colonIdx].Trim();
+                i = colonIdx + 1;
+                braced = true;
+            }
+
+            // Optional suppression '*'
+            var suppress = false;
+            if (i < format.Length && format[i] == '*')
+            {
+                suppress = true;
+                i++;
+            }
+
+            // Optional field width digits (e.g. %10s, %4x)
+            while (i < format.Length && char.IsDigit(format[i])) i++;
+
+            // Optional C length modifiers (hh, h, ll, l, L, z, j, t)
+            while (i < format.Length && format[i] is 'h' or 'l' or 'L' or 'z' or 'j' or 't') i++;
+
+            if (i >= format.Length)
+            {
+                error = "不完整的 scanf 占位符（缺少类型如 %f / %d / %x）";
+                return false;
+            }
+
+            var spec = format[i++];
+            if (braced)
+            {
+                if (i >= format.Length || format[i] != '}')
+                {
+                    error = "命名占位符缺少右花括号 '}'";
+                    return false;
+                }
+
+                i++; // skip '}'
+            }
+
+            string tokenRegex;
+            var isNumericCapture = false;
+            var isHex = false;
+            var isAutoBase = false;
+
+            switch (spec)
+            {
+                case 'f':
+                case 'F':
+                case 'e':
+                case 'E':
+                case 'g':
+                case 'G':
+                    tokenRegex = @"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?";
+                    isNumericCapture = !suppress;
+                    break;
+                case 'd':
+                    tokenRegex = @"[+-]?\d+";
+                    isNumericCapture = !suppress;
+                    break;
+                case 'i':
+                    tokenRegex = @"(?:0[xX][0-9a-fA-F]+|[+-]?\d+)";
+                    isNumericCapture = !suppress;
+                    isAutoBase = true;
+                    break;
+                case 'u':
+                    tokenRegex = @"\d+";
+                    isNumericCapture = !suppress;
+                    break;
+                case 'x':
+                case 'X':
+                    tokenRegex = @"(?:0[xX])?[0-9a-fA-F]+";
+                    isNumericCapture = !suppress;
+                    isHex = true;
+                    break;
+                case 's':
+                    tokenRegex = @"\S+";
+                    break;
+                case 'c':
+                    tokenRegex = ".";
+                    break;
+                default:
+                    error = $"不支持的 scanf 占位符 '%{spec}'（支持 %f/%lf/%d/%i/%u/%x/%s/%*d/%*f/%*s）";
+                    return false;
+            }
+
+            if (isNumericCapture)
+            {
+                sb.Append('(').Append(tokenRegex).Append(')');
+                list.Add(new ScanfCaptureDescriptor(explicitName, isHex, isAutoBase));
+            }
+            else
+            {
+                sb.Append("(?:").Append(tokenRegex).Append(')');
+            }
+        }
+
+        if (list.Count == 0)
+        {
+            error = "scanf 格式串中至少需要一个数值占位符（如 %f、%d、%u 或 %x）";
+            return false;
+        }
+
+        regexPattern = sb.ToString();
+        captures = [.. list];
+        return true;
     }
 
     private static bool TryParseBinaryField(string token, out BinaryFieldDescriptor? descriptor, out string? error)

@@ -17,7 +17,13 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
         "正则表达式 (Regex)",
         "分隔符按列 (Delimiter)",
         "二进制偏移 (Binary HEX)",
+        "C scanf 格式串 (scanf)",
+        "JSON 字段路径 (JSON)",
     ];
+
+    public static int[] PointCountPresets { get; } = [50, 100, 200, 400, 600, 1200, 2000, 4000];
+
+    public event EventHandler? DisplayOptionsChanged;
 
     private readonly PlotExtractorEngine _engine;
     private readonly Action _saveSettings;
@@ -33,6 +39,8 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     [ObservableProperty] private int _selectedModeIndex;
     [ObservableProperty] private string _keyFilter = string.Empty;
     [ObservableProperty] private string _regexPattern = @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)";
+    [ObservableProperty] private string _scanfFormat = "TEMP=%fC VOLT=%fV";
+    [ObservableProperty] private string _jsonPaths = string.Empty;
     [ObservableProperty] private string _delimiter = ",";
     [ObservableProperty] private string _columnIndices = "0, 1";
     [ObservableProperty] private string _channelNames = string.Empty;
@@ -40,6 +48,9 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     [ObservableProperty] private string _binaryFieldSpec = "CH1@0:f32le, CH2@4:f32le";
     [ObservableProperty] private string _scaleText = "1";
     [ObservableProperty] private string _offsetText = "0";
+    [ObservableProperty] private int _maxPoints = 600;
+    [ObservableProperty] private bool _showPointMarkers;
+    [ObservableProperty] private double _pointMarkerRadius = 2.5;
     [ObservableProperty] private string _testSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
     [ObservableProperty] private string _validationError = string.Empty;
     [ObservableProperty] private string _testPreviewText = string.Empty;
@@ -48,6 +59,8 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     public bool IsRegexMode => SelectedModeIndex == (int)PlotExtractMode.Regex;
     public bool IsDelimiterMode => SelectedModeIndex == (int)PlotExtractMode.Delimiter;
     public bool IsBinaryMode => SelectedModeIndex == (int)PlotExtractMode.Binary;
+    public bool IsScanfMode => SelectedModeIndex == (int)PlotExtractMode.Scanf;
+    public bool IsJsonMode => SelectedModeIndex == (int)PlotExtractMode.Json;
     public bool HasValidationError => !string.IsNullOrEmpty(ValidationError);
 
     public void LoadFrom(PlotExtractorConfig? config)
@@ -61,6 +74,10 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
             RegexPattern = string.IsNullOrWhiteSpace(cfg.RegexPattern)
                 ? @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)"
                 : cfg.RegexPattern;
+            ScanfFormat = string.IsNullOrWhiteSpace(cfg.ScanfFormat)
+                ? "TEMP=%fC VOLT=%fV"
+                : cfg.ScanfFormat;
+            JsonPaths = cfg.JsonPaths ?? string.Empty;
             Delimiter = string.IsNullOrEmpty(cfg.Delimiter) ? "," : cfg.Delimiter;
             ColumnIndices = string.IsNullOrWhiteSpace(cfg.ColumnIndices) ? "0, 1" : cfg.ColumnIndices;
             ChannelNames = cfg.ChannelNames ?? string.Empty;
@@ -70,13 +87,18 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
                 : cfg.BinaryFieldSpec;
             ScaleText = cfg.Scale.ToString(CultureInfo.InvariantCulture);
             OffsetText = cfg.Offset.ToString(CultureInfo.InvariantCulture);
+            MaxPoints = Math.Clamp(cfg.MaxPoints <= 0 ? 600 : cfg.MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
+            ShowPointMarkers = cfg.ShowPointMarkers;
+            PointMarkerRadius = Math.Clamp(cfg.PointMarkerRadius <= 0 ? 2.5 : cfg.PointMarkerRadius, 1.5, 6.5);
         }
         finally
         {
             _suppressApply = false;
         }
 
+        NotifyModeProperties();
         ApplyAndPersist(save: false);
+        DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public PlotExtractorConfig BuildConfig()
@@ -90,9 +112,11 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
 
         return new PlotExtractorConfig
         {
-            Mode = (PlotExtractMode)Math.Clamp(SelectedModeIndex, 0, 3),
+            Mode = (PlotExtractMode)Math.Clamp(SelectedModeIndex, 0, ModeOptions.Length - 1),
             KeyFilter = KeyFilter?.Trim() ?? string.Empty,
             RegexPattern = RegexPattern ?? string.Empty,
+            ScanfFormat = ScanfFormat ?? string.Empty,
+            JsonPaths = JsonPaths?.Trim() ?? string.Empty,
             Delimiter = string.IsNullOrEmpty(Delimiter) ? "," : Delimiter,
             ColumnIndices = ColumnIndices?.Trim() ?? string.Empty,
             ChannelNames = ChannelNames?.Trim() ?? string.Empty,
@@ -100,6 +124,9 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
             BinaryFieldSpec = BinaryFieldSpec?.Trim() ?? string.Empty,
             Scale = scale,
             Offset = offset,
+            MaxPoints = Math.Clamp(MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel),
+            ShowPointMarkers = ShowPointMarkers,
+            PointMarkerRadius = Math.Clamp(PointMarkerRadius, 1.5, 6.5),
         };
     }
 
@@ -189,6 +216,50 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
         ApplyAndPersist(save: true);
     }
 
+    [RelayCommand]
+    public void ApplyPresetScanf()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Scanf;
+            ScanfFormat = "[%*s] SEQ=%*d TEMP=%{Temp:f}C VOLT=%{Volt:f}V";
+            ChannelNames = string.Empty;
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
+    [RelayCommand]
+    public void ApplyPresetJson()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Json;
+            JsonPaths = "temp, imu.pitch";
+            ChannelNames = "Temp, Pitch";
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = """{"temp": 25.4, "imu": {"pitch": -3.12, "roll": 1.05}}""";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
+    }
+
     partial void OnSelectedModeIndexChanged(int value)
     {
         NotifyModeProperties();
@@ -197,6 +268,8 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
 
     partial void OnKeyFilterChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnRegexPatternChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnScanfFormatChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnJsonPathsChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnDelimiterChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnColumnIndicesChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnChannelNamesChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
@@ -204,6 +277,32 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     partial void OnBinaryFieldSpecChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnScaleTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnOffsetTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnMaxPointsChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 20, PlotDataBuffer.MaxSamplesPerChannel);
+        if (clamped != value) { MaxPoints = clamped; return; }
+        if (!_suppressApply)
+        {
+            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
+            ApplyAndPersist(save: true);
+        }
+    }
+    partial void OnShowPointMarkersChanged(bool value)
+    {
+        if (!_suppressApply)
+        {
+            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
+            ApplyAndPersist(save: true);
+        }
+    }
+    partial void OnPointMarkerRadiusChanged(double value)
+    {
+        if (!_suppressApply)
+        {
+            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
+            ApplyAndPersist(save: true);
+        }
+    }
     partial void OnTestSampleInputChanged(string value) => RecomputeTestPreview();
 
     private void NotifyModeProperties()
@@ -212,6 +311,8 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsRegexMode));
         OnPropertyChanged(nameof(IsDelimiterMode));
         OnPropertyChanged(nameof(IsBinaryMode));
+        OnPropertyChanged(nameof(IsScanfMode));
+        OnPropertyChanged(nameof(IsJsonMode));
     }
 
     private void ApplyAndPersist(bool save)

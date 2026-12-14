@@ -27,12 +27,14 @@ public sealed class SerialPlotterControl : Control
     ];
 
     private static readonly Pen[] PalettePens = [.. PaletteBrushes.Select(b => new Pen(b, 1.65))];
+    private static readonly Pen DotOutlinePen = new(new SolidColorBrush(Color.FromArgb(190, 20, 22, 26)), 1.0);
+    private static readonly Pen HoverRingPen = new(Brushes.White, 1.4);
     private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromArgb(32, 160, 170, 185)), 1.0);
     private static readonly Pen CrosshairPen = new(new SolidColorBrush(Color.FromArgb(110, 200, 210, 225)), 1.0);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#9AA2B1"));
     private static readonly Typeface MonoTypeface = new(new FontFamily("Cascadia Mono, Consolas, Courier New"), FontStyle.Normal, FontWeight.Normal);
     private static readonly FormattedText EmptyHintText = new(
-        "等待波形数值（点击右上角「提取规则」可自定义正则、分隔符列或二进制偏移提取）",
+        "等待波形数值（点击右上角「提取规则」可配置 scanf / JSON / 正则 / 分隔符 / 二进制与显示点数）",
         CultureInfo.CurrentCulture,
         FlowDirection.LeftToRight,
         MonoTypeface,
@@ -47,11 +49,32 @@ public sealed class SerialPlotterControl : Control
     private long _lastVersion = -1;
     private long _cachedGeometryVersion = -1;
     private Size _cachedBoundsSize;
+    private double _cachedYMin;
+    private double _cachedYSpan = 1.0;
+    private int _maxPoints = 600;
+    private bool _showPointMarkers;
+    private double _pointMarkerRadius = 2.5;
     private double? _hoverX;
 
     public SerialPlotterControl()
     {
         ClipToBounds = true;
+    }
+
+    public void ConfigureDisplay(int maxPoints, bool showPointMarkers, double pointMarkerRadius)
+    {
+        var clampedPts = Math.Clamp(maxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
+        var clampedRad = Math.Clamp(pointMarkerRadius, 1.5, 6.5);
+        if (_maxPoints == clampedPts && _showPointMarkers == showPointMarkers && Math.Abs(_pointMarkerRadius - clampedRad) < 0.05)
+        {
+            return;
+        }
+
+        _maxPoints = clampedPts;
+        _showPointMarkers = showPointMarkers;
+        _pointMarkerRadius = clampedRad;
+        _cachedGeometryVersion = -1;
+        InvalidateVisual();
     }
 
     public void Attach(PlotDataBuffer? buffer)
@@ -156,9 +179,41 @@ public sealed class SerialPlotterControl : Control
                 context.DrawGeometry(null, pen, geom);
             }
 
-            var displayVal = hoverNorm.HasValue && series.Count > 0
-                ? series.Buffer[Math.Clamp((int)Math.Round(hoverNorm.Value * (series.Count - 1)), 0, series.Count - 1)]
-                : series.LatestValue;
+            if ((_showPointMarkers || series.Count == 1) && series.Count > 0)
+            {
+                var r = _pointMarkerRadius;
+                var stepX = series.Count > 1 ? plotW / (series.Count - 1) : 0;
+                var stride = stepX > 0.01 ? Math.Max(1, (int)Math.Ceiling((r * 2.2) / stepX)) : 1;
+                for (var i = 0; i < series.Count; i += stride)
+                {
+                    var px = series.Count > 1 ? padLeft + i * stepX : padLeft + plotW * 0.5;
+                    var py = Math.Clamp(padTop + (1.0 - (series.Buffer[i] - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
+                    context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
+                }
+
+                // Always draw the latest sample dot
+                if (series.Count > 1 && (series.Count - 1) % stride != 0)
+                {
+                    var lastIdx = series.Count - 1;
+                    var px = padLeft + lastIdx * stepX;
+                    var py = Math.Clamp(padTop + (1.0 - (series.Buffer[lastIdx] - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
+                    context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
+                }
+            }
+
+            var sampleIdx = hoverNorm.HasValue && series.Count > 0
+                ? Math.Clamp((int)Math.Round(hoverNorm.Value * (series.Count - 1)), 0, series.Count - 1)
+                : -1;
+            var displayVal = sampleIdx >= 0 ? series.Buffer[sampleIdx] : series.LatestValue;
+
+            if (sampleIdx >= 0 && series.Count > 0)
+            {
+                var stepX = series.Count > 1 ? plotW / (series.Count - 1) : 0;
+                var hx = series.Count > 1 ? padLeft + sampleIdx * stepX : padLeft + plotW * 0.5;
+                var hy = Math.Clamp(padTop + (1.0 - (displayVal - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
+                var hr = Math.Max(3.2, _pointMarkerRadius + 1.0);
+                context.DrawEllipse(brush, HoverRingPen, new Point(hx, hy), hr, hr);
+            }
 
             var tag = new FormattedText(
                 $"{series.Name}: {displayVal:G5}",
@@ -184,7 +239,7 @@ public sealed class SerialPlotterControl : Control
     {
         _cachedGeometryVersion = version;
         _cachedBoundsSize = size;
-        _cachedChannelCount = _buffer!.SnapshotInto(_seriesPool, out var minVal, out var maxVal);
+        _cachedChannelCount = _buffer!.SnapshotInto(_seriesPool, _maxPoints, out var minVal, out var maxVal);
         if (_cachedChannelCount == 0)
         {
             return;
@@ -194,6 +249,8 @@ public sealed class SerialPlotterControl : Control
         var yMin = minVal - range * 0.08;
         var yMax = maxVal + range * 0.08;
         var ySpan = Math.Max(1e-9, yMax - yMin);
+        _cachedYMin = yMin;
+        _cachedYSpan = ySpan;
 
         for (var g = 0; g <= 4; g++)
         {

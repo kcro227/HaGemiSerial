@@ -117,6 +117,7 @@ public sealed record AppSettings
     public bool? SidebarWidthUser { get; init; }
     public bool IsLeftDrawerOpen { get; init; } = true;
     public double TxPaneHeight { get; init; } = 124.0;
+    public double PlotterHeight { get; init; } = 180.0;
     public bool IsTxPaneCollapsed { get; init; }
     public bool IsTxPaneHidden { get; init; }
     public double WindowWidth { get; init; } = 1280.0;
@@ -554,6 +555,7 @@ public sealed class AppConfigStore
             RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 1, 256),
             LeftDrawerWidth = Math.Clamp(settings.LeftDrawerWidth, 200.0, 620.0),
             TxPaneHeight = Math.Clamp(settings.TxPaneHeight, 64.0, 480.0),
+            PlotterHeight = Math.Clamp(settings.PlotterHeight <= 0 ? 180.0 : settings.PlotterHeight, 90.0, 560.0),
             WindowWidth = Math.Clamp(settings.WindowWidth, 1024.0, 7680.0),
             WindowHeight = Math.Clamp(settings.WindowHeight, 640.0, 4320.0),
             SendHistoryLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500),

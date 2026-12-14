@@ -61,21 +61,29 @@ public sealed class ColorSwatchPicker : UserControl
 
         _swatchFill = new Border
         {
-            CornerRadius = new CornerRadius(4),
+            Width = 14,
+            Height = 14,
+            CornerRadius = new CornerRadius(3),
             Background = new SolidColorBrush(Color.Parse("#0E639C")),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)),
+            BorderThickness = new Thickness(0.75),
             IsHitTestVisible = false,
         };
 
         _swatchButton = new Button
         {
-            Width = 20,
-            Height = 20,
-            Padding = new Thickness(2),
+            Width = 22,
+            Height = 22,
+            Padding = new Thickness(0),
             CornerRadius = new CornerRadius(5),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = _swatchFill,
             Cursor = new Cursor(StandardCursorType.Hand),
             Focusable = false,
         };
+        Width = 22;
+        Height = 22;
         _swatchButton.Classes.Add("icon-btn");
         ToolTip.SetTip(_swatchButton, "点击打开调色板");
         _swatchButton.Click += (_, _) => OpenFlyout();
