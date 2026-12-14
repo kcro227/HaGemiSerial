@@ -507,7 +507,8 @@ public partial class EditorGroupView : UserControl
     {
         if (!_isDraggingPlotterSplitter || _plotterDragSession is null) return;
         var dy = e.GetPosition(this).Y - _plotterDragStartScreenY;
-        var next = Math.Clamp(Math.Round(_plotterDragStartHeight + dy), 90.0, _plotterDragMaxHeight);
+        // The waveform card sits below the sash; moving the pointer down must shrink its fixed-bottom card.
+        var next = Math.Clamp(Math.Round(_plotterDragStartHeight - dy), 90.0, _plotterDragMaxHeight);
         _plotterDragSession.PlotterHeight = next;
         e.Handled = true;
     }
