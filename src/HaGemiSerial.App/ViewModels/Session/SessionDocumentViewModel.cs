@@ -129,6 +129,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public HighlightEngine HighlightEngine => _deps.HighlightEngine;
     public SerialSession Session => _session.Value;
     public event EventHandler? FirstOpened;
+    public event EventHandler? SettingsModified;
 
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private bool _isActiveTab;
@@ -323,15 +324,18 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         UpdateTitleAndSummaries();
     }
 
-    partial void OnBaudRateChanged(int value) => UpdateTitleAndSummaries();
-    partial void OnDataBitsChanged(int value) { OnPropertyChanged(nameof(DraftDataBits)); UpdateTitleAndSummaries(); }
-    partial void OnParityChanged(SerialParity value) => UpdateTitleAndSummaries();
-    partial void OnStopBitsChanged(SerialStopBits value) { OnPropertyChanged(nameof(DraftStopBits)); UpdateTitleAndSummaries(); }
+    partial void OnBaudRateChanged(int value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
+    partial void OnDataBitsChanged(int value) { OnPropertyChanged(nameof(DraftDataBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
+    partial void OnParityChanged(SerialParity value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
+    partial void OnStopBitsChanged(SerialStopBits value) { OnPropertyChanged(nameof(DraftStopBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
     partial void OnFlowControlChanged(SerialFlowControl value)
     {
         OnPropertyChanged(nameof(IsRtsManualControlEnabled));
         UpdateTitleAndSummaries();
+        SettingsModified?.Invoke(this, EventArgs.Empty);
     }
+    partial void OnAutoOpenOnStartupChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
+    partial void OnAutoReconnectChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
     partial void OnMockPresetChanged(MockThroughputPreset value) => UpdateTitleAndSummaries();
     partial void OnFramingModeChanged(FramingMode value) => ApplyFramingLive();
     partial void OnFramingTimeoutMsChanged(int value) => ApplyFramingLive();
@@ -343,12 +347,14 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     {
         UpdateTitleAndSummaries();
         if (IsConnected) _ = SetDtrSafeAsync(value);
+        SettingsModified?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnRtsEnabledChanged(bool value)
     {
         UpdateTitleAndSummaries();
         if (IsConnected) _ = SetRtsSafeAsync(value);
+        SettingsModified?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task SetDtrSafeAsync(bool enabled)

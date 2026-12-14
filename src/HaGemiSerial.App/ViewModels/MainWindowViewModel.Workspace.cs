@@ -106,14 +106,66 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(SidebarPortDetailsText));
     }
 
+    private SerialPortInfo? FindPreferredStartupPort()
+    {
+        var savedName = _settings.DefaultPortSettings.PortName;
+        if (!string.IsNullOrWhiteSpace(savedName))
+        {
+            var exact = AvailablePorts.FirstOrDefault(p =>
+                string.Equals(p.PortName, savedName, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
+            {
+                return exact;
+            }
+        }
+
+        return AvailablePorts.FirstOrDefault(p => !p.IsMock)
+            ?? AvailablePorts.FirstOrDefault();
+    }
+
+    public async Task<bool> TryAutoOpenStartupPortAsync()
+    {
+        if (Volatile.Read(ref _uiShutdownDone) != 0
+            || !_settings.DefaultPortSettings.AutoOpenOnStartup
+            || Sessions.Any(s => s.IsConnected))
+        {
+            return false;
+        }
+
+        var savedName = _settings.DefaultPortSettings.PortName;
+        SerialPortInfo? target;
+        if (!string.IsNullOrWhiteSpace(savedName))
+        {
+            target = AvailablePorts.FirstOrDefault(p =>
+                string.Equals(p.PortName, savedName, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                ShowToast($"启动自动连接：未检测到串口 {savedName}", ToastKind.Warn);
+                return false;
+            }
+        }
+        else
+        {
+            target = AvailablePorts.FirstOrDefault(p => !p.IsMock);
+            if (target is null)
+            {
+                return false;
+            }
+        }
+
+        SidebarSelectedPort = target;
+        SidebarSession.SelectedPort = target;
+        await SidebarToggleConnectionAsync();
+        return ActiveSession?.IsConnected == true;
+    }
+
     private void SyncSidebarSelectedPortFromActive()
     {
         _syncingSidebarPort = true;
         try
         {
             var target = (ActiveSession ?? _idleDraft)?.SelectedPort
-                ?? AvailablePorts.FirstOrDefault(p => !p.IsMock)
-                ?? AvailablePorts.FirstOrDefault();
+                ?? FindPreferredStartupPort();
             SidebarSelectedPort = target;
         }
         finally
@@ -834,7 +886,16 @@ public sealed partial class MainWindowViewModel
             sessionVm.LogMaxFileSizeMb = settingsSource.LogMaxFileSizeMb;
         }
         sessionVm.FirstOpened += OnFirstOpened;
+        sessionVm.SettingsModified += OnSessionSettingsModified;
         return sessionVm;
+    }
+
+    private void OnSessionSettingsModified(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, ActiveSession) || ReferenceEquals(sender, _idleDraft))
+        {
+            ScheduleDeferredSettingsSave();
+        }
     }
 
     private void OnFirstOpened(object? sender, EventArgs e)
@@ -850,6 +911,8 @@ public sealed partial class MainWindowViewModel
             OpenedSessions.Add(session);
             OnPropertyChanged(nameof(HasOpenedSessions));
         }
+
+        ScheduleDeferredSettingsSave();
     }
 
     private void AddToGroup(SessionDocumentViewModel sessionVm, EditorGroupViewModel targetGroup)
@@ -885,6 +948,7 @@ public sealed partial class MainWindowViewModel
     private void OnCloseSessionRequested(SessionDocumentViewModel doc)
     {
         doc.FirstOpened -= OnFirstOpened;
+        doc.SettingsModified -= OnSessionSettingsModified;
         var owner = FindGroupContaining(doc);
         if (owner is not null && owner.Tabs.Remove(doc))
         {

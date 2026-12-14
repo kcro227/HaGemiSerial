@@ -58,6 +58,20 @@ public partial class App : Application
                 window.Opened += (_, _) => verification.ScheduleCapture(window, mainVm, desktop);
                 desktop.Exit += (_, _) => verification.CleanUp();
             }
+            else
+            {
+                window.Opened += async (_, _) =>
+                {
+                    try
+                    {
+                        await mainVm.TryAutoOpenStartupPortAsync();
+                    }
+                    catch
+                    {
+                        // Connection errors are surfaced via Toast / ConnectionErrorText
+                    }
+                };
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

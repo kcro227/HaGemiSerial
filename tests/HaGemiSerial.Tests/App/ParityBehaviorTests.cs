@@ -1274,4 +1274,52 @@ public sealed class ParityBehaviorTests
             try { tmpDir.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task AutoOpenOnStartup_PersistsPreferenceAndConnectsSavedPortOnStartup()
+    {
+        var profile = Directory.CreateTempSubdirectory("hagemi-autoopen-v0230-");
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var port1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock LB", IsMock = true };
+            var port2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2M", IsMock = true };
+
+            // 1. User selects MOCK-2M, enables AutoOpenOnStartup, and closes app
+            await using (var vm1 = new MainWindowViewModel([port1, port2]))
+            {
+                vm1.SidebarSelectedPort = port2;
+                vm1.SidebarSession.AutoOpenOnStartup = true;
+                vm1.ShutdownUiOnMainThread();
+            }
+
+            // 2. On next launch, preferred port is restored to MOCK-2M and TryAutoOpenStartupPortAsync opens it
+            await using (var vm2 = new MainWindowViewModel([port1, port2]))
+            {
+                Assert.True(vm2.CurrentSettings.DefaultPortSettings.AutoOpenOnStartup);
+                Assert.Equal("MOCK-2M", vm2.CurrentSettings.DefaultPortSettings.PortName);
+                Assert.Equal("MOCK-2M", vm2.SidebarSelectedPort?.PortName);
+
+                var opened = await vm2.TryAutoOpenStartupPortAsync();
+                Assert.True(opened);
+                Assert.NotNull(vm2.ActiveSession);
+                Assert.True(vm2.ActiveSession!.IsConnected);
+                Assert.Equal("MOCK-2M", vm2.ActiveSession.SelectedPort?.PortName);
+            }
+
+            // 3. If saved port is unplugged, TryAutoOpenStartupPortAsync must NOT randomly open another port
+            await using (var vm3 = new MainWindowViewModel([port1]))
+            {
+                var opened = await vm3.TryAutoOpenStartupPortAsync();
+                Assert.False(opened);
+                Assert.Null(vm3.ActiveSession);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            try { profile.Delete(recursive: true); } catch { }
+        }
+    }
 }

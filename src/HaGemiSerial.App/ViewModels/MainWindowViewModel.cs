@@ -236,7 +236,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public ObservableCollection<SessionDocumentViewModel> Sessions { get; } = [];
     public ObservableCollection<SessionDocumentViewModel> OpenedSessions { get; } = [];
     public bool HasOpenedSessions => OpenedSessions.Count > 0;
-    private SessionDocumentViewModel IdleDraft => _idleDraft ??= CreateDraft(AvailablePorts.FirstOrDefault(p => !p.IsMock));
+    private SessionDocumentViewModel IdleDraft => _idleDraft ??= CreateDraft(FindPreferredStartupPort());
     public SessionDocumentViewModel SidebarSession => ActiveSession ?? IdleDraft;
     public SessionDocumentViewModel ToolbarSession => ActiveSession ?? IdleDraft;
     public ObservableCollection<string> SendHistory { get; } = [];
@@ -1044,12 +1044,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         foreach (var s in snapshot)
         {
             s.FirstOpened -= OnFirstOpened;
+            s.SettingsModified -= OnSessionSettingsModified;
             s.PrepareForCloseOnUiThread();
         }
 
         if (_idleDraft is not null)
         {
             _idleDraft.FirstOpened -= OnFirstOpened;
+            _idleDraft.SettingsModified -= OnSessionSettingsModified;
             _idleDraft.PrepareForCloseOnUiThread();
         }
 
