@@ -209,9 +209,12 @@ public static class ThemeService
         var glassAlpha = (hasBgImage || isTranslucent)
             ? (byte)Math.Round(clampedGlass * 255)
             : (byte)255;
-        var deepAlpha = (hasBgImage || isTranslucent)
-            ? (byte)Math.Round(Math.Clamp(clampedGlass * 0.78, 0.04, 1.0) * 255)
-            : (byte)255;
+        // When a custom background image is active, keep root BgDeep fully transparent (alpha=0)
+        // so individual cards (Sidebar / RX Editor / TX / Chrome) apply exactly ONE layer of PanelGlassOpacity
+        // without double-darkening the wallpaper when opening a serial port.
+        var deepAlpha = hasBgImage
+            ? (byte)0
+            : (isTranslucent ? (byte)Math.Round(Math.Clamp(clampedGlass * 0.78, 0.04, 1.0) * 255) : (byte)255);
         var chromeAlpha = (hasBgImage || isTranslucent)
             ? (byte)Math.Round(Math.Clamp(clampedGlass * 0.90, 0.08, 1.0) * 255)
             : (byte)255;
