@@ -33,13 +33,18 @@ public sealed class SerialPlotterControl : Control
     private static readonly Pen CrosshairPen = new(new SolidColorBrush(Color.FromArgb(110, 200, 210, 225)), 1.0);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#9AA2B1"));
     private static readonly Typeface MonoTypeface = new(new FontFamily("Cascadia Mono, Consolas, Courier New"), FontStyle.Normal, FontWeight.Normal);
-    private static readonly FormattedText EmptyHintText = new(
-        "等待波形数值（点击右上角「提取规则」可配置 scanf / JSON / 正则 / 分隔符 / 二进制与显示点数）",
-        CultureInfo.CurrentCulture,
-        FlowDirection.LeftToRight,
-        MonoTypeface,
-        11.5,
-        LabelBrush);
+
+    public static readonly StyledProperty<int> MaxPointsProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, int>(nameof(MaxPoints), 600);
+
+    public static readonly StyledProperty<bool> ShowPointMarkersProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, bool>(nameof(ShowPointMarkers));
+
+    public static readonly StyledProperty<double> PointMarkerRadiusProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, double>(nameof(PointMarkerRadius), 2.5);
+
+    public static readonly StyledProperty<string> EmptyHintProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, string>(nameof(EmptyHint), string.Empty);
 
     private PlotDataBuffer? _buffer;
     private readonly List<ReusablePlotSeries> _seriesPool = [];
@@ -54,6 +59,7 @@ public sealed class SerialPlotterControl : Control
     private int _maxPoints = 600;
     private bool _showPointMarkers;
     private double _pointMarkerRadius = 2.5;
+    private FormattedText? _emptyHintText;
     private double? _hoverX;
 
     public SerialPlotterControl()
@@ -61,20 +67,66 @@ public sealed class SerialPlotterControl : Control
         ClipToBounds = true;
     }
 
-    public void ConfigureDisplay(int maxPoints, bool showPointMarkers, double pointMarkerRadius)
+    public int MaxPoints
     {
-        var clampedPts = Math.Clamp(maxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
-        var clampedRad = Math.Clamp(pointMarkerRadius, 1.5, 6.5);
-        if (_maxPoints == clampedPts && _showPointMarkers == showPointMarkers && Math.Abs(_pointMarkerRadius - clampedRad) < 0.05)
-        {
-            return;
-        }
+        get => GetValue(MaxPointsProperty);
+        set => SetValue(MaxPointsProperty, value);
+    }
 
-        _maxPoints = clampedPts;
-        _showPointMarkers = showPointMarkers;
-        _pointMarkerRadius = clampedRad;
-        _cachedGeometryVersion = -1;
-        InvalidateVisual();
+    public bool ShowPointMarkers
+    {
+        get => GetValue(ShowPointMarkersProperty);
+        set => SetValue(ShowPointMarkersProperty, value);
+    }
+
+    public double PointMarkerRadius
+    {
+        get => GetValue(PointMarkerRadiusProperty);
+        set => SetValue(PointMarkerRadiusProperty, value);
+    }
+
+    public string EmptyHint
+    {
+        get => GetValue(EmptyHintProperty);
+        set => SetValue(EmptyHintProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == MaxPointsProperty && change.NewValue is int requestedMaxPoints)
+        {
+            var clamped = Math.Clamp(requestedMaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
+            if (_maxPoints != clamped)
+            {
+                _maxPoints = clamped;
+                _cachedGeometryVersion = -1;
+                InvalidateVisual();
+            }
+        }
+        else if (change.Property == ShowPointMarkersProperty && change.NewValue is bool showMarkers)
+        {
+            if (_showPointMarkers != showMarkers)
+            {
+                _showPointMarkers = showMarkers;
+                InvalidateVisual();
+            }
+        }
+        else if (change.Property == PointMarkerRadiusProperty && change.NewValue is double rawRadius)
+        {
+            var radius = double.IsFinite(rawRadius) ? Math.Clamp(rawRadius, 1.5, 6.5) : 2.5;
+            if (Math.Abs(_pointMarkerRadius - radius) >= 0.05)
+            {
+                _pointMarkerRadius = radius;
+                InvalidateVisual();
+            }
+        }
+        else if (change.Property == EmptyHintProperty)
+        {
+            _emptyHintText = null;
+            InvalidateVisual();
+        }
     }
 
     public void Attach(PlotDataBuffer? buffer)
@@ -147,7 +199,8 @@ public sealed class SerialPlotterControl : Control
 
         if (_cachedChannelCount == 0)
         {
-            context.DrawText(EmptyHintText, new Point(14, (bounds.Height - EmptyHintText.Height) * 0.5));
+            var hintText = GetEmptyHintText();
+            context.DrawText(hintText, new Point(14, (bounds.Height - hintText.Height) * 0.5));
             return;
         }
 
@@ -233,6 +286,23 @@ public sealed class SerialPlotterControl : Control
         {
             context.DrawLine(CrosshairPen, new Point(_hoverX.Value, padTop), new Point(_hoverX.Value, padTop + plotH));
         }
+    }
+
+    private FormattedText GetEmptyHintText()
+    {
+        if (_emptyHintText is null)
+        {
+            var text = string.IsNullOrWhiteSpace(EmptyHint) ? "No waveform data" : EmptyHint;
+            _emptyHintText = new FormattedText(
+                text,
+                CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                MonoTypeface,
+                11.5,
+                LabelBrush);
+        }
+
+        return _emptyHintText;
     }
 
     private void RebuildGeometryCache(long version, Size size, double padLeft, double padTop, double plotW, double plotH)

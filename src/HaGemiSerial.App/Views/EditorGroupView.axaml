@@ -178,26 +178,26 @@
                               x:DataType="features:PlotExtractorViewModel">
                     <!-- Row 1: Extraction Mode + One-Click Presets + Status -->
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
-                      <TextBlock Text="提取模式" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Text="{DynamicResource Loc.Plotter.ModeLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <ComboBox Classes="compact" Width="178" Margin="0,0,8,0"
-                                ItemsSource="{x:Static features:PlotExtractorViewModel.ModeOptions}"
+                                ItemsSource="{Binding ModeOptions}"
                                 SelectedIndex="{Binding SelectedModeIndex}" />
-                      <TextBlock Text="预设:" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Text="{DynamicResource Loc.Plotter.PresetLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,4,0" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="KEY=VAL" Command="{Binding ApplyPresetAutoCommand}" />
+                              Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="scanf" Command="{Binding ApplyPresetScanfCommand}" />
+                              Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="JSON" Command="{Binding ApplyPresetJsonCommand}" />
+                              Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="正则" Command="{Binding ApplyPresetRegexCommand}" />
+                              Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,4,0" FontSize="10.5"
-                              Content="CSV列" Command="{Binding ApplyPresetDelimiterCommand}" />
+                              Content="{DynamicResource Loc.Plotter.PresetDelimiter}" Command="{Binding ApplyPresetDelimiterCommand}" />
                       <Button Classes="compact" Height="22" Padding="6,0" Margin="0,0,8,0" FontSize="10.5"
-                              Content="二进制" Command="{Binding ApplyPresetBinaryCommand}" />
-                      <TextBlock Text="✓ 规则生效" FontSize="11" Foreground="#89D185" VerticalAlignment="Center"
+                              Content="{DynamicResource Loc.Plotter.PresetBinary}" Command="{Binding ApplyPresetBinaryCommand}" />
+                      <TextBlock Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="11" Foreground="#89D185" VerticalAlignment="Center"
                                  IsVisible="{Binding !HasValidationError}" />
                       <TextBlock Text="{Binding ValidationError}" FontSize="11" Foreground="#F14C4C"
                                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360"
@@ -206,112 +206,113 @@
 
                     <!-- Row 2A: Auto Mode Options -->
                     <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsAutoMode}">
-                      <TextBlock Grid.Column="0" Text="通道过滤" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.KeyFilter}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                               Text="{Binding KeyFilter}" PlaceholderText="可选，逗号分隔（如 TEMP, VOLT；留空提取全部）" />
+                               Text="{Binding KeyFilter}" PlaceholderText="{DynamicResource Loc.Plotter.KeyFilterPlaceholder}" />
                     </Grid>
 
                     <!-- Row 2B: Regex Mode Options -->
                     <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsRegexMode}">
-                      <TextBlock Grid.Column="0" Text="正则" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.Regex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding RegexPattern}" PlaceholderText="支持命名组 (?&lt;temp&gt;\d+) 或编号捕获组" />
-                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               Text="{Binding RegexPattern}" PlaceholderText="{DynamicResource Loc.Plotter.RegexPlaceholder}" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
-                               PlaceholderText="可选，编号组依次命名（如 温度,电压）" />
+                               PlaceholderText="{DynamicResource Loc.Plotter.RegexChannelsPlaceholder}" />
                     </Grid>
 
                     <!-- Row 2C: Delimiter Column Mode Options -->
                     <Grid ColumnDefinitions="Auto,46,Auto,90,Auto,*" IsVisible="{Binding IsDelimiterMode}">
-                      <TextBlock Grid.Column="0" Text="分隔符" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.Delimiter}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding Delimiter}" ToolTip.Tip="支持逗号、空格、\t 等" />
-                      <TextBlock Grid.Column="2" Text="列索引" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               Text="{Binding Delimiter}" ToolTip.Tip="{DynamicResource Loc.Plotter.DelimiterTooltip}" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.ColumnIndices}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
                       <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding ColumnIndices}" PlaceholderText="0, 1" ToolTip.Tip="从 0 开始，逗号分隔" />
-                      <TextBlock Grid.Column="4" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               Text="{Binding ColumnIndices}" PlaceholderText="{DynamicResource Loc.Plotter.ColumnIndicesPlaceholder}" ToolTip.Tip="{DynamicResource Loc.Plotter.ColumnIndicesTooltip}" />
+                      <TextBlock Grid.Column="4" Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
                       <TextBox Grid.Column="5" Classes="compact" Text="{Binding ChannelNames}"
-                               PlaceholderText="可选，如 Pitch, Roll" />
+                               PlaceholderText="{DynamicResource Loc.Plotter.DelimiterChannelsPlaceholder}" />
                     </Grid>
 
                     <!-- Row 2D: Binary / HEX Offset Mode Options -->
                     <Grid ColumnDefinitions="Auto,96,Auto,*" IsVisible="{Binding IsBinaryMode}">
-                      <TextBlock Grid.Column="0" Text="帧头HEX" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.HeaderHex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding BinaryHeaderHex}" PlaceholderText="AA 55 可选" />
-                      <TextBlock Grid.Column="2" Text="字段定义" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               Text="{Binding BinaryHeaderHex}" PlaceholderText="{DynamicResource Loc.Plotter.HeaderHexPlaceholder}" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.FieldSpec}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
                       <TextBox Grid.Column="3" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                                Text="{Binding BinaryFieldSpec}"
-                               PlaceholderText="名称@偏移:类型[*缩放][+偏移]，如 Temp@2:i16le*0.01, Volt@4:u16le*0.001" />
+                               PlaceholderText="{DynamicResource Loc.Plotter.FieldSpecPlaceholder}" />
                     </Grid>
 
                     <!-- Row 2E: C scanf Format String Mode Options -->
                     <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsScanfMode}">
-                      <TextBlock Grid.Column="0" Text="scanf格式" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ScanfLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
                                Text="{Binding ScanfFormat}"
-                               PlaceholderText="支持 %f/%lf/%d/%u/%x/%*d/%*s 与命名 %{Temp:f}"
-                               ToolTip.Tip="C 语言 scanf 风格格式串：支持 %f/%lf/%d/%i/%u/%x/%X、%*d/%*f/%*s 跳过项、以及 %{通道名:f} 内联命名" />
-                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               PlaceholderText="{DynamicResource Loc.Plotter.ScanfPlaceholder}"
+                               ToolTip.Tip="{DynamicResource Loc.Plotter.ScanfTooltip}" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
-                               PlaceholderText="可选，依次命名各占位符（如 Temp, Volt）" />
+                               PlaceholderText="{DynamicResource Loc.Plotter.ScanfChannelsPlaceholder}" />
                     </Grid>
 
                     <!-- Row 2F: JSON Path Mode Options -->
                     <Grid ColumnDefinitions="Auto,2*,Auto,*" IsVisible="{Binding IsJsonMode}">
-                      <TextBlock Grid.Column="0" Text="JSON路径" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.JsonLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
                                Text="{Binding JsonPaths}"
-                               PlaceholderText="留空自动提取全部数值字段，或写点路径如 temp, imu.pitch, ch[0]" />
-                      <TextBlock Grid.Column="2" Text="通道名" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                               PlaceholderText="{DynamicResource Loc.Plotter.JsonPlaceholder}"
+                               ToolTip.Tip="{DynamicResource Loc.Plotter.JsonTooltip}" />
+                      <TextBlock Grid.Column="2" Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="3" Classes="compact" Text="{Binding ChannelNames}"
-                               PlaceholderText="可选，自定义通道显示名" />
+                               PlaceholderText="{DynamicResource Loc.Plotter.JsonChannelsPlaceholder}" />
                     </Grid>
 
                     <!-- Row 3: Shared Display Options (Points count, Point dot markers + radius, Scale/Offset) -->
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" LineSpacing="4">
-                      <TextBlock Text="显示点数" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,5,0" />
-                      <ComboBox Classes="compact" Width="76" Margin="0,0,10,0"
-                                ItemsSource="{x:Static features:PlotExtractorViewModel.PointCountPresets}"
-                                SelectedItem="{Binding MaxPoints}"
-                                ToolTip.Tip="波形窗口显示的最近采样点数 (20 ~ 4000)" />
-                      <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="显示点球" Margin="0,0,8,0"
-                                VerticalAlignment="Center" ToolTip.Tip="在波形曲线上绘制采样数据点圆球标记" />
-                      <TextBlock Text="点半径" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <NumericUpDown Classes="compact" Width="108" Margin="0,0,10,0"
+                                     Minimum="20" Maximum="4000" Increment="50"
+                                     Value="{Binding MaxPointsValue, Mode=TwoWay}"
+                                     ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}" />
+                      <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="{DynamicResource Loc.Plotter.ShowMarkers}" Margin="0,0,8,0"
+                                VerticalAlignment="Center" ToolTip.Tip="{DynamicResource Loc.Plotter.ShowMarkersTooltip}" />
+                      <TextBlock Text="{DynamicResource Loc.Plotter.MarkerRadius}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
-                      <Slider Width="68" Minimum="1.5" Maximum="6.0" Value="{Binding PointMarkerRadius}"
+                      <Slider Width="68" Minimum="1.5" Maximum="6.5" Value="{Binding PointMarkerRadius}"
                               VerticalAlignment="Center" Margin="0,0,4,0" IsVisible="{Binding ShowPointMarkers}" />
                       <TextBlock Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
                                  FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
                                  Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center"
                                  Margin="0,0,10,0" IsVisible="{Binding ShowPointMarkers}" />
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding !IsBinaryMode}">
-                        <TextBlock Text="缩放" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource Loc.Plotter.Scale}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                         <TextBox Classes="compact" Width="52" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ScaleText}" />
-                        <TextBlock Text="偏移" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        <TextBlock Text="{DynamicResource Loc.Plotter.Offset}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="4,0,0,0" />
                         <TextBox Classes="compact" Width="52" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding OffsetText}" />
                       </StackPanel>
                     </WrapPanel>
 
                     <!-- Row 4: Live Sample Test & Extraction Preview -->
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                      <TextBlock Grid.Column="0" Text="测试样本" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
+                      <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.TestSample}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"
                                  VerticalAlignment="Center" Margin="0,0,6,0" />
                       <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Margin="0,0,8,0"
-                               Text="{Binding TestSampleInput}" PlaceholderText="粘贴一行串口日志或 HEX 帧实时验证提取结果…" />
+                               Text="{Binding TestSampleInput}" PlaceholderText="{DynamicResource Loc.Plotter.TestSamplePlaceholder}" />
                       <TextBlock Grid.Column="2" Text="{Binding TestPreviewText}"
                                  FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
                                  Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center"
@@ -322,15 +323,19 @@
 
                 <!-- Skia Waveform Canvas + Floating Micro Controls (Height dynamically resizable!) -->
                 <Grid Name="PlotterCanvasHost" Grid.Row="1" Height="{Binding PlotterHeight}">
-                  <ctrl:SerialPlotterControl Name="PlotterControl" />
+                  <ctrl:SerialPlotterControl Name="PlotterControl"
+                      MaxPoints="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.MaxPoints}"
+                      ShowPointMarkers="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.ShowPointMarkers}"
+                      PointMarkerRadius="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PlotExtractorPanel.PointMarkerRadius}"
+                      EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}" />
                   <StackPanel Orientation="Horizontal" Spacing="4"
                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0">
                     <Button Classes="compact terminal-toggle" Classes.active="{Binding IsPlotterConfigOpen}"
                             Focusable="False" Height="20" Padding="7,0" FontSize="10.5"
-                            Content="提取规则" Command="{Binding TogglePlotterConfigCommand}"
-                            ToolTip.Tip="自定义波形提取方式（自动 / C scanf / JSON / 正则 / 分隔符 / 二进制）与显示点数/点球" />
+                            Content="{DynamicResource Loc.Plotter.ExtractionRules}" Command="{Binding TogglePlotterConfigCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Plotter.ExtractionRulesTooltip}" />
                     <Button Classes="ghost" Focusable="False" Height="20" Padding="6,0" FontSize="10.5"
-                            Content="清空波形" Command="{Binding ClearPlotterCommand}" />
+                            Content="{DynamicResource Loc.Plotter.ClearWaveform}" Command="{Binding ClearPlotterCommand}" />
                   </StackPanel>
                 </Grid>
 
@@ -342,13 +347,14 @@
                         PointerReleased="OnPlotterSplitterPointerReleased"
                         PointerCaptureLost="OnPlotterSplitterPointerCaptureLost"
                         DoubleTapped="OnPlotterSplitterDoubleTapped"
-                        ToolTip.Tip="上下拖动调整波形窗口高度（双击恢复默认高度）" />
+                        ToolTip.Tip="{DynamicResource Loc.Plotter.SplitterTooltip}" />
               </Grid>
             </Border>
 
             <!-- Skia GPU Virtualized Terminal + Overlaid Minimal ScrollBar + RX Context Menu + Jump Button -->
-            <Panel Grid.Row="2">
-              <ctrl:VirtualTerminalControl Name="TerminalControl">
+            <Panel Name="TerminalPanel" Grid.Row="2">
+              <ctrl:VirtualTerminalControl Name="TerminalControl"
+                                              EmptyStateHint="{DynamicResource Loc.Terminal.EmptyHint}">
                 <ctrl:VirtualTerminalControl.ContextMenu>
                   <ContextMenu>
                     <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />

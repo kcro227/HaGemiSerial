@@ -55,8 +55,6 @@ public sealed class ColorSwatchPicker : UserControl
 
     public ColorSwatchPicker()
     {
-        Width = 20;
-        Height = 20;
         VerticalAlignment = VerticalAlignment.Center;
 
         _swatchFill = new Border

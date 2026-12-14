@@ -12,27 +12,27 @@
                    Foreground="{DynamicResource Brush.TextMuted}" />
       </StackPanel>
 
-      <TextBlock Text="高性能 Windows 串口调试助手" FontSize="12.5" TextWrapping="Wrap"
+      <TextBlock Text="Windows 串口调试与数据分析工具" FontSize="12.5" TextWrapping="Wrap"
                  Foreground="#89D185" />
 
       <Grid ColumnDefinitions="52,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7" ColumnSpacing="10">
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="定位" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="0" Grid.Column="1" Text="Windows 10/11 串口调试助手" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="平台" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="0" Grid.Column="1" Text="Windows 10/11 桌面应用" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
         <TextBlock Grid.Row="1" Grid.Column="0" Text="运行时" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Text=".NET 11 + Win32 Overlapped I/O" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Text=".NET 11 · Win32 Overlapped I/O" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
         <TextBlock Grid.Row="2" Grid.Column="0" Text="界面" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="2" Grid.Column="1" Text="Avalonia 12 + VS Code 风格布局" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="2" Grid.Column="1" Text="Avalonia 12 · VS Code 风格布局" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="性能" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="3" Grid.Column="1" Text="高吞吐零分配环缓 + 30 Hz 解耦渲染" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="3" Grid.Column="1" Text="高吞吐环形缓冲与低开销渲染" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
-        <TextBlock Grid.Row="4" Grid.Column="0" Text="落盘" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="4" Grid.Column="1" Text="独立异步写盘管线，不阻塞串口接收" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="日志" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="4" Grid.Column="1" Text="异步写入，不阻塞串口收发" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
 
-        <TextBlock Grid.Row="5" Grid.Column="0" Text="定位" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="5" Grid.Column="1" Text="多串口并行调试、协议解析与高速落盘" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+        <TextBlock Grid.Row="5" Grid.Column="0" Text="功能" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+        <TextBlock Grid.Row="5" Grid.Column="1" Text="多串口并行调试、协议解析与波形分析" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
       </Grid>
 
       <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />

@@ -83,7 +83,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         PlotExtractorPanel = new PlotExtractorViewModel(
             _plotExtractorEngine,
             ScheduleDeferredSettingsSave);
-        PlotExtractorPanel.DisplayOptionsChanged += (_, _) => ThemeService.NotifyThemeUpdated();
 
         Display = new DisplaySettingsViewModel(
             onDisplayOptionsChanged: ApplyAndNotifyDisplayOptions,
@@ -118,7 +117,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         // Hydrate shell layout and feature states from persisted settings
         _isLeftDrawerOpen = _settings.IsLeftDrawerOpen;
         _txPaneHeight = Math.Clamp(_settings.TxPaneHeight, 52.0, 480.0);
-        _plotterHeight = Math.Clamp(_settings.PlotterHeight <= 0 ? 180.0 : _settings.PlotterHeight, 90.0, 560.0);
+        _plotterHeight = double.IsFinite(_settings.PlotterHeight) && _settings.PlotterHeight > 0
+            ? Math.Clamp(_settings.PlotterHeight, 90.0, 560.0)
+            : 180.0;
         _isTxPaneCollapsed = _settings.IsTxPaneCollapsed;
         _isTxPaneHidden = _settings.IsTxPaneHidden;
         _savedWindowWidth = Math.Clamp(_settings.WindowWidth, 720.0, 3840.0);
@@ -542,7 +543,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public void UpdatePlotterHeight(double height)
     {
-        var clamped = Math.Clamp(height, 90.0, 560.0);
+        var clamped = double.IsFinite(height) ? Math.Clamp(height, 90.0, 560.0) : 180.0;
         if (Math.Abs(PlotterHeight - clamped) > 0.5) PlotterHeight = clamped;
         foreach (var s in Sessions)
         {
@@ -829,7 +830,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             SidebarWidth = Math.Clamp(imported.LeftDrawerWidth, 190.0, 620.0);
             IsLeftDrawerOpen = imported.IsLeftDrawerOpen;
             TxPaneHeight = Math.Clamp(imported.TxPaneHeight, 52.0, 480.0);
-            PlotterHeight = Math.Clamp(imported.PlotterHeight <= 0 ? 180.0 : imported.PlotterHeight, 90.0, 560.0);
+            PlotterHeight = double.IsFinite(imported.PlotterHeight) && imported.PlotterHeight > 0
+                ? Math.Clamp(imported.PlotterHeight, 90.0, 560.0)
+                : 180.0;
             IsTxPaneCollapsed = imported.IsTxPaneCollapsed;
             IsTxPaneHidden = imported.IsTxPaneHidden;
             IsFocusMode = imported.IsFocusMode;
@@ -1159,6 +1162,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
         Appearance.Dispose();
         QuickCommandsPanel.Dispose();
+        PlotExtractorPanel.Dispose();
         _services.ToastService.Dispose();
         SaveSettingsQuietly();
 
@@ -1202,6 +1206,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 }
                 Appearance.Dispose();
                 QuickCommandsPanel.Dispose();
+                PlotExtractorPanel.Dispose();
                 _services.ToastService.Dispose();
                 SaveSettingsQuietly();
             }

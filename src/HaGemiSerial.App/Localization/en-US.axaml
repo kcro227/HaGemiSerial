@@ -12,7 +12,7 @@
 
   <sys:String x:Key="Loc.Connections.OpenList">OPEN CONNECTIONS</sys:String>
   <sys:String x:Key="Loc.Connections.NewSession">New Session</sys:String>
-  <sys:String x:Key="Loc.Connections.NewMock">New Mock Stress</sys:String>
+  <sys:String x:Key="Loc.Connections.NewMock">New Simulated Session</sys:String>
   <sys:String x:Key="Loc.Connections.SplitRight">Split Pane</sys:String>
   <sys:String x:Key="Loc.Connections.PortSection">Port</sys:String>
   <sys:String x:Key="Loc.Connections.ParamsSection">Parameters</sys:String>
@@ -27,7 +27,7 @@
   <sys:String x:Key="Loc.Connections.Parity">Parity</sys:String>
   <sys:String x:Key="Loc.Connections.StopBits">Stop Bits</sys:String>
   <sys:String x:Key="Loc.Connections.FlowControl">Flow Control</sys:String>
-  <sys:String x:Key="Loc.Connections.MockRate">Mock Speed Preset</sys:String>
+  <sys:String x:Key="Loc.Connections.MockRate">Simulation Speed</sys:String>
   <sys:String x:Key="Loc.Connections.FramingMode">Framing Mode</sys:String>
   <sys:String x:Key="Loc.Connections.TimeoutMs">Timeout (ms)</sys:String>
   <sys:String x:Key="Loc.Connections.FixedLen">Fixed (bytes)</sys:String>
@@ -211,4 +211,53 @@
   <sys:String x:Key="Loc.Settings.TerminalFontSize">Font Size</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
+  <!-- Waveform Plotter -->
+  <sys:String x:Key="Loc.Plotter.ModeLabel">Mode</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetLabel">Presets:</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetRegex">Regex</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetDelimiter">CSV</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetBinary">Binary</sys:String>
+  <sys:String x:Key="Loc.Plotter.RulesApplied">✓ Rule active</sys:String>
+  <sys:String x:Key="Loc.Plotter.KeyFilter">Key filter</sys:String>
+  <sys:String x:Key="Loc.Plotter.KeyFilterPlaceholder">Optional, comma-separated (e.g. TEMP, VOLT; empty extracts all)</sys:String>
+  <sys:String x:Key="Loc.Plotter.Regex">Regex</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexPlaceholder">Named groups (?&lt;temp&gt;\d+) or numbered capture groups</sys:String>
+  <sys:String x:Key="Loc.Plotter.ChannelNames">Channel names</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexChannelsPlaceholder">Optional names for numbered groups (e.g. Temp, Volt)</sys:String>
+  <sys:String x:Key="Loc.Plotter.Delimiter">Delimiter</sys:String>
+  <sys:String x:Key="Loc.Plotter.DelimiterTooltip">Comma, space, \t and more</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndices">Columns</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndicesPlaceholder">0, 1</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndicesTooltip">Zero-based, comma-separated</sys:String>
+  <sys:String x:Key="Loc.Plotter.DelimiterChannelsPlaceholder">Optional, e.g. Pitch, Roll</sys:String>
+  <sys:String x:Key="Loc.Plotter.HeaderHex">Header HEX</sys:String>
+  <sys:String x:Key="Loc.Plotter.HeaderHexPlaceholder">AA 55 (optional)</sys:String>
+  <sys:String x:Key="Loc.Plotter.FieldSpec">Fields</sys:String>
+  <sys:String x:Key="Loc.Plotter.FieldSpecPlaceholder">Name@Offset:Type[*Scale][+Offset], e.g. Temp@2:i16le*0.01, Volt@4:u16le*0.001</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfLabel">scanf format</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfPlaceholder">Supports %f/%lf/%d/%u/%x/%*d/%*s and named %{Temp:f}</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfTooltip">C-style scanf format: supports %f/%d/%i/%u/%x/%X, %*d/%*f/%*s suppression and %{Name:f}; matches anywhere in a line, format whitespace matches zero or more whitespace characters; %i accepts decimal, 0x hex and leading-zero octal.</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfChannelsPlaceholder">Optional names for each placeholder (e.g. Temp, Volt)</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonLabel">JSON paths</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonPlaceholder">Empty extracts up to 8 numeric fields automatically, or use dot paths like temp, imu.pitch, ch[0]</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonTooltip">Property names containing . or [] are not supported yet; auto mode keeps channels stable by field name</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonChannelsPlaceholder">Optional custom channel names</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPoints">Display points</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">Number of most recent samples shown (20-4000)</sys:String>
+  <sys:String x:Key="Loc.Plotter.ShowMarkers">Show sample points</sys:String>
+  <sys:String x:Key="Loc.Plotter.ShowMarkersTooltip">Mark sampled data points on the waveform</sys:String>
+  <sys:String x:Key="Loc.Plotter.MarkerRadius">Sample point radius</sys:String>
+  <sys:String x:Key="Loc.Plotter.Scale">Scale</sys:String>
+  <sys:String x:Key="Loc.Plotter.Offset">Offset</sys:String>
+  <sys:String x:Key="Loc.Plotter.TestSample">Test sample</sys:String>
+  <sys:String x:Key="Loc.Plotter.TestSamplePlaceholder">Paste a log line or HEX frame to preview extraction…</sys:String>
+  <sys:String x:Key="Loc.Plotter.ExtractionRules">Extraction Rules</sys:String>
+  <sys:String x:Key="Loc.Plotter.ExtractionRulesTooltip">Configure waveform data extraction and display options</sys:String>
+  <sys:String x:Key="Loc.Plotter.ClearWaveform">Clear Waveform</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitterTooltip">Drag to resize the waveform panel (double-click to reset)</sys:String>
+  <sys:String x:Key="Loc.Plotter.EmptyHint">No waveform data yet. Open Extraction Rules to configure how values are extracted.</sys:String>
+  <sys:String x:Key="Loc.Terminal.EmptyHint">Select a port on the left and click Open Port, or create a simulated session to start streaming (Ctrl+F to search · Ctrl+wheel to zoom).</sys:String>
 </ResourceDictionary>

@@ -1,15 +1,26 @@
 # HaGemiSerial
 
-使用 C#、.NET 11 和 Avalonia 构建的 Windows 串口调试桌面程序。复刻参考为 FeiyuSerial 1.15.14，参考提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be`。
+HaGemiSerial 是一款面向 Windows 的串口调试与数据分析桌面程序，提供多会话调试、收发显示、协议解析、自动应答、日志记录、文件传输与实时波形提取等能力。
 
-## 开发环境
+## 功能特性
+
+- 多串口并行调试：草稿配置、已打开连接列表、主副编辑组与分屏。
+- 收发显示：文本/HEX 显示、时间戳、分帧标记、关键词高亮、查找与滚动。
+- 协议与自动化：结构化协议解析、自动应答脚本、快捷指令。
+- 记录与文件：原始流/文本/显示内容记录、分卷写入、串口文件传输。
+- 波形分析：从串口文本中提取数值并实时绘制多通道波形，支持自动识别、正则、分隔符、二进制、C scanf 与 JSON 模式。
+- 其他：主题外观、模拟会话（含高速压测档位）、配置导入导出。
+
+## 运行环境
 
 - Windows 10 或更新版本
-- .NET SDK 11
-- Python 3 和 Pillow，用于像素比较
-- Node.js 22.4 或更新版本，用于重采参考程序截图
+- .NET SDK 11（仅构建时）
+- Python 3 和 Pillow（用于像素差异工具）
+- Node.js 22.4+（仅重新采集参考截图时使用）
 
-`build/dev.ps1` 会在本机 SDK 中查找 .NET 11，并提供统一的 Debug/Release 构建、测试和运行入口。
+## 构建与运行
+
+`build/dev.ps1` 会在本机 SDK 中查找 .NET 11，并提供统一的构建、测试和运行入口。
 
 ```powershell
 .\build\dev.ps1 -Action Build
@@ -18,39 +29,28 @@
 .\build\publish-win-x64.ps1   # 发布 win-x64 自包含单文件与 zip 包至 publish/
 ```
 
-发布模式运行可使用 `run-hagemi.cmd`。程序默认配置保存在 `%LOCALAPPDATA%\HaGemiSerial\settings.json`。设置 `HAGEMISERIAL_DATA_DIR` 可将配置隔离到指定目录，适合截图、自动化和回归验证。
+发布模式运行可使用 `run-hagemi.cmd`。
 
-## 复刻任务入口
+## 配置目录
 
-新任务从 [逐项复刻卡](docs/parity-tasks.md) 中选择一张。每张卡都限定参考端入口、C# 修改位置、输入步骤和验收输出。AI 开始修改前必须读取根目录 [AGENTS.md](AGENTS.md)、[C# 架构说明](docs/architecture.md) 和被选中的任务卡。
+程序默认配置保存在 `%LOCALAPPDATA%\HaGemiSerial\settings.json`。设置 `HAGEMISERIAL_DATA_DIR` 可将配置隔离到指定目录，便于自动化与回归验证。配置可在应用内导入或导出；发布包位于 `publish/HaGemiSerial-v<版本>-win-x64.zip`。
 
-第一张建议任务为 **A1 深色中文草稿**。先构建应用，再运行下方采集脚本。脚本使用 `docs/golden/ports.json` 固定端口输入，生成三种 1280 × 800 候选图、差异图和报告。若候选图尚未达到 0 个差异像素，应记录差异图和下一处控件，不能将该场景标为像素一致。
+## 开发文档
 
-生成三种标准场景和完整差异报告可运行：
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/capture-candidate.ps1 -AppDll src/HaGemiSerial.App/bin/Debug/net11.0-windows/HaGemiSerial.App.dll
-```
-
-候选图、逐像素差异图和报告保存到 `.shots/csharp-candidate/`。本机最新一次测量值记录在[基准说明](docs/golden/README.md)。
+- [架构说明](docs/architecture.md)：工程结构、状态所有权与扩展入口。
+- [视觉基准说明](docs/golden/README.md)：固定输入、参考截图与像素比较方法。
+- [行为对照与验收清单](docs/parity-tasks.md)：功能对照项与验收记录入口。
 
 ## 代码地图
 
 | 路径 | 内容 |
 | --- | --- |
 | `src/HaGemiSerial.App/Views/MainWindow.axaml` | 桌面壳层的视图装配、窗口交互与全局弹层 |
-| `src/HaGemiSerial.App/Views/Shell/` | 标题栏外的活动栏、状态栏视图 |
-| `src/HaGemiSerial.App/Views/Sidebar/` | 连接、快捷命令、协议、文件、亮点、插件、扩展、关于和设置侧页 |
-| `src/HaGemiSerial.App/Views/EditorGroupView.axaml` | 主副编辑组、标签、接收工具栏与发送区 |
-| `src/HaGemiSerial.App/ViewModels/` | 窗口、编辑组和会话状态所有者 |
-| `src/HaGemiSerial.Core/` | 会话、分帧、缓存、配置、Mock 传输与记录 |
-| `src/HaGemiSerial.Transports.Win32/` | Windows 串口枚举、读写与设备变化通知 |
-| `src/HaGemiSerial.Protocols/` | 帧解析、转义、校验、自动应答和文件传输 |
-| `docs/golden/`、`tools/` | 固定输入、参考截图和视觉差异工具 |
-| `docs/architecture.md`、`docs/parity-tasks.md` | 修改入口、状态所有权、复刻任务和验收规则 |
-
-## 当前状态
-
-应用已有 Avalonia 壳层、独立会话草稿与已打开连接列表、主副编辑组、串口和 Mock 传输、设置持久化、协议处理与像素比较基准。历史遗留的未使用视图（`SessionDocumentView`）与 `Dock.Avalonia` 依赖已清理。记录和显示侧页、FeiyuSerial 插件宿主、兼容所有内置插件的行为、VT/ANSI 终端渲染和全部控件状态还需按任务卡继续实现。三张基准图验证的是原版程序的可重复性，C# 界面达到的实际像素差异必须以候选截图报告为准。
-
-当前测试使用 `Microsoft.NET.Test.Sdk 17.13.0`、xUnit 2.9.3 和 xUnit VS runner 2.8.2，版本集中在 `Directory.Packages.props`；测试工程已通过 `RemoveNativeTestHostExe` 目标改由 `dotnet.exe` 启动 `testhost.dll`，`.\build\dev.ps1 -Action Build` 与 `.\build\dev.ps1 -Action Test` 均可直接运行并通过。
+| `src/HaGemiSerial.App/Views/Shell/` | 活动栏与状态栏 |
+| `src/HaGemiSerial.App/Views/Sidebar/` | 连接、快捷命令、协议、文件、高亮、插件与设置侧页 |
+| `src/HaGemiSerial.App/Views/EditorGroupView.axaml` | 编辑组、标签、接收区、波形与发送区 |
+| `src/HaGemiSerial.App/ViewModels/` | 窗口、编辑组与会话状态 |
+| `src/HaGemiSerial.Core/` | 会话、分帧、缓冲区、配置、模拟传输与日志 |
+| `src/HaGemiSerial.Transports.Win32/` | Windows 串口枚举与读写 |
+| `src/HaGemiSerial.Protocols/` | 帧解析、转义、校验、自动应答与文件传输 |
+| `docs/`、`tools/` | 架构、视觉基准、验收清单与辅助工具 |

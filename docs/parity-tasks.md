@@ -1,6 +1,6 @@
-# FeiyuSerial 复刻任务
+# FeiyuSerial 行为对照与验收清单
 
-从 **A1（深色中文草稿的壳层）** 开始。每次领取一个卡号和一个控件或状态，例如“B2，草稿切换自定义波特率”。先复现，再改对应视图或状态所有者。阅读顺序为[仓库约定](../AGENTS.md)、[实现架构](architecture.md)、本卡和[截图与差异验证](golden/README.md)。
+从 **A1（深色中文草稿的壳层）** 开始逐项对照验证，例如“B2，草稿切换自定义波特率”。先复现，再改对应视图或状态所有者。阅读顺序为[仓库约定](../AGENTS.md)、[实现架构](architecture.md)、本清单和[截图与差异验证](golden/README.md)。
 
 ## 基准和量尺
 
@@ -18,7 +18,7 @@ git -C C:\DATA\Code\Rust\FeiyuSerial show 000f7f4d8c784bbcd6968aa0b461c8a9821718
 | 默认与取景 | `src-tauri/src/config.rs` 默认窗口 1280 × 860。仓库草稿截图使用 1280 × 800 客户区、缩放 100%。`ui/core/layout.js` 在用户未拖动时，侧栏宽取 `round(clamp(200, 宽×0.23, 320))`，发送区展开时高取 `round(clamp(120, 高×0.24, 260))`，该取景下分别为 294、192；配置里的 300/190 还要结合 `sidebarUser` / `txUser` 读取。 |
 | 固定设备输入 | [ports.json](golden/ports.json) 的列表项为 `COM16 · USB-SERIAL CH340`。中点两侧各一个空格；产品详情、VID/PID 和序列号取同一条记录。这个文件用于重放枚举，收发测试使用独立 Mock。 |
 
-## 任务卡
+## 验收清单
 
 缩写路径 `App/` 指 `src/HaGemiSerial.App/`，`Core/` 指 `src/HaGemiSerial.Core/`。参考端行为样例可从 `tools/ui-selftest/suite.js`、`tools/ui-lib.test.mjs` 搜索。表中的行为是验收目标，实施状态以同场景截图或可重放的测试结果为准。
 
@@ -61,7 +61,7 @@ git -C C:\DATA\Code\Rust\FeiyuSerial show 000f7f4d8c784bbcd6968aa0b461c8a9821718
 
 旧版 C# 配置从 `Core/Configuration/AppSettings.cs` 的 `AppConfigStore` 进入。用 `new AppConfigStore(tempDirectory)` 指向临时目录的 `settings.json`。先写 `{"language":"en-US"}` 验证缺失字段的默认值，再写含 `isDarkTheme: false`、自定义侧栏宽度、发送历史的既有设置。经 Load → 修改另一字段 → Save → 新建 store → Load 后，断言原来的有效值和新值。涉及真实窗口恢复时，在相同的隔离配置下退出、重新启动后再验。固定 Rust 配置可用于核对行为默认值，C# 兼容性输入取现有 C# JSON 格式。
 
-## 其余模块如何继续拆卡
+## 其余模块验收项
 
 | 专项 | 参考输入与入口 | C# 修改起点与最小验收 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ git -C C:\DATA\Code\Rust\FeiyuSerial show 000f7f4d8c784bbcd6968aa0b461c8a9821718
 | 显示、语言 | `ui/core/display-helpers.js`、`i18n-bridge.js`、`ui/index.html`。以同一数据切换编码、关键词、语言 | C# 尚无单独的 `DisplayView`。ASCII/HEX 切换在编辑组接收工具栏，关键词规则在 `HighlightsView`，颜色和字体设置在 `SettingsView`。对照参考端确认侧页布局后，复用已有状态和绑定，补齐缺少的界面行为；分别验证 UI、接收显示效果和保存后回读。 |
 | 插件及其贡献项 | `ui/core/plugin-list.js`、`src-tauri/src/plugin/`、参考工程的内置插件。对一个已安装插件检查名称、版本、启用及贡献的侧页 | `App/Views/Sidebar/PluginsView.axaml`、`Views/Shell/ActivityBarView.axaml`。插件清单、嵌入的命令页、脚本运行时依次独立验收；现有 Protocols 中的编解码功能按真实插件输入另验。 |
 
-## 交付一张卡
+## 交付记录
 
 1. 写明参考提交、卡号与控件、参考选择器或函数、C# 正常入口、使用的数据和操作顺序。
 2. 运行[构建与测试入口](../README.md)，记录命令、退出结果和相关用例。修改范围从该卡给定入口沿真实调用链延伸；若修改状态所有者，说明原绑定和调用者如何继续工作。

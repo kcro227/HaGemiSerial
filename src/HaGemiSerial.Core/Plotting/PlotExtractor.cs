@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -39,9 +40,11 @@ public sealed record PlotExtractorConfig
 /// Thread-safe, lock-free-on-RX-hot-path waveform extractor supporting:
 /// <list type="bullet">
 /// <item><description><see cref="PlotExtractMode.Auto"/>: key:val / key=val (auto-strips trailing units like C/V/mA/%), JSON flat numbers, or plain CSV + optional channel whitelist.</description></item>
-/// <item><description><see cref="PlotExtractMode.Regex"/>: named capture groups (?&lt;name&gt;...) or numbered capture groups mapped to custom channel names, compiled with a 150ms ReDoS timeout.</description></item>
+/// <item><description><see cref="PlotExtractMode.Regex"/>: named capture groups (?&lt;name&gt;...) or numbered capture groups mapped to custom channel names, compiled with a 20ms ReDoS timeout.</description></item>
 /// <item><description><see cref="PlotExtractMode.Delimiter"/>: split by custom delimiter and extract 0-based column indices with optional names.</description></item>
 /// <item><description><see cref="PlotExtractMode.Binary"/>: zero-allocation binary/HEX offset extraction (<c>Name@Offset:Type[*Scale][+Offset]</c>) with optional HEX frame header match.</description></item>
+/// <item><description><see cref="PlotExtractMode.Scanf"/>: C scanf-style format string with numeric conversions, optional suppressed fields and named placeholders.</description></item>
+/// <item><description><see cref="PlotExtractMode.Json"/>: JSON field paths or automatic numeric leaf extraction with stable channel slots.</description></item>
 /// </list>
 /// </summary>
 public sealed class PlotExtractorEngine
@@ -58,10 +61,16 @@ public sealed class PlotExtractorEngine
         double Scale,
         double Offset);
 
+    private enum ScanfNumberBase
+    {
+        Decimal,
+        Hex,
+        Auto,
+    }
+
     private sealed record ScanfCaptureDescriptor(
         string? ExplicitName,
-        bool IsHex,
-        bool IsAutoBase);
+        ScanfNumberBase NumberBase);
 
     private sealed class CompiledPlan
     {
@@ -71,6 +80,7 @@ public sealed class PlotExtractorEngine
         public string[] RegexNamedGroups { get; init; } = [];
         public ScanfCaptureDescriptor[] ScanfCaptures { get; init; } = [];
         public string[] JsonPaths { get; init; } = [];
+        public string[][] JsonPathSegments { get; init; } = [];
         public string[] CustomChannelNames { get; init; } = [];
         public string Delimiter { get; init; } = ",";
         public int[] ColumnIndices { get; init; } = [];
@@ -80,6 +90,35 @@ public sealed class PlotExtractorEngine
         public double Offset { get; init; }
         public string? ValidationError { get; init; }
         public int RegexTimeouts;
+        public ConcurrentDictionary<string, int> JsonLeafSlots { get; } = new(StringComparer.Ordinal);
+        private readonly object _jsonLeafSlotLock = new();
+        private int _nextJsonLeafSlot;
+
+        public int GetOrAddJsonLeafSlot(string path)
+        {
+            if (JsonLeafSlots.TryGetValue(path, out var slot))
+            {
+                return slot;
+            }
+
+            lock (_jsonLeafSlotLock)
+            {
+                if (JsonLeafSlots.TryGetValue(path, out slot))
+                {
+                    return slot;
+                }
+
+                if (_nextJsonLeafSlot >= PlotDataBuffer.MaxChannels)
+                {
+                    JsonLeafSlots[path] = -1;
+                    return -1;
+                }
+
+                slot = _nextJsonLeafSlot++;
+                JsonLeafSlots[path] = slot;
+                return slot;
+            }
+        }
     }
 
     private CompiledPlan _plan = Compile(new PlotExtractorConfig());
@@ -160,9 +199,31 @@ public sealed class PlotExtractorEngine
             return (results, null);
         }
 
-        ExtractText(sampleInput, plan, target: null, previewOut: results);
+        var previewPlan = plan.Config.Mode == PlotExtractMode.Json && plan.JsonPathSegments.Length == 0
+            ? CreateIsolatedPlan(plan)
+            : plan;
+        ExtractText(sampleInput, previewPlan, target: null, previewOut: results);
         return (results, null);
     }
+
+    private static CompiledPlan CreateIsolatedPlan(CompiledPlan plan) => new()
+    {
+        Config = plan.Config,
+        AutoKeyWhitelist = plan.AutoKeyWhitelist,
+        CompiledRegex = plan.CompiledRegex,
+        RegexNamedGroups = plan.RegexNamedGroups,
+        ScanfCaptures = plan.ScanfCaptures,
+        JsonPaths = plan.JsonPaths,
+        JsonPathSegments = plan.JsonPathSegments,
+        CustomChannelNames = plan.CustomChannelNames,
+        Delimiter = plan.Delimiter,
+        ColumnIndices = plan.ColumnIndices,
+        BinaryHeader = plan.BinaryHeader,
+        BinaryFields = plan.BinaryFields,
+        Scale = plan.Scale,
+        Offset = plan.Offset,
+        ValidationError = plan.ValidationError,
+    };
 
     /// <summary>
     /// Evaluates a user-provided test sample against the given <paramref name="config"/> without mutating any live buffer.
@@ -429,7 +490,7 @@ public sealed class PlotExtractorEngine
                 if (!g.Success) continue;
 
                 var desc = plan.ScanfCaptures[i];
-                if (!TryParseScanfNumber(g.Value, desc.IsHex, desc.IsAutoBase, out var val))
+                if (!TryParseScanfNumber(g.Value, desc.NumberBase, out var val))
                 {
                     continue;
                 }
@@ -450,25 +511,92 @@ public sealed class PlotExtractorEngine
         }
     }
 
-    private static bool TryParseScanfNumber(string raw, bool isHex, bool isAutoBase, out double value)
+    private static bool TryParseScanfNumber(string raw, ScanfNumberBase numberBase, out double value)
     {
         value = 0;
         var s = raw.Trim();
         if (s.Length == 0) return false;
 
-        if (isHex || (isAutoBase && s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)))
+        if (numberBase == ScanfNumberBase.Decimal)
         {
-            var hexPart = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
-            if (long.TryParse(hexPart, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsedHex))
-            {
-                value = parsedHex;
-                return true;
-            }
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        }
 
+        var negative = false;
+        var start = 0;
+        if (s[0] is '+' or '-')
+        {
+            negative = s[0] == '-';
+            start = 1;
+        }
+
+        if (start >= s.Length) return false;
+
+        var digits = s.AsSpan(start);
+        var radix = 16;
+        if (numberBase == ScanfNumberBase.Hex)
+        {
+            if (digits.Length > 2 && digits[0] == '0' && digits[1] is 'x' or 'X')
+            {
+                digits = digits[2..];
+            }
+        }
+        else if (numberBase == ScanfNumberBase.Auto)
+        {
+            if (digits.Length > 2 && digits[0] == '0' && digits[1] is 'x' or 'X')
+            {
+                digits = digits[2..];
+            }
+            else if (digits.Length > 1 && digits[0] == '0')
+            {
+                radix = 8;
+                digits = digits[1..];
+            }
+            else
+            {
+                radix = 10;
+            }
+        }
+
+        if (digits.Length == 0 || !TryParseUnsignedDigits(digits, radix, out var magnitude))
+        {
             return false;
         }
 
-        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        value = negative ? -magnitude : magnitude;
+        return double.IsFinite(value);
+    }
+
+    private static bool TryParseUnsignedDigits(ReadOnlySpan<char> digits, int radix, out double value)
+    {
+        value = 0;
+        if (digits.Length == 0) return false;
+
+        ulong magnitude = 0;
+        foreach (var ch in digits)
+        {
+            var digit = ch switch
+            {
+                >= '0' and <= '9' => ch - '0',
+                >= 'a' and <= 'f' => ch - 'a' + 10,
+                >= 'A' and <= 'F' => ch - 'A' + 10,
+                _ => -1,
+            };
+            if (digit < 0 || digit >= radix)
+            {
+                return false;
+            }
+
+            if (magnitude > (ulong.MaxValue - (ulong)digit) / (ulong)radix)
+            {
+                return false;
+            }
+
+            magnitude = magnitude * (ulong)radix + (ulong)digit;
+        }
+
+        value = magnitude;
+        return true;
     }
 
     private static int ExtractJsonLine(
@@ -494,14 +622,16 @@ public sealed class PlotExtractorEngine
             }
 
             var emitted = 0;
-            if (plan.JsonPaths.Length > 0)
+            if (plan.JsonPathSegments.Length > 0)
             {
-                for (var i = 0; i < plan.JsonPaths.Length; i++)
+                for (var i = 0; i < plan.JsonPathSegments.Length; i++)
                 {
-                    var path = plan.JsonPaths[i];
-                    if (TryResolveJsonPath(root, path, out var elem) && TryReadJsonNumber(elem, out var val))
+                    if (TryResolveJsonPath(root, plan.JsonPathSegments[i], out var elem)
+                        && TryReadJsonNumber(elem, out var val))
                     {
-                        var name = i < plan.CustomChannelNames.Length ? plan.CustomChannelNames[i] : path;
+                        var name = i < plan.CustomChannelNames.Length
+                            ? plan.CustomChannelNames[i]
+                            : plan.JsonPaths[i];
                         Emit(name, ApplyTransform(val, plan), target, previewOut);
                         emitted++;
                     }
@@ -509,7 +639,7 @@ public sealed class PlotExtractorEngine
             }
             else
             {
-                ExtractJsonNumericLeaves(root, string.Empty, plan, target, previewOut, ref emitted);
+                ExtractJsonNumericLeaves(root, string.Empty, plan, target, previewOut);
             }
 
             return emitted;
@@ -520,10 +650,9 @@ public sealed class PlotExtractorEngine
         }
     }
 
-    private static bool TryResolveJsonPath(JsonElement root, string path, out JsonElement result)
+    private static bool TryResolveJsonPath(JsonElement root, string[] segments, out JsonElement result)
     {
         result = root;
-        var segments = path.Split(['.', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0) return false;
 
         foreach (var seg in segments)
@@ -568,26 +697,20 @@ public sealed class PlotExtractorEngine
         string prefix,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut,
-        ref int emitted)
+        List<(string Name, double Value)>? previewOut)
     {
-        if (emitted >= PlotDataBuffer.MaxChannels) return;
-
         if (element.ValueKind == JsonValueKind.Object)
         {
             foreach (var prop in element.EnumerateObject())
             {
-                if (emitted >= PlotDataBuffer.MaxChannels) break;
                 var key = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
                 if (TryReadJsonNumber(prop.Value, out var val))
                 {
-                    var name = emitted < plan.CustomChannelNames.Length ? plan.CustomChannelNames[emitted] : key;
-                    Emit(name, ApplyTransform(val, plan), target, previewOut);
-                    emitted++;
+                    EmitJsonLeaf(plan, key, val, target, previewOut);
                 }
                 else if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
                 {
-                    ExtractJsonNumericLeaves(prop.Value, key, plan, target, previewOut, ref emitted);
+                    ExtractJsonNumericLeaves(prop.Value, key, plan, target, previewOut);
                 }
             }
         }
@@ -596,17 +719,35 @@ public sealed class PlotExtractorEngine
             var idx = 0;
             foreach (var item in element.EnumerateArray())
             {
-                if (emitted >= PlotDataBuffer.MaxChannels) break;
                 var key = string.IsNullOrEmpty(prefix) ? $"CH{idx + 1}" : $"{prefix}[{idx}]";
                 if (TryReadJsonNumber(item, out var val))
                 {
-                    var name = emitted < plan.CustomChannelNames.Length ? plan.CustomChannelNames[emitted] : key;
-                    Emit(name, ApplyTransform(val, plan), target, previewOut);
-                    emitted++;
+                    EmitJsonLeaf(plan, key, val, target, previewOut);
+                }
+                else if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    ExtractJsonNumericLeaves(item, key, plan, target, previewOut);
                 }
                 idx++;
             }
         }
+    }
+
+    private static void EmitJsonLeaf(
+        CompiledPlan plan,
+        string key,
+        double value,
+        PlotDataBuffer? target,
+        List<(string Name, double Value)>? previewOut)
+    {
+        var slot = plan.GetOrAddJsonLeafSlot(key);
+        if (slot < 0)
+        {
+            return;
+        }
+
+        var name = slot < plan.CustomChannelNames.Length ? plan.CustomChannelNames[slot] : key;
+        Emit(name, ApplyTransform(value, plan), target, previewOut);
     }
 
     private static bool TryReadJsonNumber(JsonElement elem, out double value)
@@ -882,10 +1023,17 @@ public sealed class PlotExtractorEngine
             case PlotExtractMode.Json:
             {
                 var paths = SplitList(config.JsonPaths);
+                var segments = new string[paths.Length][];
+                for (var i = 0; i < paths.Length; i++)
+                {
+                    segments[i] = paths[i].Split(['.', '[', ']'], StringSplitOptions.RemoveEmptyEntries);
+                }
+
                 return new CompiledPlan
                 {
                     Config = config,
                     JsonPaths = paths,
+                    JsonPathSegments = segments,
                     CustomChannelNames = customNames,
                     Scale = scale,
                     Offset = offset,
@@ -902,6 +1050,10 @@ public sealed class PlotExtractorEngine
     /// into a linear-time Regex and ordered capture descriptors.
     /// Supports <c>%f/%lf/%g/%e</c>, <c>%d/%i/%u/%ld/%lld</c>, <c>%x/%X</c>,
     /// suppressed <c>%*d/%*f/%*s/%*c</c>, inline named <c>%{Name:f}</c>, and <c>%%</c>.
+    /// Whitespace in the format matches zero or more whitespace characters, matching C scanf.
+    /// Matching is substring-based (not anchored to the beginning of the line) so log prefixes are accepted.
+    /// Field width and length modifiers are parsed syntactically but do not truncate the captured token.
+    /// <c>%i</c> selects decimal, <c>0x</c> hex or leading-zero octal; <c>%x</c> accepts an optional <c>0x</c> prefix.
     /// </summary>
     private static bool TryCompileScanfFormat(
         string format,
@@ -923,7 +1075,7 @@ public sealed class PlotExtractorEngine
             if (char.IsWhiteSpace(ch))
             {
                 while (i < format.Length && char.IsWhiteSpace(format[i])) i++;
-                sb.Append(@"\s+");
+                sb.Append(@"\s*");
                 continue;
             }
 
@@ -1000,8 +1152,7 @@ public sealed class PlotExtractorEngine
 
             string tokenRegex;
             var isNumericCapture = false;
-            var isHex = false;
-            var isAutoBase = false;
+            var numberBase = ScanfNumberBase.Decimal;
 
             switch (spec)
             {
@@ -1019,9 +1170,9 @@ public sealed class PlotExtractorEngine
                     isNumericCapture = !suppress;
                     break;
                 case 'i':
-                    tokenRegex = @"(?:0[xX][0-9a-fA-F]+|[+-]?\d+)";
+                    tokenRegex = @"[+-]?(?:0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)";
                     isNumericCapture = !suppress;
-                    isAutoBase = true;
+                    numberBase = ScanfNumberBase.Auto;
                     break;
                 case 'u':
                     tokenRegex = @"\d+";
@@ -1029,9 +1180,9 @@ public sealed class PlotExtractorEngine
                     break;
                 case 'x':
                 case 'X':
-                    tokenRegex = @"(?:0[xX])?[0-9a-fA-F]+";
+                    tokenRegex = @"[+-]?(?:0[xX])?[0-9a-fA-F]+";
                     isNumericCapture = !suppress;
-                    isHex = true;
+                    numberBase = ScanfNumberBase.Hex;
                     break;
                 case 's':
                     tokenRegex = @"\S+";
@@ -1040,14 +1191,14 @@ public sealed class PlotExtractorEngine
                     tokenRegex = ".";
                     break;
                 default:
-                    error = $"不支持的 scanf 占位符 '%{spec}'（支持 %f/%lf/%d/%i/%u/%x/%s/%*d/%*f/%*s）";
+                    error = $"不支持的 scanf 占位符 '%{spec}'（支持 %f/%d/%i/%u/%x/%X/%s/%c，以及 %* 跳过项）";
                     return false;
             }
 
             if (isNumericCapture)
             {
                 sb.Append('(').Append(tokenRegex).Append(')');
-                list.Add(new ScanfCaptureDescriptor(explicitName, isHex, isAutoBase));
+                list.Add(new ScanfCaptureDescriptor(explicitName, numberBase));
             }
             else
             {

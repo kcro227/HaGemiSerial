@@ -12,7 +12,7 @@
 
   <sys:String x:Key="Loc.Connections.OpenList">打开的连接</sys:String>
   <sys:String x:Key="Loc.Connections.NewSession">新建会话</sys:String>
-  <sys:String x:Key="Loc.Connections.NewMock">新建压测模拟</sys:String>
+  <sys:String x:Key="Loc.Connections.NewMock">新建模拟会话</sys:String>
   <sys:String x:Key="Loc.Connections.SplitRight">并排分屏</sys:String>
   <sys:String x:Key="Loc.Connections.PortSection">串口</sys:String>
   <sys:String x:Key="Loc.Connections.ParamsSection">参数</sys:String>
@@ -27,7 +27,7 @@
   <sys:String x:Key="Loc.Connections.Parity">校验位</sys:String>
   <sys:String x:Key="Loc.Connections.StopBits">停止位</sys:String>
   <sys:String x:Key="Loc.Connections.FlowControl">流控</sys:String>
-  <sys:String x:Key="Loc.Connections.MockRate">模拟速率档位</sys:String>
+  <sys:String x:Key="Loc.Connections.MockRate">模拟速率</sys:String>
   <sys:String x:Key="Loc.Connections.FramingMode">分帧模式</sys:String>
   <sys:String x:Key="Loc.Connections.TimeoutMs">超时 (ms)</sys:String>
   <sys:String x:Key="Loc.Connections.FixedLen">定长 (字节)</sys:String>
@@ -211,4 +211,53 @@
   <sys:String x:Key="Loc.Settings.TerminalFontSize">终端字号</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
+  <!-- Waveform Plotter -->
+  <sys:String x:Key="Loc.Plotter.ModeLabel">提取模式</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetLabel">预设:</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetRegex">正则</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetDelimiter">CSV列</sys:String>
+  <sys:String x:Key="Loc.Plotter.PresetBinary">二进制</sys:String>
+  <sys:String x:Key="Loc.Plotter.RulesApplied">✓ 规则生效</sys:String>
+  <sys:String x:Key="Loc.Plotter.KeyFilter">通道过滤</sys:String>
+  <sys:String x:Key="Loc.Plotter.KeyFilterPlaceholder">可选，逗号分隔（如 TEMP, VOLT；留空提取全部）</sys:String>
+  <sys:String x:Key="Loc.Plotter.Regex">正则</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexPlaceholder">支持命名组 (?&lt;temp&gt;\d+) 或编号捕获组</sys:String>
+  <sys:String x:Key="Loc.Plotter.ChannelNames">通道名</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexChannelsPlaceholder">可选，编号组依次命名（如 温度,电压）</sys:String>
+  <sys:String x:Key="Loc.Plotter.Delimiter">分隔符</sys:String>
+  <sys:String x:Key="Loc.Plotter.DelimiterTooltip">支持逗号、空格、\t 等</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndices">列索引</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndicesPlaceholder">0, 1</sys:String>
+  <sys:String x:Key="Loc.Plotter.ColumnIndicesTooltip">从 0 开始，逗号分隔</sys:String>
+  <sys:String x:Key="Loc.Plotter.DelimiterChannelsPlaceholder">可选，如 Pitch, Roll</sys:String>
+  <sys:String x:Key="Loc.Plotter.HeaderHex">帧头HEX</sys:String>
+  <sys:String x:Key="Loc.Plotter.HeaderHexPlaceholder">AA 55 可选</sys:String>
+  <sys:String x:Key="Loc.Plotter.FieldSpec">字段定义</sys:String>
+  <sys:String x:Key="Loc.Plotter.FieldSpecPlaceholder">名称@偏移:类型[*缩放][+偏移]，如 Temp@2:i16le*0.01, Volt@4:u16le*0.001</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfLabel">scanf 格式</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfPlaceholder">支持 %f/%lf/%d/%u/%x/%*d/%*s 与命名 %{Temp:f}</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfTooltip">C 语言 scanf 风格格式串：支持 %f/%d/%i/%u/%x/%X、%*d/%*f/%*s 跳过项与 %{通道名:f} 命名；在行内任意位置匹配，格式空白可匹配零个或多个空白字符；%i 支持十进制、0x 十六进制和 0 前缀八进制。</sys:String>
+  <sys:String x:Key="Loc.Plotter.ScanfChannelsPlaceholder">可选，依次命名各占位符（如 Temp, Volt）</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonLabel">JSON 路径</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonPlaceholder">留空自动提取最多 8 个数值字段，或写点路径如 temp, imu.pitch, ch[0]</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonTooltip">属性名包含 . 或 [] 时暂不支持；自动模式按字段名固定通道</sys:String>
+  <sys:String x:Key="Loc.Plotter.JsonChannelsPlaceholder">可选，自定义通道显示名</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPoints">显示点数</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">波形窗口显示的最近采样点数（20 ~ 4000）</sys:String>
+  <sys:String x:Key="Loc.Plotter.ShowMarkers">显示采样点</sys:String>
+  <sys:String x:Key="Loc.Plotter.ShowMarkersTooltip">在波形曲线上标记采样数据点</sys:String>
+  <sys:String x:Key="Loc.Plotter.MarkerRadius">采样点半径</sys:String>
+  <sys:String x:Key="Loc.Plotter.Scale">缩放</sys:String>
+  <sys:String x:Key="Loc.Plotter.Offset">偏移</sys:String>
+  <sys:String x:Key="Loc.Plotter.TestSample">测试样本</sys:String>
+  <sys:String x:Key="Loc.Plotter.TestSamplePlaceholder">粘贴一行串口日志或 HEX 帧实时验证提取结果…</sys:String>
+  <sys:String x:Key="Loc.Plotter.ExtractionRules">提取规则</sys:String>
+  <sys:String x:Key="Loc.Plotter.ExtractionRulesTooltip">配置波形数据提取方式与显示选项</sys:String>
+  <sys:String x:Key="Loc.Plotter.ClearWaveform">清空波形</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitterTooltip">上下拖动调整波形窗口高度（双击恢复默认高度）</sys:String>
+  <sys:String x:Key="Loc.Plotter.EmptyHint">暂无波形数据，打开「提取规则」配置数据提取方式。</sys:String>
+  <sys:String x:Key="Loc.Terminal.EmptyHint">在左侧选择串口并点击「打开串口」，或创建模拟会话体验高速收发（Ctrl+F 查找 · Ctrl+滚轮缩放字号）</sys:String>
 </ResourceDictionary>

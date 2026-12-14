@@ -1,29 +1,36 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.App.Services;
 using HaGemiSerial.Core.Plotting;
 
 namespace HaGemiSerial.App.ViewModels.Features;
 
 /// <summary>
-/// Owns user-customizable waveform extraction rules (Auto, Regex, Delimiter columns, Binary/HEX offsets)
-/// with live validation, one-click presets, and real-time sample test preview.
+/// Owns user-customizable waveform extraction rules (Auto, Regex, Delimiter columns, Binary/HEX offsets,
+/// C scanf formats and JSON paths) with live validation, one-click presets and real-time sample preview.
 /// </summary>
-public sealed partial class PlotExtractorViewModel : ViewModelBase
+public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
 {
-    public static string[] ModeOptions { get; } =
-    [
-        "智能自动 (key=val / CSV)",
-        "正则表达式 (Regex)",
-        "分隔符按列 (Delimiter)",
-        "二进制偏移 (Binary HEX)",
-        "C scanf 格式串 (scanf)",
-        "JSON 字段路径 (JSON)",
-    ];
-
-    public static int[] PointCountPresets { get; } = [50, 100, 200, 400, 600, 1200, 2000, 4000];
-
-    public event EventHandler? DisplayOptionsChanged;
+#pragma warning disable CA1822 // XAML binding requires an instance property.
+    public string[] ModeOptions => LocalizationService.IsChinese
+        ? [
+            "自动识别 (key=value / CSV)",
+            "正则表达式",
+            "分隔符按列",
+            "二进制偏移 (HEX)",
+            "C scanf 格式",
+            "JSON 字段路径",
+        ]
+        : [
+            "Auto (key=value / CSV)",
+            "Regular Expression",
+            "Delimiter Columns",
+            "Binary Offset (HEX)",
+            "C scanf Format",
+            "JSON Field Paths",
+        ];
+#pragma warning restore CA1822
 
     private readonly PlotExtractorEngine _engine;
     private readonly Action _saveSettings;
@@ -33,6 +40,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     {
         _engine = engine;
         _saveSettings = saveSettings;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         RecomputeTestPreview();
     }
 
@@ -54,6 +62,24 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     [ObservableProperty] private string _testSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
     [ObservableProperty] private string _validationError = string.Empty;
     [ObservableProperty] private string _testPreviewText = string.Empty;
+
+    public decimal? MaxPointsValue
+    {
+        get => MaxPoints;
+        set
+        {
+            if (value is not { } requested)
+            {
+                return;
+            }
+
+            var rounded = (int)Math.Clamp(decimal.Round(requested), 20m, PlotDataBuffer.MaxSamplesPerChannel);
+            if (MaxPoints != rounded)
+            {
+                MaxPoints = rounded;
+            }
+        }
+    }
 
     public bool IsAutoMode => SelectedModeIndex == (int)PlotExtractMode.Auto;
     public bool IsRegexMode => SelectedModeIndex == (int)PlotExtractMode.Regex;
@@ -89,7 +115,10 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
             OffsetText = cfg.Offset.ToString(CultureInfo.InvariantCulture);
             MaxPoints = Math.Clamp(cfg.MaxPoints <= 0 ? 600 : cfg.MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
             ShowPointMarkers = cfg.ShowPointMarkers;
-            PointMarkerRadius = Math.Clamp(cfg.PointMarkerRadius <= 0 ? 2.5 : cfg.PointMarkerRadius, 1.5, 6.5);
+            var markerRadius = double.IsFinite(cfg.PointMarkerRadius) && cfg.PointMarkerRadius > 0
+                ? cfg.PointMarkerRadius
+                : 2.5;
+            PointMarkerRadius = Math.Clamp(markerRadius, 1.5, 6.5);
         }
         finally
         {
@@ -98,7 +127,6 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
 
         NotifyModeProperties();
         ApplyAndPersist(save: false);
-        DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public PlotExtractorConfig BuildConfig()
@@ -126,7 +154,9 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
             Offset = offset,
             MaxPoints = Math.Clamp(MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel),
             ShowPointMarkers = ShowPointMarkers,
-            PointMarkerRadius = Math.Clamp(PointMarkerRadius, 1.5, 6.5),
+            PointMarkerRadius = double.IsFinite(PointMarkerRadius)
+                ? Math.Clamp(PointMarkerRadius, 1.5, 6.5)
+                : 2.5,
         };
     }
 
@@ -281,9 +311,9 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     {
         var clamped = Math.Clamp(value, 20, PlotDataBuffer.MaxSamplesPerChannel);
         if (clamped != value) { MaxPoints = clamped; return; }
+        OnPropertyChanged(nameof(MaxPointsValue));
         if (!_suppressApply)
         {
-            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
             ApplyAndPersist(save: true);
         }
     }
@@ -291,15 +321,26 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
     {
         if (!_suppressApply)
         {
-            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
             ApplyAndPersist(save: true);
         }
     }
     partial void OnPointMarkerRadiusChanged(double value)
     {
+        if (!double.IsFinite(value))
+        {
+            PointMarkerRadius = 2.5;
+            return;
+        }
+
+        var clamped = Math.Clamp(value, 1.5, 6.5);
+        if (Math.Abs(clamped - value) > 1e-6)
+        {
+            PointMarkerRadius = clamped;
+            return;
+        }
+
         if (!_suppressApply)
         {
-            DisplayOptionsChanged?.Invoke(this, EventArgs.Empty);
             ApplyAndPersist(save: true);
         }
     }
@@ -341,11 +382,22 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase
 
         if (points.Count == 0)
         {
-            TestPreviewText = "无匹配数值";
+            TestPreviewText = LocalizationService.IsChinese ? "无匹配数值" : "No matching values";
             return;
         }
 
         TestPreviewText = "→ " + string.Join("  ", points.Select(p =>
             string.Create(CultureInfo.InvariantCulture, $"{p.Name}={p.Value:G6}")));
+    }
+
+    public void Dispose()
+    {
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(object? sender, string e)
+    {
+        OnPropertyChanged(nameof(ModeOptions));
+        RecomputeTestPreview();
     }
 }

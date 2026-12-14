@@ -90,7 +90,7 @@ public sealed partial class VirtualTerminalControl : Control
     private Pen _cursorOutlinePen = new(new SolidColorBrush(Color.Parse("#569CD6")), 1.2);
     private Typeface _cachedRegularTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
     private Typeface _cachedBoldTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
-    private string _emptyStateHint = "在左侧选择串口并点击「打开串口」，或点击 Mock 体验 2~10 MB/s 实时压测（Ctrl+F 查找 · Ctrl+滚轮缩放字号）";
+    private string _emptyStateHint = string.Empty;
 
     private const double LeftPadding = 7.0;
     private const double TopPadding = 2.0;
@@ -127,10 +127,13 @@ public sealed partial class VirtualTerminalControl : Control
         }
     }
 
+    public static readonly StyledProperty<string> EmptyStateHintProperty =
+        AvaloniaProperty.Register<VirtualTerminalControl, string>(nameof(EmptyStateHint), string.Empty);
+
     public string EmptyStateHint
     {
-        get => _emptyStateHint;
-        set { _emptyStateHint = value; InvalidateVisual(); }
+        get => GetValue(EmptyStateHintProperty);
+        set => SetValue(EmptyStateHintProperty, value);
     }
 
     public bool IsHexMode
@@ -330,6 +333,11 @@ public sealed partial class VirtualTerminalControl : Control
         base.OnPropertyChanged(change);
         if (change.Property == IsFocusedProperty && _isInteractiveTerminalMode)
         {
+            InvalidateVisual();
+        }
+        else if (change.Property == EmptyStateHintProperty)
+        {
+            _emptyStateHint = change.NewValue as string ?? string.Empty;
             InvalidateVisual();
         }
     }
