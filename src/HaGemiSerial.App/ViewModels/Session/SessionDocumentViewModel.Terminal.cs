@@ -40,6 +40,14 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private bool _showTimestamp = true;
     [ObservableProperty] private bool _isLineMode = true;
     [ObservableProperty] private bool _isTerminalMode;
+
+    partial void OnIsTerminalModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsHistoryPopoverOpen = false;
+        }
+    }
     [ObservableProperty] private bool _terminalLocalEcho;
     [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private bool _isAtBottom = true;

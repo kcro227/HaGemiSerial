@@ -36,11 +36,14 @@ public sealed partial class MainWindowViewModel
             {
                 var existing = Sessions.FirstOrDefault(s =>
                     string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
-                if (existing is not null && existing.IsConnected)
+                if (existing is not null && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting))
                 {
-                    return existing == ActiveSession
-                        ? (LocalizationService.IsChinese ? "关闭串口" : "Close Port")
-                        : (LocalizationService.IsChinese ? $"切到 {picked}" : $"Focus {picked}");
+                    if (existing == ActiveSession)
+                    {
+                        return existing.OpenCloseButtonLabel;
+                    }
+
+                    return LocalizationService.IsChinese ? $"切到 {picked}" : $"Focus {picked}";
                 }
 
                 return LocalizationService.IsChinese ? "打开串口" : "Open Port";
@@ -59,10 +62,12 @@ public sealed partial class MainWindowViewModel
             {
                 var existing = Sessions.FirstOrDefault(s =>
                     string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
-                return existing is not null && existing.IsConnected && existing == ActiveSession;
+                return existing is not null
+                    && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting)
+                    && existing == ActiveSession;
             }
 
-            return SidebarSession.IsConnected;
+            return SidebarSession.IsConnected || SidebarSession.ConnectionState == SessionConnectionState.Reconnecting;
         }
     }
 
@@ -75,7 +80,9 @@ public sealed partial class MainWindowViewModel
             {
                 var existing = Sessions.FirstOrDefault(s =>
                     string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
-                return existing is not null && existing.IsConnected && existing != ActiveSession;
+                return existing is not null
+                    && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting)
+                    && existing != ActiveSession;
             }
 
             return false;
@@ -242,7 +249,7 @@ public sealed partial class MainWindowViewModel
             else
             {
                 ActivateSession(existing);
-                if (!existing.IsConnected)
+                if (!existing.IsConnected && existing.ConnectionState != SessionConnectionState.Reconnecting)
                 {
                     await existing.ToggleConnectionCommand.ExecuteAsync(null);
                 }
@@ -326,10 +333,11 @@ public sealed partial class MainWindowViewModel
             if (index < 0) AvailablePorts.Insert(i, updated[i]);
             else if (index != i) AvailablePorts.Move(index, i);
         }
+        var fallbackPort = updated.FirstOrDefault(p => !p.IsMock) ?? updated.FirstOrDefault();
         foreach (var (doc, port) in previousSelections)
         {
             var match = updated.FirstOrDefault(p => string.Equals(p.PortName, port?.PortName, StringComparison.OrdinalIgnoreCase));
-            doc.SelectedPort = match ?? (doc.IsDraft ? (physical.Count > 0 ? physical[0] : null) : port);
+            doc.SelectedPort = match ?? (doc.IsDraft ? fallbackPort : port);
         }
 
         _syncingSidebarPort = true;
@@ -339,7 +347,7 @@ public sealed partial class MainWindowViewModel
             var sidebarMatch = prevSidebarPort is not null
                 ? updated.FirstOrDefault(p => string.Equals(p.PortName, prevSidebarPort.PortName, StringComparison.OrdinalIgnoreCase))
                 : null;
-            SidebarSelectedPort = sidebarMatch ?? (physical.Count > 0 ? physical[0] : updated.FirstOrDefault());
+            SidebarSelectedPort = sidebarMatch ?? fallbackPort;
         }
         finally
         {
@@ -764,12 +772,11 @@ public sealed partial class MainWindowViewModel
                 }
                 else
                 {
-                    // Single tab in single pane: open a new draft alongside it (pre-selecting next unused port)
+                    // Single tab in single pane: open a new draft alongside it (matching drop preview side)
                     var draft = CreateDraft(PickNextAvailablePort());
                     Sessions.Add(draft);
                     newGroup.Tabs.Add(draft);
                     newGroup.ActiveTab = draft;
-                    if (placeNewFirst) placeNewFirst = false;
                 }
             }
             else

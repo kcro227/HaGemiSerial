@@ -1362,4 +1362,102 @@ public sealed class ParityBehaviorTests
             try { root.Delete(recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task ClosedLoopAuditFixes_ConfigReload_ImportSettings_LiveReconfigure_LogReset_AndAutoReplySync_Work()
+    {
+        var root = Directory.CreateTempSubdirectory("hagemi-audit-v0233-");
+        var savedEnv = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        try
+        {
+            // 1. SetDataDirectory returns true when target already has settings.json and does NOT overwrite it
+            var dirA = Path.Combine(root.FullName, "dirA");
+            var dirB = Path.Combine(root.FullName, "dirB");
+            var ptr = Path.Combine(root.FullName, "ptr.txt");
+            var storeB = new AppConfigStore(dirB);
+            storeB.Save(AppSettings.CreateDefault() with { RingBufferSizeMb = 2, ThemePreset = "VS Code Light+" });
+
+            var storeA = new AppConfigStore(dirA);
+            var hadExisting = storeA.SetDataDirectory(dirB, AppSettings.CreateDefault() with { RingBufferSizeMb = 128 }, ptr);
+            Assert.True(hadExisting);
+            var loadedB = storeA.Load();
+            Assert.Equal(2, loadedB.RingBufferSizeMb); // 1..256 clamp aligned!
+            Assert.Equal("VS Code Light+", loadedB.ThemePreset);
+
+            // 2. ImportAllSettingsFromFileAsync preserves imported layout & RingBufferSizeMb without clobbering
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", dirA);
+            var importFile = Path.Combine(root.FullName, "import.json");
+            var toImport = AppSettings.CreateDefault() with
+            {
+                RingBufferSizeMb = 3,
+                IsTxPaneHidden = true,
+                TxPaneHeight = 210,
+                LeftDrawerWidth = 340,
+                ShowTimestamp = false,
+                PortAliases = new Dictionary<string, string> { ["com16"] = "DebugMCU" },
+            };
+            await File.WriteAllTextAsync(importFile, AppConfigStore.ExportSettingsJson(toImport));
+
+            var mock1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock LB", IsMock = true };
+            await using var vm = new MainWindowViewModel([mock1]);
+            await vm.ImportAllSettingsFromFileAsync(importFile);
+            Assert.Equal(3, vm.RingBufferSizeMb);
+            Assert.True(vm.IsTxPaneHidden);
+            Assert.Equal(210, vm.TxPaneHeight);
+            Assert.Equal(340, vm.SidebarWidth);
+            Assert.True(vm.CurrentSettings.PortAliases.TryGetValue("COM16", out var alias));
+            Assert.Equal("DebugMCU", alias);
+
+            // 3. AutoReplyRule edits apply live to AutoResponderService without clicking Apply
+            vm.Protocols.AddAutoReplyRule();
+            var rule = vm.Protocols.AutoReplyRules.Last();
+            rule.UseScript = false;
+            rule.MatchPattern = "LIVE_PING";
+            rule.ReplyPayload = "LIVE_PONG";
+            var liveActions = vm.Services.AutoResponder.EvaluateRxFrame("LIVE_PING\r\n"u8);
+            Assert.Single(liveActions);
+
+            // 4. Open session -> live port settings update -> history popover closes on Terminal/Focus mode -> Stop logging clears ActiveLogFilePath
+            vm.SidebarSelectedPort = mock1;
+            await vm.SidebarToggleConnectionAsync();
+            var doc = vm.ActiveSession!;
+            Assert.True(doc.IsConnected);
+
+            doc.IsHistoryPopoverOpen = true;
+            doc.ToggleTerminalModeCommand.Execute(null);
+            Assert.True(doc.IsTerminalMode);
+            Assert.False(doc.IsHistoryPopoverOpen);
+            doc.ToggleTerminalModeCommand.Execute(null);
+
+            doc.IsHistoryPopoverOpen = true;
+            vm.ToggleFocusModeCommand.Execute(null);
+            Assert.False(doc.IsHistoryPopoverOpen);
+            vm.ToggleFocusModeCommand.Execute(null);
+
+            var log1 = Path.Combine(root.FullName, "first.log");
+            var log2 = Path.Combine(root.FullName, "second.log");
+            doc.LogFilePath = log1;
+            await doc.ToggleDiskLoggingAsync();
+            Assert.True(doc.IsLoggingToDisk);
+            Assert.Equal(log1, doc.ActiveLogFilePath);
+
+            await doc.ToggleDiskLoggingAsync();
+            Assert.False(doc.IsLoggingToDisk);
+            Assert.Equal(string.Empty, doc.ActiveLogFilePath);
+
+            doc.LogFilePath = log2;
+            Assert.Contains("second.log", doc.LogTextPathDisplay, StringComparison.OrdinalIgnoreCase);
+
+            // Live BaudRate & AutoReconnect update propagates to SerialSession settings without error
+            doc.BaudRate = 921600;
+            doc.AutoReconnect = false;
+            await Task.Delay(50);
+            Assert.Equal(string.Empty, doc.ConnectionErrorText);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", savedEnv);
+            try { root.Delete(recursive: true); } catch { }
+        }
+    }
 }

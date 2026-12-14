@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -36,16 +37,39 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
 
     [ObservableProperty] private long _autoReplyTriggerCount;
 
+    private bool _suppressRuleSync;
+
     public void LoadFrom(AppSettings settings)
     {
-        _protocolParser.UpdateRules(settings.ProtocolRules);
-        AutoReplyRules.Clear();
-        foreach (var ar in settings.AutoReplyRules)
+        _suppressRuleSync = true;
+        try
         {
-            AutoReplyRules.Add(new AutoReplyRuleItemViewModel(ar));
+            _protocolParser.UpdateRules(settings.ProtocolRules);
+            foreach (var existing in AutoReplyRules)
+            {
+                existing.PropertyChanged -= OnAutoReplyRuleItemChanged;
+            }
+            AutoReplyRules.Clear();
+            foreach (var ar in settings.AutoReplyRules)
+            {
+                var item = new AutoReplyRuleItemViewModel(ar);
+                item.PropertyChanged += OnAutoReplyRuleItemChanged;
+                AutoReplyRules.Add(item);
+            }
+        }
+        finally
+        {
+            _suppressRuleSync = false;
         }
 
         ApplyToEngine();
+    }
+
+    private void OnAutoReplyRuleItemChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_suppressRuleSync) return;
+        ApplyToEngine();
+        _saveSettings();
     }
 
     public List<AutoReplyRuleConfig> ExportAutoReplyModels() => [.. AutoReplyRules.Select(r => r.ToModel())];
@@ -88,7 +112,7 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     [RelayCommand]
     public void AddAutoReplyRule()
     {
-        AutoReplyRules.Add(new AutoReplyRuleItemViewModel(new AutoReplyRuleConfig
+        var item = new AutoReplyRuleItemViewModel(new AutoReplyRuleConfig
         {
             Name = "Script Echo Rule",
             IsEnabled = true,
@@ -98,7 +122,9 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
             UseScript = true,
             ScriptCode = "return 'OK: ' + text.trim() + '\\r\\n';",
             MaxTriggersPerSecond = 10,
-        }));
+        });
+        item.PropertyChanged += OnAutoReplyRuleItemChanged;
+        AutoReplyRules.Add(item);
 
         ApplyToEngine();
         _saveSettings();
@@ -109,6 +135,7 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     {
         if (item is not null && AutoReplyRules.Remove(item))
         {
+            item.PropertyChanged -= OnAutoReplyRuleItemChanged;
             ApplyToEngine();
             _saveSettings();
         }

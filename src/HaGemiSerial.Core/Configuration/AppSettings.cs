@@ -301,16 +301,18 @@ public sealed class AppConfigStore
         }
     }
 
-    public void SetDataDirectory(string? newDirectoryPath, AppSettings? settingsToMigrate = null, string? pointerFileOverride = null)
+    public bool SetDataDirectory(string? newDirectoryPath, AppSettings? settingsToMigrate = null, string? pointerFileOverride = null)
     {
         var trimmed = newDirectoryPath?.Trim();
         var useDefault = string.IsNullOrWhiteSpace(trimmed);
         var targetDir = useDefault ? DefaultDataDirectory : Path.GetFullPath(trimmed!);
+        bool targetHadExistingSettings;
 
         using (_fileSync.EnterScope())
         {
             Directory.CreateDirectory(targetDir);
             var targetSettingsPath = Path.Combine(targetDir, "settings.json");
+            targetHadExistingSettings = File.Exists(targetSettingsPath);
 
             if (!_hasExplicitOverride || pointerFileOverride is not null)
             {
@@ -332,10 +334,12 @@ public sealed class AppConfigStore
             _settingsPath = targetSettingsPath;
         }
 
-        if (settingsToMigrate is not null && !File.Exists(_settingsPath))
+        if (settingsToMigrate is not null && !targetHadExistingSettings)
         {
             Save(settingsToMigrate);
         }
+
+        return targetHadExistingSettings;
     }
 
     public AppSettings Load()
@@ -547,13 +551,13 @@ public sealed class AppConfigStore
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
             TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 9.0, 36.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
-            RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 4, 1024),
+            RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 1, 256),
             LeftDrawerWidth = Math.Clamp(settings.LeftDrawerWidth, 200.0, 620.0),
             TxPaneHeight = Math.Clamp(settings.TxPaneHeight, 64.0, 480.0),
             WindowWidth = Math.Clamp(settings.WindowWidth, 1024.0, 7680.0),
             WindowHeight = Math.Clamp(settings.WindowHeight, 640.0, 4320.0),
             SendHistoryLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500),
-            PortAliases = settings.PortAliases ?? [],
+            PortAliases = new Dictionary<string, string>(settings.PortAliases ?? [], StringComparer.OrdinalIgnoreCase),
             DefaultPortSettings = settings.DefaultPortSettings ?? new SerialPortSettings(),
             DefaultFramingOptions = framing,
             HighlightRuleGroups = groups,

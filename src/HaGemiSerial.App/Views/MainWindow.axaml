@@ -116,6 +116,7 @@
 
               <!-- Active Session RX Controls (operates strictly on the focused pane's RX area) -->
               <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
+                          IsEnabled="{Binding HasTerminal}"
                           Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                 <StackPanel IsVisible="{Binding !IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                   <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center">

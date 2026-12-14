@@ -59,6 +59,7 @@ public sealed partial class VirtualTerminalControl : Control
     private Encoding _encoding = Encoding.UTF8;
     private bool _enableAnsiColors = true;
     private bool _showGapMarker = true;
+    private bool _showFramingReason = true;
     private bool _showDeltaTime;
     private bool _wordWrap;
     private bool _filterOnlyMatching;
@@ -119,6 +120,7 @@ public sealed partial class VirtualTerminalControl : Control
                 _isSelecting = false;
                 _selAnchor = (-1, -1);
                 _selActive = (-1, -1);
+                SelectionSummaryChanged?.Invoke(this, null);
                 SyncVtScreenSize();
                 RefreshFromBuffer(force: true);
             }
@@ -185,7 +187,8 @@ public sealed partial class VirtualTerminalControl : Control
         string txMark,
         string rxMark,
         bool showDeltaTime = false,
-        bool wordWrap = false)
+        bool wordWrap = false,
+        bool showFramingReason = true)
     {
         _encodingName = encodingName ?? "utf8";
         _encoding = TimestampFormatter.ResolveEncoding(_encodingName);
@@ -194,6 +197,7 @@ public sealed partial class VirtualTerminalControl : Control
         _timestampFormat = timestampFormat ?? "hmsms";
         _timestampCustomTemplate = timestampCustomTemplate ?? "%h:%m:%s.%f";
         _showGapMarker = showGapMarker;
+        _showFramingReason = showFramingReason;
         _showDeltaTime = showDeltaTime;
         _wordWrap = wordWrap;
         _filterOnlyMatching = filterOnlyMatching;
@@ -237,7 +241,7 @@ public sealed partial class VirtualTerminalControl : Control
         _terminalFontFamily = Services.ThemeService.ResolveTerminalFontFamily(fontFamily);
         _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
         _cachedBoldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
-        _terminalFontSize = Math.Clamp(fontSize, 9.0, 28.0);
+        _terminalFontSize = Math.Clamp(fontSize, 8.0, 32.0);
         _metricsDirty = true;
 
         _bgBrush = GetCachedBrush(bgHex, isDark ? "#1E1E1E" : "#FFFFFF");

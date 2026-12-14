@@ -202,7 +202,8 @@ public partial class EditorGroupView : UserControl
                 s.TxMark,
                 s.RxMark,
                 s.ShowDeltaTime,
-                s.WordWrap);
+                s.WordWrap,
+                s.ShowFramingReason);
         }
     }
 
@@ -421,6 +422,11 @@ public partial class EditorGroupView : UserControl
             if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             {
                 _activeSession.SearchPreviousCommand.Execute(null);
+            }
+            else if (string.Equals(TerminalControl.SearchQuery, _activeSession.SearchQuery, StringComparison.Ordinal)
+                     && TerminalControl.SearchMatchCount > 0)
+            {
+                _activeSession.SearchNextCommand.Execute(null);
             }
             else
             {

@@ -66,11 +66,20 @@ public sealed partial class VirtualTerminalControl
             : -1;
 
         var y = startY;
+        long prevRenderedTicks = 0;
         for (var row = firstRow; row <= lastRow; row++)
         {
             if (y > bounds.Height) break;
-            if (!TryGetFormattedParts(row, out var tsText, out var markText, out var rawBody, out var record)) continue;
+            if (!TryGetFormattedParts(row, out var tsText, out var markText, out var rawBody, out var record, out var endedWithNewline)) continue;
             if (record.Direction == FrameDirection.Tx && !_showTxInRx && !_isInteractiveTerminalMode) continue;
+
+            // Subtle gap marker when consecutive frames are separated by >= 250ms
+            if (_showGapMarker && prevRenderedTicks > 0 && record.TimestampTicks > prevRenderedTicks
+                && (record.TimestampTicks - prevRenderedTicks) * 1000.0 / Stopwatch.Frequency >= 250.0)
+            {
+                context.FillRectangle(_gutterBrush, new Rect(LeftPadding, Math.Round(y), Math.Max(0, bounds.Width - LeftPadding * 2), 0.75));
+            }
+            prevRenderedTicks = record.TimestampTicks;
 
             var hasAnsi = _enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(rawBody);
             string plainBody;
@@ -244,6 +253,13 @@ public sealed partial class VirtualTerminalControl
                 }
             }
 
+            if (_showFramingReason && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
+            {
+                var reasonTag = endedWithNewline ? " ↵" : " ·";
+                var reasonFt = new FormattedText(reasonTag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, Math.Max(9.0, _terminalFontSize - 2.0), _gutterBrush);
+                context.DrawText(reasonFt, new Point(Math.Round(cx + 2), Math.Round(y + (_lineHeight - reasonFt.Height) * 0.5)));
+            }
+
             if (_isInteractiveTerminalMode && row == totalLines - 1)
             {
                 DrawTerminalCursor(context, Math.Min(cx, bounds.Width - Math.Max(8, _charWidth) - 4), y);
@@ -280,6 +296,11 @@ public sealed partial class VirtualTerminalControl
         var rowCount = Math.Max(1, lastRow - firstRow + 1);
         _terminalScreen.SnapshotViewport(firstRow, rowCount, _vtSnapshot, out _, out var cursorAbsRow, out var cursorCol);
 
+        var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
+        var activeSearchRow = _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
+            ? _searchMatches[_currentSearchMatchIdx]
+            : -1;
+
         var y = startY;
         for (var idx = 0; idx < _vtSnapshot.Count; idx++)
         {
@@ -287,6 +308,20 @@ public sealed partial class VirtualTerminalControl
 
             var absRow = firstRow + idx;
             var cells = _vtSnapshot[idx];
+            if (hasSearch)
+            {
+                var rowPlain = Vt100ScreenBuffer.RowToTrimmedString(cells);
+                var hitIdx = rowPlain.IndexOf(_searchQuery, 0, StringComparison.OrdinalIgnoreCase);
+                while (hitIdx >= 0)
+                {
+                    var mx = LeftPadding + hitIdx * _charWidth;
+                    if (mx > bounds.Width) break;
+                    var mw = _searchQuery.Length * _charWidth;
+                    var mBrush = absRow == activeSearchRow ? _activeSearchMatchBrush : _searchMatchBrush;
+                    context.FillRectangle(mBrush, new Rect(mx, y + 1, mw, _lineHeight - 2));
+                    hitIdx = rowPlain.IndexOf(_searchQuery, hitIdx + _searchQuery.Length, StringComparison.OrdinalIgnoreCase);
+                }
+            }
             var lastNonSpace = cells.Length - 1;
             while (lastNonSpace >= 0 && cells[lastNonSpace].Glyph == ' ' && cells[lastNonSpace].BackgroundHex is null)
             {
@@ -428,12 +463,16 @@ public sealed partial class VirtualTerminalControl
         return cx + width;
     }
 
-    private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record)
+    private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record) =>
+        TryGetFormattedParts(logicalIndex, out tsText, out markText, out bodyText, out record, out _);
+
+    private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record, out bool endedWithNewline)
     {
         tsText = string.Empty;
         markText = string.Empty;
         bodyText = string.Empty;
         record = default;
+        endedWithNewline = false;
         if (_ringBuffer is null) return false;
 
         var ok = _isPaused
@@ -473,6 +512,7 @@ public sealed partial class VirtualTerminalControl
         }
 
         var payload = _copyScratch.AsSpan(0, copied);
+        endedWithNewline = payload.Length > 0 && (payload[^1] == '\n' || payload[^1] == '\r');
         if (_isHexMode && !_isInteractiveTerminalMode && record.Direction != FrameDirection.System)
         {
             bodyText = PayloadCodec.ToSpacedHex(payload, 512);

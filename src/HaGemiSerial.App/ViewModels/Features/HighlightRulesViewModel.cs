@@ -433,13 +433,18 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
     public void MoveHighlightRuleUp(HighlightRuleItemViewModel? item)
     {
         if (item is null) return;
-        var idx = FlatRules.IndexOf(item);
-        if (idx > 0)
+        foreach (var g in RuleGroups)
         {
-            FlatRules.Move(idx, idx - 1);
-            RecomputePriorities();
-            ApplyToEngine();
-            _saveSettings();
+            var gIdx = g.Rules.IndexOf(item);
+            if (gIdx > 0)
+            {
+                g.Rules.Move(gIdx, gIdx - 1);
+                SyncFlatRules();
+                RecomputePriorities();
+                ApplyToEngine();
+                _saveSettings();
+                return;
+            }
         }
     }
 
@@ -447,13 +452,18 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
     public void MoveHighlightRuleDown(HighlightRuleItemViewModel? item)
     {
         if (item is null) return;
-        var idx = FlatRules.IndexOf(item);
-        if (idx >= 0 && idx < FlatRules.Count - 1)
+        foreach (var g in RuleGroups)
         {
-            FlatRules.Move(idx, idx + 1);
-            RecomputePriorities();
-            ApplyToEngine();
-            _saveSettings();
+            var gIdx = g.Rules.IndexOf(item);
+            if (gIdx >= 0 && gIdx < g.Rules.Count - 1)
+            {
+                g.Rules.Move(gIdx, gIdx + 1);
+                SyncFlatRules();
+                RecomputePriorities();
+                ApplyToEngine();
+                _saveSettings();
+                return;
+            }
         }
     }
 

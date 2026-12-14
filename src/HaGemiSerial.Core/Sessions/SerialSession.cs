@@ -294,6 +294,7 @@ public sealed class SerialSession : IAsyncDisposable
 
     public async Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
     {
+        _settings = _settings with { DtrEnable = enabled };
         if (_transport is { IsOpen: true } transport)
         {
             await transport.SetDtrAsync(enabled, cancellationToken).ConfigureAwait(false);
@@ -302,9 +303,20 @@ public sealed class SerialSession : IAsyncDisposable
 
     public async Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default)
     {
+        _settings = _settings with { RtsEnable = enabled };
         if (_transport is { IsOpen: true } transport)
         {
             await transport.SetRtsAsync(enabled, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task UpdatePortSettingsAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        if (_transport is { IsOpen: true } transport)
+        {
+            await transport.ReconfigureAsync(settings, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -495,7 +507,7 @@ public sealed class SerialSession : IAsyncDisposable
             TxBytesPerSecond: txRate,
             ConnectedDuration: connectedDuration,
             State: state,
-            IsLoggingToDisk: writer is not null,
+            IsLoggingToDisk: writer is { IsFaulted: false },
             LoggedBytes: writer?.TotalBytesWritten ?? 0);
     }
 

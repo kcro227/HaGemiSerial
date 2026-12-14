@@ -88,15 +88,21 @@ public sealed partial class SessionDocumentViewModel
     [RelayCommand]
     public async Task ToggleDiskLoggingAsync()
     {
-        if (IsDraft) return;
+        if (IsDraft)
+        {
+            LogErrorText = "请先打开串口再开始记录";
+            return;
+        }
         LogErrorText = string.Empty;
         if (IsLoggingToDisk)
         {
             await Session.StopDiskLoggingAsync();
             IsLoggingToDisk = false;
             IsLoggingPaused = false;
+            ActiveLogFilePath = string.Empty;
             LoggedSkippedBytesText = "0 B";
             LoggedDroppedChunks = 0;
+            NotifyLogPathProperties();
             return;
         }
 
@@ -106,46 +112,55 @@ public sealed partial class SessionDocumentViewModel
             return;
         }
 
-        var targetPath = EffectiveLogBasePath;
-        var dir = Path.GetDirectoryName(targetPath);
-        if (string.IsNullOrWhiteSpace(dir))
+        try
         {
-            dir = string.IsNullOrWhiteSpace(LogDirectory)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
-                : LogDirectory;
-        }
-        else
-        {
-            LogDirectory = dir;
-        }
+            var targetPath = EffectiveLogBasePath;
+            var dir = Path.GetDirectoryName(targetPath);
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                dir = string.IsNullOrWhiteSpace(LogDirectory)
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaGemiSerialLogs")
+                    : LogDirectory;
+            }
+            else
+            {
+                LogDirectory = dir;
+            }
 
-        var filePrefix = Path.GetFileNameWithoutExtension(targetPath);
-        if (string.IsNullOrWhiteSpace(filePrefix))
-        {
-            filePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial";
+            var filePrefix = Path.GetFileNameWithoutExtension(targetPath);
+            if (string.IsNullOrWhiteSpace(filePrefix))
+            {
+                filePrefix = SelectedPort?.PortName.Replace(" ", "_") ?? "serial";
+            }
+
+            var (rawPath, textPath, displayPath) = LogPathDeriver.DerivePaths(targetPath, LogWriteRaw, LogWriteText, LogWriteDisplay);
+            var textFormat = LogTextFormatIndex == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText;
+
+            Session.StartDiskLogging(new LogWriterOptions
+            {
+                DirectoryPath = dir,
+                FilePrefix = filePrefix,
+                Format = LogWriteText ? textFormat : LogFileFormat.RawBinary,
+                RawFilePath = rawPath,
+                TextFilePath = textPath,
+                DisplayFilePath = displayPath,
+                TextFormat = textFormat,
+                AppendMode = LogAppendMode,
+                StreamBufferBytes = 128 * 1024,
+                FlushIntervalMs = 200,
+                MaxFileSizeBytes = LogMaxFileSizeMb <= 0 ? long.MaxValue : LogMaxFileSizeMb * 1024L * 1024L,
+            });
+            ActiveLogFilePath = targetPath;
+            IsLoggingToDisk = true;
+            IsLoggingPaused = false;
+            NotifyLogPathProperties();
         }
-
-        var (rawPath, textPath, displayPath) = LogPathDeriver.DerivePaths(targetPath, LogWriteRaw, LogWriteText, LogWriteDisplay);
-        var textFormat = LogTextFormatIndex == 1 ? LogFileFormat.FormattedHex : LogFileFormat.FormattedText;
-
-        Session.StartDiskLogging(new LogWriterOptions
+        catch (Exception ex)
         {
-            DirectoryPath = dir,
-            FilePrefix = filePrefix,
-            Format = LogWriteText ? textFormat : LogFileFormat.RawBinary,
-            RawFilePath = rawPath,
-            TextFilePath = textPath,
-            DisplayFilePath = displayPath,
-            TextFormat = textFormat,
-            AppendMode = LogAppendMode,
-            StreamBufferBytes = 128 * 1024,
-            FlushIntervalMs = 200,
-            MaxFileSizeBytes = LogMaxFileSizeMb <= 0 ? long.MaxValue : LogMaxFileSizeMb * 1024L * 1024L,
-        });
-        ActiveLogFilePath = targetPath;
-        IsLoggingToDisk = true;
-        IsLoggingPaused = false;
-        NotifyLogPathProperties();
+            IsLoggingToDisk = false;
+            ActiveLogFilePath = string.Empty;
+            LogErrorText = $"启动日志记录失败：{ex.Message}";
+        }
     }
 
     [RelayCommand]

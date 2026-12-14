@@ -206,8 +206,8 @@ public static class SerialFileTransferEngine
 
         if (isYModem)
         {
-            // Final empty block 0 terminates YModem batch
-            var nextC = await ReadSingleControlByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            // Final empty block 0 terminates YModem batch (skip stray CR/LF/duplicate ACK bytes)
+            var nextC = await WaitForHandshakeByteAsync(transport, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
             if (nextC is CharC or NAK)
             {
                 var emptyHeader = new byte[128];

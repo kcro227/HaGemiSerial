@@ -104,7 +104,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         // Compose extensible RX frame processing pipeline
         var processors = new List<ISessionFrameProcessor>
         {
-            new ProtocolParserFrameProcessor(_services.ProtocolParser, Protocols.OnParsedFrameReceived),
+            new ProtocolParserFrameProcessor(
+                _services.ProtocolParser,
+                Protocols.OnParsedFrameReceived,
+                () => PlotExtractorPanel.IsAutoMode),
             new PlotterTextFrameProcessor(_plotExtractorEngine),
             new AutoResponderFrameProcessor(_services.AutoResponder),
         };
@@ -648,11 +651,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 return;
             }
 
-            _services.ConfigStore.SetDataDirectory(picked, _settings);
+            var hadExisting = _services.ConfigStore.SetDataDirectory(picked, _settings);
+            if (hadExisting)
+            {
+                ApplyFullSettingsSnapshot(_services.ConfigStore.Load(), saveAfter: false);
+            }
+
             OnPropertyChanged(nameof(DataDirectoryPath));
             OnPropertyChanged(nameof(SettingsFilePath));
-            Appearance.SettingsStatusMessage = $"配置目录已切换至 {DataDirectoryPath}";
-            ShowToast($"配置目录已设为：{DataDirectoryPath}", ToastKind.Success);
+            Appearance.SettingsStatusMessage = hadExisting
+                ? $"已切换配置目录并加载已有配置：{DataDirectoryPath}"
+                : $"配置目录已切换并迁移当前配置：{DataDirectoryPath}";
+            ShowToast(Appearance.SettingsStatusMessage, ToastKind.Success);
         }
         catch (Exception ex)
         {
@@ -665,11 +675,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         try
         {
-            _services.ConfigStore.SetDataDirectory(null, _settings);
+            var hadExisting = _services.ConfigStore.SetDataDirectory(null, _settings);
+            if (hadExisting)
+            {
+                ApplyFullSettingsSnapshot(_services.ConfigStore.Load(), saveAfter: false);
+            }
+
             OnPropertyChanged(nameof(DataDirectoryPath));
             OnPropertyChanged(nameof(SettingsFilePath));
-            Appearance.SettingsStatusMessage = $"已恢复默认配置目录：{DataDirectoryPath}";
-            ShowToast("已恢复默认配置目录", ToastKind.Info);
+            Appearance.SettingsStatusMessage = hadExisting
+                ? $"已恢复默认配置目录并加载原有配置：{DataDirectoryPath}"
+                : $"已恢复默认配置目录：{DataDirectoryPath}";
+            ShowToast(Appearance.SettingsStatusMessage, ToastKind.Info);
         }
         catch (Exception ex)
         {
@@ -691,6 +708,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public void ToggleFocusMode()
     {
         IsFocusMode = !IsFocusMode;
+        if (IsFocusMode)
+        {
+            foreach (var s in Sessions) s.IsHistoryPopoverOpen = false;
+            if (_idleDraft is not null) _idleDraft.IsHistoryPopoverOpen = false;
+        }
         ShowToast(IsFocusMode ? "专注接收模式（按 F11 或 Esc 退出）" : "已退出专注模式");
     }
 
@@ -770,11 +792,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         var json = await File.ReadAllTextAsync(filePath);
         var imported = AppConfigStore.ImportSettingsJson(json);
+        ApplyFullSettingsSnapshot(imported, saveAfter: true);
 
+        Appearance.SettingsStatusMessage = $"已导入配置：{Path.GetFileName(filePath)}";
+        ShowToast(Appearance.SettingsStatusMessage, ToastKind.Success);
+    }
+
+    private void ApplyFullSettingsSnapshot(AppSettings imported, bool saveAfter)
+    {
         _isApplyingSettings = true;
         try
         {
             _settings = imported;
+            LocalizationService.ApplyLanguage(imported.Language);
+            ApplicationTitle = GetApplicationTitle(imported.Language);
+
+            SidebarWidth = Math.Clamp(imported.LeftDrawerWidth, 190.0, 620.0);
+            IsLeftDrawerOpen = imported.IsLeftDrawerOpen;
+            TxPaneHeight = Math.Clamp(imported.TxPaneHeight, 52.0, 480.0);
+            IsTxPaneCollapsed = imported.IsTxPaneCollapsed;
+            IsTxPaneHidden = imported.IsTxPaneHidden;
+            IsFocusMode = imported.IsFocusMode;
+            _savedWindowWidth = Math.Clamp(imported.WindowWidth, 820.0, 3840.0);
+            _savedWindowHeight = Math.Clamp(imported.WindowHeight, 480.0, 2160.0);
+            _savedWindowMaximized = imported.IsWindowMaximized;
+
             Appearance.LoadFrom(imported, initializeFonts: false);
             Display.LoadFrom(imported);
 
@@ -785,20 +827,37 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             PlotExtractorPanel.LoadFrom(imported.PlotExtractor);
             Protocols.LoadFrom(imported);
             Highlights.LoadFrom(imported);
+
+            foreach (var s in Sessions)
+            {
+                s.ShowTimestamp = imported.ShowTimestamp;
+                s.TxBodyHeight = TxPaneHeight;
+                s.IsTxCollapsed = IsTxPaneCollapsed;
+                s.IsTxHidden = IsTxPaneHidden;
+            }
+
+            if (_idleDraft is not null)
+            {
+                _idleDraft.ShowTimestamp = imported.ShowTimestamp;
+                _idleDraft.TxBodyHeight = TxPaneHeight;
+                _idleDraft.IsTxCollapsed = IsTxPaneCollapsed;
+                _idleDraft.IsTxHidden = IsTxPaneHidden;
+            }
         }
         finally
         {
             _isApplyingSettings = false;
         }
 
+        NotifySharedTxProperties();
         SyncSessionRefreshMode();
         Highlights.ApplyToEngine();
         ApplyAndNotifyTheme();
         RefreshAvailablePorts();
-        SaveSettingsQuietly();
-
-        Appearance.SettingsStatusMessage = $"已导入配置：{Path.GetFileName(filePath)}";
-        ShowToast(Appearance.SettingsStatusMessage, ToastKind.Success);
+        if (saveAfter)
+        {
+            SaveSettingsQuietly();
+        }
     }
 
     private void RegisterBuiltInPaletteCommands()
@@ -806,7 +865,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         CommandPalette.Clear();
         CommandPalette.RegisterRange(
         [
-            new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarSession.ToggleConnectionCommand.Execute(null)),
+            new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarToggleConnectionCommand.Execute(null)),
             new("连接：刷新端口列表 (Refresh Ports)", "", RefreshAvailablePorts),
             new("连接：新建串口标签页 (New Session)", "Ctrl+N", AddNewSession),
             new("布局：向右拆分新分栏 (Split Right)", "", SplitFocusedPaneRight),
@@ -825,8 +884,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(+1)),
             new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(-1)),
             new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
-            new("发送：显示 / 隐藏发送区 (Toggle Send Panel)", "Ctrl+J", () => ActiveSession?.ToggleTxHiddenCommand.Execute(null)),
-            new("发送：精简折叠 / 展开发送区卡片", "", () => ActiveSession?.ToggleTxCollapsedCommand.Execute(null)),
+            new("发送：显示 / 隐藏发送区 (Toggle Send Panel)", "Ctrl+J", () => { if (!IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false } s) s.ToggleTxHiddenCommand.Execute(null); }),
+            new("发送：精简折叠 / 展开发送区卡片", "", () => { if (!IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false } s) s.ToggleTxCollapsedCommand.Execute(null); }),
             new("外观：切换深色 / 浅色主题 (Toggle Theme)", "", ToggleTheme),
             new("外观：全局设置与自定义背景图片 (Settings & Wallpaper)", "", () => SelectActivity(nameof(SidebarActivity.Settings))),
             new("语言：切换中文 / English (Switch Language)", "", ToggleLanguage),

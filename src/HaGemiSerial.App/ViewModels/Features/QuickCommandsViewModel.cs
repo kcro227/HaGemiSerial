@@ -246,18 +246,18 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public async Task SendAllFilteredQuickCommandsAsync()
     {
+        if (IsSequenceRunning)
+        {
+            CancelQuickCommandSequence();
+            return;
+        }
+
         var active = _getActiveSession();
         if (active is null || !active.IsConnected)
         {
             _toastService.Show(
                 LocalizationService.IsChinese ? "串口未打开，无法发送" : "Port is not open, cannot send",
                 ToastKind.Error);
-            return;
-        }
-
-        if (IsSequenceRunning)
-        {
-            CancelQuickCommandSequence();
             return;
         }
 
@@ -301,13 +301,25 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
                 if (!string.IsNullOrEmpty(keyword))
                 {
                     waitTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var rollingLock = new Lock();
+                    var rollingBuf = new StringBuilder(Math.Max(256, keyword.Length * 4));
+                    var maxKeep = Math.Max(2048, keyword.Length * 4);
                     handler = (payload, slices, direction) =>
                     {
                         if (direction != FrameDirection.Rx || payload.Length == 0 || waitTcs.Task.IsCompleted) return;
-                        var text = Encoding.UTF8.GetString(payload);
-                        if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                        var chunk = Encoding.UTF8.GetString(payload);
+                        using (rollingLock.EnterScope())
                         {
-                            waitTcs.TrySetResult(true);
+                            rollingBuf.Append(chunk);
+                            if (rollingBuf.Length > maxKeep)
+                            {
+                                rollingBuf.Remove(0, rollingBuf.Length - maxKeep);
+                            }
+
+                            if (rollingBuf.ToString().Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                            {
+                                waitTcs.TrySetResult(true);
+                            }
                         }
                     };
                     session.FramesBatchProcessed += handler;
@@ -322,6 +334,11 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
                         item.LineEnding,
                         item.ChecksumMode,
                         recordHistory: true);
+                    if (!string.IsNullOrWhiteSpace(targetDoc.SendErrorText))
+                    {
+                        _toastService.Show($"步骤 {i + 1} 发送失败：{targetDoc.SendErrorText}", ToastKind.Error);
+                        return;
+                    }
                     if (waitTcs is not null)
                     {
                         SequenceStatusText = $"[{i + 1}/{items.Length}] 等待 \"{keyword}\" ({item.WaitTimeoutMs}ms)...";

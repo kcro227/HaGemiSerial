@@ -19,6 +19,7 @@ public interface ISerialTransport : IAsyncDisposable
     Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default);
     Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default);
     Task PurgeAsync(CancellationToken cancellationToken = default);
+    Task ReconfigureAsync(SerialPortSettings settings, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public interface ISerialDeviceEnumerator

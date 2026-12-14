@@ -28,6 +28,18 @@ internal static class GlobalShortcutRouter
                 return true;
             }
 
+            if (vm.ActiveSession is { IsHistoryPopoverOpen: true } histSession)
+            {
+                histSession.IsHistoryPopoverOpen = false;
+                return true;
+            }
+
+            if (vm.ActiveSession is { IsFindBarOpen: true } findSession)
+            {
+                findSession.CloseFindBarCommand.Execute(null);
+                return true;
+            }
+
             if (vm.IsFocusMode)
             {
                 vm.ToggleFocusModeCommand.Execute(null);
@@ -52,14 +64,20 @@ internal static class GlobalShortcutRouter
                 return true;
             }
 
-            if (e.Key is Key.D0 or Key.NumPad0)
+            if (vm.IsCommandPaletteOpen)
+            {
+                return false;
+            }
+
+            var noExtraMods = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0;
+
+            if (noExtraMods && e.Key is Key.D0 or Key.NumPad0)
             {
                 vm.ResetTerminalFontSize();
                 return true;
             }
 
-            if ((e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0
-                && e.Key >= Key.D1 && e.Key <= Key.D9)
+            if (noExtraMods && e.Key >= Key.D1 && e.Key <= Key.D9)
             {
                 return vm.SelectTabByIndex(e.Key - Key.D1);
             }
@@ -70,51 +88,54 @@ internal static class GlobalShortcutRouter
                 return true;
             }
 
-            if (e.Key == Key.PageUp)
+            if (noExtraMods && e.Key == Key.PageUp)
             {
                 vm.CycleActiveTab(-1);
                 return true;
             }
 
-            if (e.Key == Key.PageDown)
+            if (noExtraMods && e.Key == Key.PageDown)
             {
                 vm.CycleActiveTab(+1);
                 return true;
             }
 
-            switch (e.Key)
+            if (noExtraMods)
             {
-                case Key.B:
-                    vm.ToggleSidebarCommand.Execute(null);
-                    return true;
-                case Key.F:
-                    vm.ActiveSession?.OpenFindBarCommand.Execute(null);
-                    return true;
-                case Key.J:
-                    if (!vm.IsFocusMode && vm.ActiveSession is { IsDraft: false, IsTerminalMode: false } activeTxSession)
-                    {
-                        activeTxSession.ToggleTxHiddenCommand.Execute(null);
+                switch (e.Key)
+                {
+                    case Key.B:
+                        vm.ToggleSidebarCommand.Execute(null);
                         return true;
-                    }
-                    break;
-                case Key.M:
-                    vm.ActiveSession?.InsertBookmarkCommand.Execute(null);
-                    return true;
-                case Key.N:
-                    vm.AddNewSessionCommand.Execute(null);
-                    return true;
-                case Key.S:
-                    saveActiveRx();
-                    return true;
-                case Key.W:
-                    vm.ActiveSession?.CloseSessionCommand.Execute(null);
-                    return true;
+                    case Key.F:
+                        vm.ActiveSession?.OpenFindBarCommand.Execute(null);
+                        return true;
+                    case Key.J:
+                        if (!vm.IsFocusMode && vm.ActiveSession is { IsDraft: false, IsTerminalMode: false } activeTxSession)
+                        {
+                            activeTxSession.ToggleTxHiddenCommand.Execute(null);
+                            return true;
+                        }
+                        break;
+                    case Key.M:
+                        vm.ActiveSession?.InsertBookmarkCommand.Execute(null);
+                        return true;
+                    case Key.N:
+                        vm.AddNewSessionCommand.Execute(null);
+                        return true;
+                    case Key.S:
+                        saveActiveRx();
+                        return true;
+                    case Key.W:
+                        vm.ActiveSession?.CloseSessionCommand.Execute(null);
+                        return true;
+                }
             }
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key == Key.O)
+        if (!vm.IsCommandPaletteOpen && e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.O)
         {
-            vm.ActiveSession?.ToggleConnectionCommand.Execute(null);
+            vm.SidebarToggleConnectionCommand.Execute(null);
             return true;
         }
 

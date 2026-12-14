@@ -74,36 +74,62 @@ public sealed partial class VirtualTerminalControl
         _searchMatches.Clear();
         _currentSearchMatchIdx = -1;
 
-        if (string.IsNullOrWhiteSpace(_searchQuery) || _ringBuffer is null)
+        if (string.IsNullOrWhiteSpace(_searchQuery) || (_ringBuffer is null && _terminalScreen is null))
         {
             InvalidateVisual();
             return (0, 0, false);
         }
 
-        var rb = _ringBuffer;
         var needle = _searchQuery;
-        var isHex = _isHexMode;
-        var stripAnsi = _enableAnsiColors && !isHex;
-        var enc = _encoding;
-        var isPaused = _isPaused;
-        var frozenFirstSeq = _frozenFirstSeq;
-        var total = GetEffectiveTotalLines();
-
         List<int> hits;
         try
         {
-            hits = await Task.Run(() => TerminalSearchEngine.SearchRingBuffer(
-                rb,
-                needle,
-                isHex,
-                stripAnsi,
-                enc,
-                isPaused,
-                frozenFirstSeq,
-                total,
-                maxScanRows: 250_000,
-                span => PayloadCodec.ToSpacedHex(span),
-                ct), ct);
+            if (_isInteractiveTerminalMode && _terminalScreen is { } vt)
+            {
+                hits = await Task.Run(() =>
+                {
+                    var vtTotal = vt.GetTotalLineCount();
+                    var rows = new List<TerminalCell[]>(vtTotal);
+                    vt.SnapshotViewport(0, vtTotal, rows, out _, out _, out _);
+                    var found = new List<int>();
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (Vt100ScreenBuffer.RowToTrimmedString(rows[i]).Contains(needle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            found.Add(i);
+                        }
+                    }
+
+                    return found;
+                }, ct);
+            }
+            else if (_ringBuffer is { } rb)
+            {
+                var isHex = _isHexMode;
+                var stripAnsi = _enableAnsiColors && !isHex;
+                var enc = _encoding;
+                var isPaused = _isPaused;
+                var frozenFirstSeq = _frozenFirstSeq;
+                var total = GetEffectiveTotalLines();
+
+                hits = await Task.Run(() => TerminalSearchEngine.SearchRingBuffer(
+                    rb,
+                    needle,
+                    isHex,
+                    stripAnsi,
+                    enc,
+                    isPaused,
+                    frozenFirstSeq,
+                    total,
+                    maxScanRows: 250_000,
+                    span => PayloadCodec.ToSpacedHex(span),
+                    ct), ct);
+            }
+            else
+            {
+                hits = [];
+            }
         }
         catch (OperationCanceledException)
         {
@@ -153,15 +179,21 @@ public sealed partial class VirtualTerminalControl
         var encoding = _encoding;
         var isHex = _isHexMode;
         var showTs = _showTimestamp;
+        var showDelta = _showDeltaTime;
         var tsFmt = _timestampFormat;
         var tsTpl = _timestampCustomTemplate;
         var showTxInRx = _showTxInRx;
         var rxMark = _rxMark;
         var txMark = _txMark;
+        var isPaused = _isPaused;
+        var frozenFirstSeq = _frozenFirstSeq;
+        var frozenCount = _frozenLineCount;
+        var filterOnlyMatching = _filterOnlyMatching;
+        var highlightEngine = _highlightEngine;
 
         return Task.Run(() =>
         {
-            var total = buffer.GetStats().Count;
+            var total = isPaused ? frozenCount : buffer.GetStats().Count;
             if (total == 0) return string.Empty;
 
             var start = Math.Max(0, total - maxLines);
@@ -169,33 +201,22 @@ public sealed partial class VirtualTerminalControl
             var localBuf = new byte[8192];
             var localAnsiRuns = new List<AnsiSegment>(8);
             var localAnsiPlain = new StringBuilder(256);
+            var localHighlights = new List<HaGemiSerial.Core.Highlighting.HighlightSpan>(4);
+            long prevTicks = 0;
 
             for (var i = start; i < total; i++)
             {
-                if (!buffer.TryCopyFrame(i, localBuf, out var rec, out var copied)) continue;
+                var ok = isPaused
+                    ? buffer.TryCopyFrameBySequence(frozenFirstSeq + i, localBuf, out var rec, out var copied)
+                    : buffer.TryCopyFrame(i, localBuf, out rec, out copied);
+                if (!ok) continue;
                 if (!showTxInRx && rec.Direction == FrameDirection.Tx) continue;
 
-                if (showTs && tsFmt != "none")
-                {
-                    var deltaSec = (rec.TimestampTicks - AnchorTicks) / (double)Stopwatch.Frequency;
-                    var localDt = AnchorUtc.AddSeconds(deltaSec).ToLocalTime();
-                    var ts = TimestampFormatter.FormatTimestamp(localDt, tsFmt, tsTpl);
-                    if (!string.IsNullOrEmpty(ts)) sb.Append(ts).Append(' ');
-                }
-
-                if (rec.Direction == FrameDirection.Rx && !string.IsNullOrEmpty(rxMark))
-                {
-                    sb.Append(rxMark).Append(' ');
-                }
-                else if (rec.Direction == FrameDirection.Tx && !string.IsNullOrEmpty(txMark))
-                {
-                    sb.Append(txMark).Append(' ');
-                }
-
                 var payload = localBuf.AsSpan(0, copied);
+                string bodyLine;
                 if (isHex && rec.Direction != FrameDirection.System)
                 {
-                    sb.AppendLine(PayloadCodec.ToSpacedHex(payload, 512));
+                    bodyLine = PayloadCodec.ToSpacedHex(payload, 512);
                 }
                 else
                 {
@@ -209,18 +230,55 @@ public sealed partial class VirtualTerminalControl
                             localAnsiRuns.Clear();
                             localAnsiPlain.Clear();
                             AnsiParser.ParseLine(decoded, localAnsiRuns, localAnsiPlain);
-                            sb.Append(localAnsiPlain).AppendLine();
+                            bodyLine = localAnsiPlain.ToString();
                         }
                         else
                         {
-                            sb.AppendLine(decoded);
+                            bodyLine = decoded;
                         }
                     }
                     else
                     {
-                        sb.AppendLine();
+                        bodyLine = string.Empty;
                     }
                 }
+
+                if (highlightEngine is not null && rec.Direction != FrameDirection.Tx && rec.Direction != FrameDirection.System)
+                {
+                    localHighlights.Clear();
+                    highlightEngine.EvaluateLine(bodyLine, localHighlights, out var wholeRule, out var filteredOut);
+                    if (filteredOut) continue;
+                    if (filterOnlyMatching && highlightEngine.ActiveRuleCount > 0 && wholeRule is null && localHighlights.Count == 0)
+                    {
+                        continue;
+                    }
+                }
+
+                if (showTs && tsFmt != "none")
+                {
+                    var deltaSec = (rec.TimestampTicks - AnchorTicks) / (double)Stopwatch.Frequency;
+                    var localDt = AnchorUtc.AddSeconds(deltaSec).ToLocalTime();
+                    var ts = TimestampFormatter.FormatTimestamp(localDt, tsFmt, tsTpl);
+                    if (!string.IsNullOrEmpty(ts)) sb.Append(ts).Append(' ');
+                }
+
+                if (showDelta && prevTicks > 0 && rec.TimestampTicks >= prevTicks)
+                {
+                    var dtMs = (rec.TimestampTicks - prevTicks) * 1000.0 / Stopwatch.Frequency;
+                    sb.Append(dtMs >= 1000.0 ? $"+{dtMs / 1000.0:F2}s " : $"+{dtMs:F1}ms ");
+                }
+                prevTicks = rec.TimestampTicks;
+
+                if (rec.Direction == FrameDirection.Rx && !string.IsNullOrEmpty(rxMark))
+                {
+                    sb.Append(rxMark).Append(' ');
+                }
+                else if (rec.Direction == FrameDirection.Tx && !string.IsNullOrEmpty(txMark))
+                {
+                    sb.Append(txMark).Append(' ');
+                }
+
+                sb.AppendLine(bodyLine);
             }
 
             return sb.ToString();

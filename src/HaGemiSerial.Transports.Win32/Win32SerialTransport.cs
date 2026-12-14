@@ -512,6 +512,33 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
+    public Task ReconfigureAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!TryEnterControlIo(out var handle))
+        {
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            ConfigureDcb(handle, settings);
+            Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
+            if (settings.FlowControl != SerialFlowControl.RtsCts)
+            {
+                Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+            }
+
+            _currentSettings = settings;
+            RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            ExitIo();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);

@@ -12,7 +12,8 @@ namespace HaGemiSerial.App.Services;
 /// </summary>
 public sealed class ProtocolParserFrameProcessor(
     ProtocolParserEngine parser,
-    Action<ParsedFrameResult> onParsedFrame) : ISessionFrameProcessor
+    Action<ParsedFrameResult> onParsedFrame,
+    Func<bool>? shouldFeedPlotter = null) : ISessionFrameProcessor
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
@@ -23,7 +24,7 @@ public sealed class ProtocolParserFrameProcessor(
 
         onParsedFrame(parsed);
 
-        if (context.IsPlotterOpen)
+        if (context.IsPlotterOpen && (shouldFeedPlotter?.Invoke() ?? true))
         {
             foreach (var f in parsed.Fields)
             {

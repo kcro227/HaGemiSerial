@@ -288,15 +288,16 @@ public sealed partial class VirtualTerminalControl
 
     private static byte[]? MapVtKeySequence(Key key, KeyModifiers modifiers)
     {
-        if (modifiers.HasFlag(KeyModifiers.Control))
+        if (modifiers == KeyModifiers.Control)
         {
-            return key switch
+            if (key is Key.A or Key.B or Key.D or Key.E or Key.G or Key.H or Key.K or Key.L
+                or Key.N or Key.O or Key.P or Key.Q or Key.R or Key.S or Key.T or Key.U
+                or Key.W or Key.X or Key.Y or Key.Z)
             {
-                Key.D => [0x04],
-                Key.L => [0x0C],
-                Key.Z => [0x1A],
-                _ => null,
-            };
+                return [(byte)(key - Key.A + 1)];
+            }
+
+            return null;
         }
 
         return key switch

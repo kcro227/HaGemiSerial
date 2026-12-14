@@ -296,6 +296,19 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnBackgroundImagePathChanged(string value)
     {
         if (_suppressNotifications) return;
+        _suppressNotifications = true;
+        try
+        {
+            BackgroundImageCropX = 0.0;
+            BackgroundImageCropY = 0.0;
+            BackgroundImageCropW = 1.0;
+            BackgroundImageCropH = 1.0;
+        }
+        finally
+        {
+            _suppressNotifications = false;
+        }
+        OnPropertyChanged(nameof(BackgroundImageCropSummary));
         ReloadBackgroundImage(notifyOnFailure: true);
         _applyTheme();
         _saveSettings();
@@ -344,9 +357,9 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     }
 
     partial void OnPanelGlassOpacityChanged(double value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnUiFontFamilyChanged(string value) { if (!_suppressNotifications) _applyTheme(); }
-    partial void OnTerminalFontFamilyChanged(string value) { if (!_suppressNotifications) _applyTheme(); }
-    partial void OnTerminalFontSizeChanged(double value) { if (!_suppressNotifications) _applyTerminalStyle(); }
+    partial void OnUiFontFamilyChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    partial void OnTerminalFontFamilyChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    partial void OnTerminalFontSizeChanged(double value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
 
     [RelayCommand]
     public void ToggleTheme() => IsDarkTheme = !IsDarkTheme;

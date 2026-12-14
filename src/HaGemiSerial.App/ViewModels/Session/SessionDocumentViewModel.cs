@@ -278,9 +278,12 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         : (LocalizationService.IsChinese ? $"将以 {SelectedPort.PortName} {ParamsSummary} 打开（参数在左侧）"
             : $"Open {SelectedPort.PortName} {ParamsSummary} (parameters in the sidebar)");
 
-    public string OpenCloseButtonLabel => IsConnected
-        ? (LocalizationService.IsChinese ? "关闭串口" : "Close Port")
-        : (LocalizationService.IsChinese ? "打开串口" : "Open Port");
+    public string OpenCloseButtonLabel => ConnectionState switch
+    {
+        SessionConnectionState.Connected => LocalizationService.IsChinese ? "关闭串口" : "Close Port",
+        SessionConnectionState.Reconnecting => LocalizationService.IsChinese ? "取消重连" : "Cancel Reconnect",
+        _ => LocalizationService.IsChinese ? "打开串口" : "Open Port",
+    };
 
     partial void OnSelectedBaudPresetChanged(string value)
     {
@@ -324,18 +327,44 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         UpdateTitleAndSummaries();
     }
 
-    partial void OnBaudRateChanged(int value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
-    partial void OnDataBitsChanged(int value) { OnPropertyChanged(nameof(DraftDataBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
-    partial void OnParityChanged(SerialParity value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
-    partial void OnStopBitsChanged(SerialStopBits value) { OnPropertyChanged(nameof(DraftStopBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); }
+    partial void OnBaudRateChanged(int value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); ApplyPortSettingsLive(); }
+    partial void OnDataBitsChanged(int value) { OnPropertyChanged(nameof(DraftDataBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); ApplyPortSettingsLive(); }
+    partial void OnParityChanged(SerialParity value) { UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); ApplyPortSettingsLive(); }
+    partial void OnStopBitsChanged(SerialStopBits value) { OnPropertyChanged(nameof(DraftStopBits)); UpdateTitleAndSummaries(); SettingsModified?.Invoke(this, EventArgs.Empty); ApplyPortSettingsLive(); }
     partial void OnFlowControlChanged(SerialFlowControl value)
     {
         OnPropertyChanged(nameof(IsRtsManualControlEnabled));
         UpdateTitleAndSummaries();
         SettingsModified?.Invoke(this, EventArgs.Empty);
+        ApplyPortSettingsLive();
     }
     partial void OnAutoOpenOnStartupChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
-    partial void OnAutoReconnectChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
+    partial void OnAutoReconnectChanged(bool value)
+    {
+        SettingsModified?.Invoke(this, EventArgs.Empty);
+        ApplyPortSettingsLive();
+    }
+
+    private void ApplyPortSettingsLive()
+    {
+        if (!_session.IsValueCreated) return;
+        if (!IsConnected && ConnectionState != SessionConnectionState.Reconnecting) return;
+        var updated = BuildCurrentSettings();
+        _ = UpdatePortSettingsSafeAsync(updated);
+    }
+
+    private async Task UpdatePortSettingsSafeAsync(SerialPortSettings settings)
+    {
+        try
+        {
+            await Session.UpdatePortSettingsAsync(settings).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => ConnectionErrorText = string.Empty);
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() => ConnectionErrorText = $"实时更新串口参数失败：{ex.Message}");
+        }
+    }
     partial void OnMockPresetChanged(MockThroughputPreset value) => UpdateTitleAndSummaries();
     partial void OnFramingModeChanged(FramingMode value) => ApplyFramingLive();
     partial void OnFramingTimeoutMsChanged(int value) => ApplyFramingLive();
@@ -381,6 +410,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         if (IsConnected || ConnectionState == SessionConnectionState.Reconnecting)
         {
             StopLoopSend();
+            CancelFileTransfer();
             await Session.DisconnectAsync();
             UpdateConnectionState(Session.State);
             return;
@@ -429,6 +459,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
         DroppedFrames = st.DroppedFrames;
         DurationText = IsConnected ? DisplayFormatters.FormatDuration(st.ConnectedDuration) : "—";
+        var wasLogging = IsLoggingToDisk;
         IsLoggingToDisk = st.IsLoggingToDisk;
         LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
         if (st.IsLoggingToDisk)
@@ -440,6 +471,16 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
             if (!string.IsNullOrEmpty(logErr))
             {
                 LogErrorText = $"记录写入异常：{logErr}";
+            }
+        }
+        else if (wasLogging)
+        {
+            IsLoggingPaused = false;
+            ActiveLogFilePath = string.Empty;
+            var logErr = Session.LogLastError;
+            if (!string.IsNullOrEmpty(logErr))
+            {
+                LogErrorText = $"记录写入失败已自动停止：{logErr}";
             }
         }
     }
@@ -564,12 +605,17 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     {
         if (_session.IsValueCreated) Session.UpdateFraming(BuildFramingOptions());
         UpdateTitleAndSummaries();
+        SettingsModified?.Invoke(this, EventArgs.Empty);
     }
 
     private void UpdateConnectionState(SessionConnectionState state)
     {
         ConnectionState = state;
         IsConnected = state == SessionConnectionState.Connected;
+        if (!IsConnected && IsLoopSending)
+        {
+            StopLoopSend();
+        }
         ToggleConnectionCommand.NotifyCanExecuteChanged();
         StatusDotBrush = state switch
         {
