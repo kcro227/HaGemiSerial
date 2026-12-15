@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Logging;
 
 namespace HaGemiSerial.App.ViewModels;
@@ -22,6 +23,8 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private string _loggedBytesText = "0 B";
     [ObservableProperty] private string _loggedSkippedBytesText = "0 B";
     [ObservableProperty] private long _loggedDroppedChunks;
+    [ObservableProperty] private long _loggedDisplayLines;
+    [ObservableProperty] private string _logDurationText = DisplayFormatters.FormatDuration(TimeSpan.Zero);
     [ObservableProperty] private string _logErrorText = string.Empty;
     [ObservableProperty] private string _activeLogFilePath = string.Empty;
 
@@ -102,6 +105,9 @@ public sealed partial class SessionDocumentViewModel
             ActiveLogFilePath = string.Empty;
             LoggedSkippedBytesText = "0 B";
             LoggedDroppedChunks = 0;
+            LoggedBytesText = "0 B";
+            LoggedDisplayLines = 0;
+            LogDurationText = DisplayFormatters.FormatDuration(TimeSpan.Zero);
             NotifyLogPathProperties();
             return;
         }

@@ -462,6 +462,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         var wasLogging = IsLoggingToDisk;
         IsLoggingToDisk = st.IsLoggingToDisk;
         LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
+        LoggedDisplayLines = st.LoggedDisplayLines;
+        LogDurationText = DisplayFormatters.FormatDuration(st.LoggingDuration);
         if (st.IsLoggingToDisk)
         {
             IsLoggingPaused = Session.IsLoggingPaused;

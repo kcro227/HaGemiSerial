@@ -160,12 +160,12 @@
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{DynamicResource Loc.Rec.Duration}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBlock Grid.Column="1" Text="{Binding DurationText}" FontFamily="{DynamicResource Font.Terminal}"
+              <TextBlock Grid.Column="1" Text="{Binding LogDurationText}" FontFamily="{DynamicResource Font.Terminal}"
                          FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{DynamicResource Loc.Rec.DisplayLines}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBlock Grid.Column="1" Text="{Binding LineCount}" FontFamily="{DynamicResource Font.Terminal}"
+              <TextBlock Grid.Column="1" Text="{Binding LoggedDisplayLines}" FontFamily="{DynamicResource Font.Terminal}"
                          FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
             </Grid>
           </StackPanel>

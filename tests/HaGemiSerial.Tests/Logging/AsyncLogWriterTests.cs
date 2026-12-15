@@ -54,4 +54,42 @@ public sealed class AsyncLogWriterTests
             }
         }
     }
+
+    [Fact]
+    public async Task MultiStreamLog_StatsCountPayloadOnceAndDisplayLines()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"HaGemiSerial_LogStats_{Guid.NewGuid():N}");
+        try
+        {
+            var basePath = Path.Combine(dir, "rec.log");
+            var (raw, text, display) = LogPathDeriver.DerivePaths(basePath, true, true, true);
+            var options = new LogWriterOptions
+            {
+                DirectoryPath = dir,
+                RawFilePath = raw,
+                TextFilePath = text,
+                DisplayFilePath = display,
+                TextFormat = LogFileFormat.FormattedText,
+                FlushIntervalMs = 50,
+            };
+
+            await using var writer = new AsyncLogWriter(options);
+            Assert.True(writer.TryEnqueue("a\nb\n"u8, FrameDirection.Rx)); // 4 bytes, 2 lines
+            Assert.True(writer.TryEnqueue("tail"u8, FrameDirection.Tx));   // 4 bytes, 1 line (newline appended)
+            await writer.DisposeAsync();
+
+            // Payload counted once even though three files were written.
+            Assert.Equal(8, writer.PayloadBytesWritten);
+            Assert.True(writer.TotalBytesWritten > writer.PayloadBytesWritten);
+            Assert.Equal(3, writer.DisplayLinesWritten);
+            Assert.True(writer.Elapsed > TimeSpan.Zero);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
 }

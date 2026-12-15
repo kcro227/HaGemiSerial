@@ -21,6 +21,8 @@ public readonly record struct SessionThroughputSnapshot(
     TimeSpan ConnectedDuration,
     SessionConnectionState State,
     bool IsLoggingToDisk,
-    long LoggedBytes);
+    long LoggedBytes,
+    long LoggedDisplayLines = 0,
+    TimeSpan LoggingDuration = default);
 
 public readonly record struct FrameSlice(int Offset, int Length, long TimestampTicks);

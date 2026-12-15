@@ -508,7 +508,9 @@ public sealed class SerialSession : IAsyncDisposable
             ConnectedDuration: connectedDuration,
             State: state,
             IsLoggingToDisk: writer is { IsFaulted: false },
-            LoggedBytes: writer?.TotalBytesWritten ?? 0);
+            LoggedBytes: writer?.PayloadBytesWritten ?? 0,
+            LoggedDisplayLines: writer?.DisplayLinesWritten ?? 0,
+            LoggingDuration: writer?.Elapsed ?? TimeSpan.Zero);
     }
 
     public async ValueTask DisposeAsync()

@@ -189,7 +189,11 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     private readonly RotatingTarget? _textTarget;
     private readonly RotatingTarget? _displayTarget;
 
+    private readonly long _startedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+
     private long _totalBytesWritten;
+    private long _payloadBytesWritten;
+    private long _displayLinesWritten;
     private long _totalChunksWritten;
     private long _droppedChunks;
     private long _skippedBytes;
@@ -265,7 +269,17 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             TaskScheduler.Default).Unwrap();
     }
 
+    /// <summary>Sum of bytes physically written across all enabled output files (raw + text + display).</summary>
     public long TotalBytesWritten => Volatile.Read(ref _totalBytesWritten);
+
+    /// <summary>Serial payload bytes persisted to disk, counted once per chunk regardless of how many outputs are enabled.</summary>
+    public long PayloadBytesWritten => Volatile.Read(ref _payloadBytesWritten);
+
+    /// <summary>Lines written to the .display.txt output (0 when display output is disabled).</summary>
+    public long DisplayLinesWritten => Volatile.Read(ref _displayLinesWritten);
+
+    /// <summary>Wall time since this recording started (keeps counting while paused).</summary>
+    public TimeSpan Elapsed => System.Diagnostics.Stopwatch.GetElapsedTime(_startedTimestamp);
     public long TotalChunksWritten => Volatile.Read(ref _totalChunksWritten);
     public long DroppedChunks => Volatile.Read(ref _droppedChunks);
     public long SkippedBytes => Volatile.Read(ref _skippedBytes);
@@ -513,16 +527,30 @@ public sealed class AsyncLogWriter : IAsyncDisposable
                 writtenThisChunk += await WriteFormattedChunkAsync(
                     _displayTarget, chunk, localTime, dirTag, useHex,
                     includePrefix: true, formatBuffer).ConfigureAwait(false);
+                Interlocked.Add(ref _displayLinesWritten, CountFormattedLines(chunk.Buffer.AsSpan(0, chunk.Length), useHex));
             }
         }
 
         if (writtenThisChunk > 0)
         {
             Interlocked.Add(ref _totalBytesWritten, writtenThisChunk);
+            Interlocked.Add(ref _payloadBytesWritten, chunk.Length);
         }
     }
 
     private static ReadOnlySpan<byte> HexAsciiBytes => "0123456789ABCDEF"u8;
+
+    // Mirrors WriteFormattedChunkAsync: HEX emits one line per chunk; text keeps payload newlines and appends one if missing.
+    private static long CountFormattedLines(ReadOnlySpan<byte> payload, bool useHex)
+    {
+        if (useHex)
+        {
+            return 1;
+        }
+
+        var lines = (long)payload.Count((byte)'\n');
+        return payload.Length == 0 || payload[^1] != (byte)'\n' ? lines + 1 : lines;
+    }
 
     private static int WritePrefixAscii(Span<byte> dest, DateTime localTime, string dirTag)
     {
