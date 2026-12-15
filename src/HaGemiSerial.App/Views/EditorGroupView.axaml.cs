@@ -16,6 +16,7 @@ public partial class EditorGroupView : UserControl
 {
     private EditorGroupViewModel? _groupVm;
     private SessionDocumentViewModel? _activeSession;
+    private WaveformDocumentViewModel? _activeWaveform;
     private bool _updatingScrollBar;
     internal bool IsReparenting { get; set; }
 
@@ -30,8 +31,8 @@ public partial class EditorGroupView : UserControl
             this,
             () => _groupVm,
             () => MainVm);
-        // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, ScrollBar,
-        // ComboBox, Button, etc.) immediately activates this split pane as the focused RX & TX target!
+        // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, SerialPlotterControl,
+        // ScrollBar, ComboBox, Button, etc.) immediately activates this split pane as the focused target!
         AddHandler(PointerPressedEvent, OnPanePointerPressedTunnel, RoutingStrategies.Tunnel);
         GotFocus += OnPaneGotFocus;
         DataContextChanged += OnDataContextChanged;
@@ -40,9 +41,11 @@ public partial class EditorGroupView : UserControl
         TerminalControl.TextCopied += OnTerminalTextCopied;
         TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
         TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
+        PlotterControl.ViewportChanged += OnPlotterViewportChanged;
     }
 
     public void FocusTerminal() => TerminalControl.Focus();
+
     public void ResetTerminalFontSize()
     {
         if (MainVm is { } mainVm)
@@ -90,20 +93,31 @@ public partial class EditorGroupView : UserControl
         {
             _groupVm.PropertyChanged += OnGroupPropertyChanged;
         }
-        AttachActiveSession(_groupVm?.ActiveTab);
+
+        AttachActiveDocument(_groupVm?.ActiveTab);
     }
 
     private void OnGroupPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(EditorGroupViewModel.ActiveTab) && _groupVm is not null)
         {
-            AttachActiveSession(_groupVm.ActiveTab);
+            AttachActiveDocument(_groupVm.ActiveTab);
         }
+    }
+
+    private void AttachActiveDocument(WorkspaceDocumentViewModel? doc)
+    {
+        AttachActiveSession(doc as SessionDocumentViewModel);
+        AttachActiveWaveform(doc as WaveformDocumentViewModel);
     }
 
     private void AttachActiveSession(SessionDocumentViewModel? session)
     {
-        CancelPlotterDrag(persist: true);
+        if (ReferenceEquals(_activeSession, session))
+        {
+            return;
+        }
+
         if (_activeSession is not null)
         {
             _activeSession.PropertyChanged -= OnSessionPropertyChanged;
@@ -116,7 +130,6 @@ public partial class EditorGroupView : UserControl
 
         _activeSession = session;
         TerminalControl.Attach(null, null);
-        PlotterControl.Attach(null);
         if (_activeSession is null)
         {
             return;
@@ -132,10 +145,38 @@ public partial class EditorGroupView : UserControl
         if (_activeSession.HasTerminal)
         {
             TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
-            PlotterControl.Attach(_activeSession.PlotData);
         }
+
         SyncTerminalFlags();
         ApplyTerminalTheme();
+    }
+
+    private void AttachActiveWaveform(WaveformDocumentViewModel? waveform)
+    {
+        if (ReferenceEquals(_activeWaveform, waveform))
+        {
+            return;
+        }
+
+        if (_activeWaveform is not null)
+        {
+            _activeWaveform.RequestPlotRefresh -= OnWaveformPlotRefresh;
+            _activeWaveform.RequestResetView -= OnWaveformResetView;
+            _activeWaveform.RequestFollowLatest -= OnWaveformFollowLatest;
+        }
+
+        _activeWaveform = waveform;
+        if (_activeWaveform is null)
+        {
+            PlotterControl.Attach(null);
+            return;
+        }
+
+        _activeWaveform.RequestPlotRefresh += OnWaveformPlotRefresh;
+        _activeWaveform.RequestResetView += OnWaveformResetView;
+        _activeWaveform.RequestFollowLatest += OnWaveformFollowLatest;
+        PlotterControl.Attach(_activeWaveform.PlotData);
+        PlotterControl.Refresh(force: true);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -147,7 +188,7 @@ public partial class EditorGroupView : UserControl
         {
             _groupVm = group;
             _groupVm.PropertyChanged += OnGroupPropertyChanged;
-            AttachActiveSession(_groupVm.ActiveTab);
+            AttachActiveDocument(_groupVm.ActiveTab);
         }
 
         ApplyTerminalTheme();
@@ -155,7 +196,6 @@ public partial class EditorGroupView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        CancelPlotterDrag(persist: true);
         if (IsReparenting)
         {
             base.OnDetachedFromVisualTree(e);
@@ -170,17 +210,9 @@ public partial class EditorGroupView : UserControl
             _groupVm = null;
         }
 
-        AttachActiveSession(null);
+        AttachActiveDocument(null);
         base.OnDetachedFromVisualTree(e);
     }
-
-    private const double MinTerminalHeight = 120.0;
-    private bool _isDraggingPlotterSplitter;
-    private SessionDocumentViewModel? _plotterDragSession;
-    private IPointer? _plotterDragPointer;
-    private double _plotterDragStartScreenY;
-    private double _plotterDragStartHeight;
-    private double _plotterDragMaxHeight = 560.0;
 
     private void OnThemeUpdated(object? sender, EventArgs e) => ApplyTerminalTheme();
 
@@ -242,7 +274,6 @@ public partial class EditorGroupView : UserControl
         {
             case nameof(SessionDocumentViewModel.HasTerminal) when _activeSession.HasTerminal:
                 TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
-                PlotterControl.Attach(_activeSession.PlotData);
                 break;
             case nameof(SessionDocumentViewModel.IsHexDisplay):
                 TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
@@ -292,12 +323,42 @@ public partial class EditorGroupView : UserControl
     }
 
     private void OnVmJumpToBottom(object? sender, EventArgs e) => TerminalControl.JumpToBottom();
-    private void OnVmTerminalRefresh(object? sender, EventArgs e)
+    private void OnVmTerminalRefresh(object? sender, EventArgs e) => TerminalControl.RefreshFromBuffer();
+    private void OnWaveformPlotRefresh(object? sender, EventArgs e) => PlotterControl.Refresh();
+    private void OnWaveformResetView(object? sender, EventArgs e) => PlotterControl.ResetView();
+    private void OnWaveformFollowLatest(object? sender, EventArgs e) => PlotterControl.FollowLatest();
+
+    private void OnPlotterViewportChanged(object? sender, PlotViewportState state) =>
+        _activeWaveform?.UpdateViewportState(state);
+
+    private void OnWaveformConfigureClick(object? sender, RoutedEventArgs e)
     {
-        TerminalControl.RefreshFromBuffer();
-        if (_activeSession?.IsPlotterOpen == true)
+        if (MainVm is not { } mainVm)
         {
-            PlotterControl.Refresh();
+            return;
+        }
+
+        if (_activeWaveform is not null)
+        {
+            mainVm.ActivateWaveform(_activeWaveform);
+        }
+
+        mainVm.ActiveActivity = SidebarActivity.Waveform;
+        mainVm.IsLeftDrawerOpen = true;
+    }
+
+    private async void OnTabToggleConnectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: SessionDocumentViewModel session })
+        {
+            try
+            {
+                await session.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+            catch (Exception ex)
+            {
+                MainVm?.ShowToast($"串口操作失败: {ex.Message}", ToastKind.Error);
+            }
         }
     }
 
@@ -460,95 +521,6 @@ public partial class EditorGroupView : UserControl
     }
 
     private void OnResetFontSizeClick(object? sender, RoutedEventArgs e) => ResetTerminalFontSize();
-
-    private void CancelPlotterDrag(bool persist)
-    {
-        if (!_isDraggingPlotterSplitter)
-        {
-            return;
-        }
-
-        _isDraggingPlotterSplitter = false;
-        var dragged = _plotterDragSession;
-        var pointer = _plotterDragPointer;
-        _plotterDragSession = null;
-        _plotterDragPointer = null;
-
-        if (pointer is not null && Equals(pointer.Captured, PlotterDragSplitter))
-        {
-            pointer.Capture(null);
-        }
-
-        if (persist && dragged is not null)
-        {
-            MainVm?.UpdatePlotterHeight(dragged.PlotterHeight);
-        }
-    }
-
-    private void OnPlotterSplitterPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || _activeSession is null) return;
-        CancelPlotterDrag(persist: true);
-        _plotterDragSession = _activeSession;
-        _plotterDragPointer = e.Pointer;
-        _isDraggingPlotterSplitter = true;
-        _plotterDragStartScreenY = e.GetPosition(this).Y;
-        _plotterDragStartHeight = _activeSession.PlotterHeight;
-
-        var terminalHeight = TerminalPanel.Bounds.Height;
-        var extraRoom = Math.Max(0.0, terminalHeight - MinTerminalHeight);
-        _plotterDragMaxHeight = Math.Clamp(_plotterDragStartHeight + extraRoom, 90.0, 560.0);
-
-        e.Pointer.Capture(PlotterDragSplitter);
-        e.Handled = true;
-    }
-
-    private void OnPlotterSplitterPointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (!_isDraggingPlotterSplitter || _plotterDragSession is null) return;
-        var dy = e.GetPosition(this).Y - _plotterDragStartScreenY;
-        // The waveform card sits below the sash; moving the pointer down must shrink its fixed-bottom card.
-        var next = Math.Clamp(Math.Round(_plotterDragStartHeight - dy), 90.0, _plotterDragMaxHeight);
-        _plotterDragSession.PlotterHeight = next;
-        e.Handled = true;
-    }
-
-    private void OnPlotterSplitterPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!_isDraggingPlotterSplitter) return;
-        var dragged = _plotterDragSession;
-        _isDraggingPlotterSplitter = false;
-        _plotterDragSession = null;
-        _plotterDragPointer = null;
-        if (Equals(e.Pointer.Captured, PlotterDragSplitter)) e.Pointer.Capture(null);
-        if (dragged is not null)
-        {
-            MainVm?.UpdatePlotterHeight(dragged.PlotterHeight);
-        }
-        e.Handled = true;
-    }
-
-    private void OnPlotterSplitterPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
-    {
-        if (!_isDraggingPlotterSplitter) return;
-        var dragged = _plotterDragSession;
-        _isDraggingPlotterSplitter = false;
-        _plotterDragSession = null;
-        _plotterDragPointer = null;
-        if (dragged is not null)
-        {
-            MainVm?.UpdatePlotterHeight(dragged.PlotterHeight);
-        }
-    }
-
-    private void OnPlotterSplitterDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        CancelPlotterDrag(persist: true);
-        if (_activeSession is null) return;
-        _activeSession.PlotterHeight = 180.0;
-        MainVm?.UpdatePlotterHeight(180.0);
-        e.Handled = true;
-    }
 
     private async void OnCopyRxClick(object? sender, RoutedEventArgs e)
     {

@@ -68,6 +68,7 @@ public partial class ActivityBarView : UserControl
             or nameof(MainWindowViewModel.IsConnectionsTab)
             or nameof(MainWindowViewModel.IsFilesTab)
             or nameof(MainWindowViewModel.IsHighlightsTab)
+            or nameof(MainWindowViewModel.IsWaveformTab)
             or nameof(MainWindowViewModel.IsPluginsTab)
             or nameof(MainWindowViewModel.IsQuickCommandsTab)
             or nameof(MainWindowViewModel.IsSettingsTab)
@@ -95,6 +96,7 @@ public partial class ActivityBarView : UserControl
         if (_vm.IsConnectionsTab) return BtnConnections;
         if (_vm.IsFilesTab) return BtnFiles;
         if (_vm.IsHighlightsTab) return BtnHighlights;
+        if (_vm.IsWaveformTab) return BtnWaveform;
         if (_vm.IsPluginsTab) return BtnPlugins;
         if (_vm.IsQuickCommandsTab) return BtnCommands;
         if (_vm.IsAboutTab) return BtnAbout;

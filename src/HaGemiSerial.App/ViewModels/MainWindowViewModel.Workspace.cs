@@ -205,6 +205,7 @@ public sealed partial class MainWindowViewModel
         SaveSettingsQuietly();
         RefreshAvailablePorts();
         foreach (var s in Sessions) s.UpdateTitleAndSummaries();
+        RefreshWaveformDataSources();
         ShowToast(string.IsNullOrEmpty(trimmed) ? $"已清除 {port.PortName} 备注" : $"已保存备注：{port.PortName} · {trimmed}", ToastKind.Success);
     }
 
@@ -368,6 +369,8 @@ public sealed partial class MainWindowViewModel
             () => IdleDraft,
             OnGroupSelectTab,
             OnGroupAddTab,
+            OnGroupAddWaveform,
+            OnGroupSplitNewWaveform,
             OnGroupCloseTab,
             OnGroupSplitTab,
             MergeGroupAway);
@@ -425,7 +428,7 @@ public sealed partial class MainWindowViewModel
             ?? AvailablePorts.FirstOrDefault();
     }
 
-    private EditorGroupViewModel? FindGroupContaining(SessionDocumentViewModel tab)
+    private EditorGroupViewModel? FindGroupContaining(WorkspaceDocumentViewModel tab)
     {
         for (var i = 0; i < EditorGroups.Count; i++)
         {
@@ -598,7 +601,7 @@ public sealed partial class MainWindowViewModel
         if (EditorGroups.Count <= 1) return;
 
         var target = PrimaryGroup;
-        var lastMoved = ActiveSession;
+        WorkspaceDocumentViewModel? lastMoved = ActiveSession;
         for (var i = 1; i < EditorGroups.Count; i++)
         {
             var g = EditorGroups[i];
@@ -617,11 +620,23 @@ public sealed partial class MainWindowViewModel
         if (lastMoved is not null && target.Tabs.Contains(lastMoved))
         {
             target.ActiveTab = lastMoved;
-            ActiveSession = lastMoved;
+            ApplyFocusedDocument(lastMoved);
         }
 
         SyncSplitTreeState();
         ShowToast("已合并全部分栏为单栏");
+    }
+
+    private void ApplyFocusedDocument(WorkspaceDocumentViewModel? doc)
+    {
+        if (doc is SessionDocumentViewModel session)
+        {
+            ActiveSession = session;
+        }
+        else if (doc is WaveformDocumentViewModel waveform)
+        {
+            ActiveWaveform = waveform;
+        }
     }
 
     [RelayCommand]
@@ -644,12 +659,12 @@ public sealed partial class MainWindowViewModel
     {
         _focusedGroup = group;
         SyncFocusedGroupFlags();
-        if (group.ActiveTab is not null) ActiveSession = group.ActiveTab;
+        ApplyFocusedDocument(group.ActiveTab);
     }
 
     public bool SelectTabByIndex(int zeroBasedIndex)
     {
-        var tabs = _focusedGroup.Tabs.Where(t => !t.IsDraft).ToList();
+        var tabs = _focusedGroup.Tabs.Where(t => !t.IsDraftDocument).ToList();
         if (zeroBasedIndex >= 0 && zeroBasedIndex < tabs.Count)
         {
             _focusedGroup.SelectTab(tabs[zeroBasedIndex]);
@@ -694,11 +709,11 @@ public sealed partial class MainWindowViewModel
         if (moving.Count > 0)
         {
             sibling.ActiveTab = moving[^1];
-            ActiveSession = moving[^1];
+            ApplyFocusedDocument(moving[^1]);
         }
         else if (sibling.ActiveTab is not null)
         {
-            ActiveSession = sibling.ActiveTab;
+            ApplyFocusedDocument(sibling.ActiveTab);
         }
 
         _focusedGroup = sibling;
@@ -715,11 +730,11 @@ public sealed partial class MainWindowViewModel
     /// <summary>
     /// VS Code-style recursive multi-pane split or cross-pane move.
     /// Supports Center (move into target pane) and 4-way edge splits (Left/Right/Top/Bottom)
-    /// on ANY pane in the tree up to <see cref="MaxSplitPanes"/>.
+    /// on ANY pane in the tree up to <see cref="MaxSplitPanes"/> for both serial sessions and waveforms.
     /// </summary>
     public void SplitPaneByDirection(
         EditorGroupViewModel targetGroup,
-        SessionDocumentViewModel? sourceTab,
+        WorkspaceDocumentViewModel? sourceTab,
         SplitDropDirection direction)
     {
         if (direction == SplitDropDirection.None) return;
@@ -736,7 +751,7 @@ public sealed partial class MainWindowViewModel
             targetGroup.Tabs.Add(sourceTab);
             targetGroup.ActiveTab = sourceTab;
             _focusedGroup = targetGroup;
-            ActiveSession = sourceTab;
+            ApplyFocusedDocument(sourceTab);
             PruneEmptyGroupIfNeeded(sourceGroup);
             SyncSplitTreeState();
             return;
@@ -772,11 +787,21 @@ public sealed partial class MainWindowViewModel
                 }
                 else
                 {
-                    // Single tab in single pane: open a new draft alongside it (matching drop preview side)
-                    var draft = CreateDraft(PickNextAvailablePort());
-                    Sessions.Add(draft);
-                    newGroup.Tabs.Add(draft);
-                    newGroup.ActiveTab = draft;
+                    // Single tab in single pane: open a new peer draft (or waveform if dragging a waveform)
+                    if (sourceTab is WaveformDocumentViewModel)
+                    {
+                        var wf = CreateWaveformDocument();
+                        newGroup.Tabs.Add(wf);
+                        newGroup.ActiveTab = wf;
+                    }
+                    else
+                    {
+                        var draft = CreateDraft(PickNextAvailablePort());
+                        Sessions.Add(draft);
+                        newGroup.Tabs.Add(draft);
+                        newGroup.ActiveTab = draft;
+                        RefreshWaveformDataSources();
+                    }
                 }
             }
             else
@@ -812,23 +837,24 @@ public sealed partial class MainWindowViewModel
             Sessions.Add(newDraft);
             newGroup.Tabs.Add(newDraft);
             newGroup.ActiveTab = newDraft;
+            RefreshWaveformDataSources();
         }
 
         var newLeaf = new WorkspaceLeafNode(newGroup);
         RootSplitNode = InsertSiblingInTree(RootSplitNode, targetGroup, newLeaf, isVertical, placeNewFirst);
         _focusedGroup = newGroup;
-        ActiveSession = newGroup.ActiveTab ?? targetGroup.ActiveTab;
+        ApplyFocusedDocument(newGroup.ActiveTab ?? targetGroup.ActiveTab);
         SyncSplitTreeState();
     }
 
-    public void SplitOrMoveTabByDirection(SessionDocumentViewModel tab, SplitDropDirection direction)
+    public void SplitOrMoveTabByDirection(WorkspaceDocumentViewModel tab, SplitDropDirection direction)
     {
         if (direction == SplitDropDirection.None) return;
         var owner = FindGroupContaining(tab) ?? _focusedGroup;
         SplitPaneByDirection(owner, tab, direction);
     }
 
-    public void MoveOrSplitTabToPane(SessionDocumentViewModel tab, bool toSecondaryPane)
+    public void MoveOrSplitTabToPane(WorkspaceDocumentViewModel tab, bool toSecondaryPane)
     {
         if (toSecondaryPane)
         {
@@ -920,6 +946,7 @@ public sealed partial class MainWindowViewModel
             OnPropertyChanged(nameof(HasOpenedSessions));
         }
 
+        RefreshWaveformDataSources();
         ScheduleDeferredSettingsSave();
     }
 
@@ -931,13 +958,14 @@ public sealed partial class MainWindowViewModel
         _focusedGroup = targetGroup;
         SyncFocusedGroupFlags();
         ActiveSession = sessionVm;
+        RefreshWaveformDataSources();
     }
 
-    private void OnGroupSelectTab(EditorGroupViewModel group, SessionDocumentViewModel tab)
+    private void OnGroupSelectTab(EditorGroupViewModel group, WorkspaceDocumentViewModel tab)
     {
         _focusedGroup = group;
         SyncFocusedGroupFlags();
-        ActiveSession = tab;
+        ApplyFocusedDocument(tab);
     }
 
     private void OnGroupAddTab(EditorGroupViewModel group)
@@ -948,9 +976,25 @@ public sealed partial class MainWindowViewModel
         AddToGroup(draft, group);
     }
 
-    private void OnGroupCloseTab(EditorGroupViewModel group, SessionDocumentViewModel tab) => OnCloseSessionRequested(tab);
+    private void OnGroupAddWaveform(EditorGroupViewModel group) =>
+        OpenWaveformInGroup(group);
 
-    private void OnGroupSplitTab(EditorGroupViewModel sourceGroup, SessionDocumentViewModel? tab, SplitDropDirection direction) =>
+    private void OnGroupSplitNewWaveform(EditorGroupViewModel group, SplitDropDirection direction) =>
+        SplitNewWaveformFromGroup(group, direction);
+
+    private void OnGroupCloseTab(EditorGroupViewModel group, WorkspaceDocumentViewModel tab)
+    {
+        if (tab is SessionDocumentViewModel session)
+        {
+            OnCloseSessionRequested(session);
+        }
+        else if (tab is WaveformDocumentViewModel waveform)
+        {
+            OnCloseWaveformRequested(waveform);
+        }
+    }
+
+    private void OnGroupSplitTab(EditorGroupViewModel sourceGroup, WorkspaceDocumentViewModel? tab, SplitDropDirection direction) =>
         SplitPaneByDirection(sourceGroup, tab, direction);
 
     private void OnCloseSessionRequested(SessionDocumentViewModel doc)
@@ -970,13 +1014,330 @@ public sealed partial class MainWindowViewModel
 
         Sessions.Remove(doc);
         if (OpenedSessions.Remove(doc)) OnPropertyChanged(nameof(HasOpenedSessions));
+        foreach (var wf in Waveforms)
+        {
+            if (string.Equals(wf.SourceSessionId, doc.Id, StringComparison.Ordinal))
+            {
+                wf.SourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+            }
+        }
+        RefreshWaveformDataSources();
         doc.PrepareForCloseOnUiThread();
         _ = Task.Run(async () =>
         {
             try { await doc.DisposeAsync().ConfigureAwait(false); }
             catch { /* isolate background tab disposal faults */ }
         });
-        ActiveSession = _focusedGroup.ActiveTab ?? Sessions.FirstOrDefault();
+        ActiveSession = _focusedGroup.ActiveSessionTab ?? Sessions.FirstOrDefault();
+    }
+
+    // ==================== INDEPENDENT PEER WAVEFORM WORKSPACE ====================
+
+    private void RouteWaveformFrame(string sessionId, ReadOnlySpan<byte> frame)
+    {
+        var waveforms = Volatile.Read(ref _waveformSnapshot);
+        if (waveforms.Length == 0 || frame.IsEmpty)
+        {
+            return;
+        }
+
+        var activeId = Volatile.Read(ref _volatileActiveSessionId);
+        for (var i = 0; i < waveforms.Length; i++)
+        {
+            var wf = waveforms[i];
+            if (wf.ShouldReceiveFrom(sessionId, activeId))
+            {
+                wf.ProcessRxFrame(frame);
+            }
+        }
+    }
+
+    private void RouteProtocolFieldToWaveforms(string sessionId, string fieldName, double value)
+    {
+        var waveforms = Volatile.Read(ref _waveformSnapshot);
+        if (waveforms.Length == 0)
+        {
+            return;
+        }
+
+        var activeId = Volatile.Read(ref _volatileActiveSessionId);
+        for (var i = 0; i < waveforms.Length; i++)
+        {
+            var wf = waveforms[i];
+            if (wf.IsAutoExtractMode && wf.ShouldReceiveFrom(sessionId, activeId))
+            {
+                wf.FeedProtocolValue(fieldName, value);
+            }
+        }
+    }
+
+    private void SyncWaveformSnapshot()
+    {
+        Volatile.Write(ref _waveformSnapshot, [.. Waveforms]);
+        OnPropertyChanged(nameof(HasWaveforms));
+    }
+
+    private string ResolveWaveformSourceLabel(string sourceSessionId)
+    {
+        var zh = LocalizationService.IsChinese;
+        if (string.Equals(sourceSessionId, WaveformDataSourceOption.AllSessionsId, StringComparison.Ordinal))
+        {
+            return zh ? "全部串口" : "All Ports";
+        }
+
+        if (string.Equals(sourceSessionId, WaveformDataSourceOption.ActiveSessionId, StringComparison.Ordinal))
+        {
+            return zh ? "跟随焦点串口" : "Follow Active";
+        }
+
+        var match = Sessions.FirstOrDefault(s => string.Equals(s.Id, sourceSessionId, StringComparison.Ordinal));
+        if (match is not null)
+        {
+            return match.SelectedPort is { Alias.Length: > 0 } aliased
+                ? $"{aliased.PortName} ({aliased.Alias})"
+                : (match.SelectedPort?.PortName ?? match.TabDisplayLabel);
+        }
+
+        return zh ? "跟随焦点串口" : "Follow Active";
+    }
+
+    public void RefreshWaveformDataSources()
+    {
+        var zh = LocalizationService.IsChinese;
+        var desired = new List<WaveformDataSourceOption>
+        {
+            new(WaveformDataSourceOption.ActiveSessionId, zh ? "自动跟随当前焦点串口" : "Follow Focused Serial Port"),
+            new(WaveformDataSourceOption.AllSessionsId, zh ? "全部已打开串口" : "All Open Serial Ports"),
+        };
+
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            var s = Sessions[i];
+            var label = s.IsDraft
+                ? (s.SelectedPort is not null
+                    ? $"{s.SelectedPort.PortName} ({(zh ? "未打开" : "draft")})"
+                    : s.TabDisplayLabel)
+                : s.TabDisplayLabel;
+            desired.Add(new WaveformDataSourceOption(s.Id, label));
+        }
+
+        _syncingWaveformSource = true;
+        try
+        {
+            if (!WaveformDataSources.SequenceEqual(desired))
+            {
+                WaveformDataSources.Clear();
+                for (var i = 0; i < desired.Count; i++)
+                {
+                    WaveformDataSources.Add(desired[i]);
+                }
+            }
+
+            for (var i = 0; i < Waveforms.Count; i++)
+            {
+                Waveforms[i].RefreshSourceLabel();
+            }
+        }
+        finally
+        {
+            _syncingWaveformSource = false;
+        }
+
+        OnPropertyChanged(nameof(SelectedWaveformDataSource));
+    }
+
+    private WaveformDocumentViewModel CreateWaveformDocument(string? sourceSessionId = null)
+    {
+        var resolvedSource = sourceSessionId
+            ?? (ActiveSession is { HasTerminal: true } active ? active.Id : WaveformDataSourceOption.ActiveSessionId);
+        var templateCfg = (ActiveWaveform?.Extractor ?? PlotExtractorPanel).BuildConfig();
+        WaveformDocumentViewModel? created = null;
+        created = new WaveformDocumentViewModel(
+            ++_nextWaveformSeq,
+            templateCfg,
+            () =>
+            {
+                if (created is not null && ReferenceEquals(created, ActiveWaveform))
+                {
+                    ScheduleDeferredSettingsSave();
+                }
+            },
+            OnCloseWaveformRequested,
+            ResolveWaveformSourceLabel,
+            resolvedSource);
+
+        Waveforms.Add(created);
+        SyncWaveformSnapshot();
+        return created;
+    }
+
+    private WaveformDocumentViewModel OpenWaveformInGroup(EditorGroupViewModel targetGroup, string? sourceSessionId = null)
+    {
+        var wf = CreateWaveformDocument(sourceSessionId);
+        targetGroup.Tabs.Add(wf);
+        targetGroup.ActiveTab = wf;
+        _focusedGroup = targetGroup;
+        SyncFocusedGroupFlags();
+        ActiveWaveform = wf;
+        RefreshWaveformDataSources();
+        return wf;
+    }
+
+    private WaveformDocumentViewModel SplitNewWaveformFromGroup(
+        EditorGroupViewModel targetGroup,
+        SplitDropDirection direction,
+        string? sourceSessionId = null)
+    {
+        if (targetGroup.Tabs.Count == 0)
+        {
+            return OpenWaveformInGroup(targetGroup, sourceSessionId);
+        }
+
+        if (EditorGroups.Count >= MaxSplitPanes)
+        {
+            ShowToast($"最多支持 {MaxSplitPanes} 个分栏");
+            return OpenWaveformInGroup(targetGroup, sourceSessionId);
+        }
+
+        var isVertical = direction is SplitDropDirection.Top or SplitDropDirection.Bottom;
+        var placeNewFirst = direction is SplitDropDirection.Left or SplitDropDirection.Top;
+        var newGroup = CreateEditorGroup(isSecondaryPane: true);
+        var wf = CreateWaveformDocument(sourceSessionId);
+        newGroup.Tabs.Add(wf);
+        newGroup.ActiveTab = wf;
+
+        var newLeaf = new WorkspaceLeafNode(newGroup);
+        RootSplitNode = InsertSiblingInTree(RootSplitNode, targetGroup, newLeaf, isVertical, placeNewFirst);
+        _focusedGroup = newGroup;
+        ActiveWaveform = wf;
+        SyncSplitTreeState();
+        RefreshWaveformDataSources();
+        return wf;
+    }
+
+    [RelayCommand]
+    public void OpenWaveformInCurrentPane() =>
+        OpenWaveformInGroup(_focusedGroup);
+
+    [RelayCommand]
+    public void SplitWaveformRight() =>
+        SplitNewWaveformFromGroup(_focusedGroup, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitWaveformDown() =>
+        SplitNewWaveformFromGroup(_focusedGroup, SplitDropDirection.Bottom);
+
+    public WaveformDocumentViewModel AddWaveformToCurrentPane(string? sourceSessionId = null) =>
+        OpenWaveformInGroup(_focusedGroup, sourceSessionId);
+
+    public WaveformDocumentViewModel AddWaveformSplitRight(string? sourceSessionId = null) =>
+        SplitNewWaveformFromGroup(_focusedGroup, SplitDropDirection.Right, sourceSessionId);
+
+    public WaveformDocumentViewModel AddWaveformSplitDown(string? sourceSessionId = null) =>
+        SplitNewWaveformFromGroup(_focusedGroup, SplitDropDirection.Bottom, sourceSessionId);
+
+    [RelayCommand]
+    public void ActivateWaveform(WaveformDocumentViewModel? waveform)
+    {
+        if (waveform is null)
+        {
+            return;
+        }
+
+        var owner = FindGroupContaining(waveform);
+        if (owner is not null)
+        {
+            owner.ActiveTab = waveform;
+            _focusedGroup = owner;
+            SyncFocusedGroupFlags();
+        }
+
+        ActiveWaveform = waveform;
+    }
+
+    [RelayCommand]
+    public void SplitExistingWaveformRight(WaveformDocumentViewModel? waveform)
+    {
+        if (waveform is null)
+        {
+            SplitWaveformRight();
+            return;
+        }
+
+        var owner = FindGroupContaining(waveform) ?? _focusedGroup;
+        if (owner.Tabs.Count > 1)
+        {
+            SplitPaneByDirection(owner, waveform, SplitDropDirection.Right);
+        }
+        else
+        {
+            SplitNewWaveformFromGroup(owner, SplitDropDirection.Right, waveform.SourceSessionId);
+        }
+    }
+
+    [RelayCommand]
+    public void SplitExistingWaveformDown(WaveformDocumentViewModel? waveform)
+    {
+        if (waveform is null)
+        {
+            SplitWaveformDown();
+            return;
+        }
+
+        var owner = FindGroupContaining(waveform) ?? _focusedGroup;
+        if (owner.Tabs.Count > 1)
+        {
+            SplitPaneByDirection(owner, waveform, SplitDropDirection.Bottom);
+        }
+        else
+        {
+            SplitNewWaveformFromGroup(owner, SplitDropDirection.Bottom, waveform.SourceSessionId);
+        }
+    }
+
+    [RelayCommand]
+    public void CloseWaveform(WaveformDocumentViewModel? waveform)
+    {
+        if (waveform is not null)
+        {
+            OnCloseWaveformRequested(waveform);
+        }
+    }
+
+    private void OnCloseWaveformRequested(WaveformDocumentViewModel waveform)
+    {
+        var owner = FindGroupContaining(waveform);
+        if (owner is not null && owner.Tabs.Remove(waveform))
+        {
+            if (owner.ActiveTab == waveform)
+            {
+                owner.ActiveTab = owner.Tabs.LastOrDefault();
+            }
+
+            if (owner.Tabs.Count == 0 && EditorGroups.Count > 1)
+            {
+                PruneEmptyGroupIfNeeded(owner);
+                SyncSplitTreeState();
+            }
+        }
+
+        Waveforms.Remove(waveform);
+        if (Waveforms.Count == 0)
+        {
+            PlotExtractorPanel.LoadFrom(waveform.Extractor.BuildConfig());
+        }
+        SyncWaveformSnapshot();
+        waveform.Dispose();
+
+        if (ReferenceEquals(ActiveWaveform, waveform))
+        {
+            ActiveWaveform = _focusedGroup.ActiveWaveformTab ?? Waveforms.LastOrDefault();
+        }
+
+        if (_focusedGroup.ActiveSessionTab is { } focusedSession)
+        {
+            ActiveSession = focusedSession;
+        }
     }
 
     private void OnHistoryRecorded(string payload)

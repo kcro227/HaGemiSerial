@@ -322,15 +322,45 @@ public sealed partial class VirtualTerminalControl
     private void NotifySelectionSummary() =>
         SelectionSummaryChanged?.Invoke(this, SelectionInspector.Inspect(GetSelectedText(), _isHexMode, _encoding));
 
-    private (int Row, int Col) HitTestCell(Point point)
+    internal (int Row, int Col) HitTestCell(Point point)
     {
         EnsureFontMetrics();
         var total = GetEffectiveTotalLines();
         if (total == 0) return (-1, -1);
 
-        var (firstRow, _, startY) = ComputeViewportRows(total, GetVisibleLineCount(), Bounds.Height);
-        var relRow = (int)Math.Floor((point.Y - startY) / _lineHeight);
-        var row = Math.Clamp(firstRow + relRow, 0, total - 1);
+        int row;
+        if (_renderedRows.Count > 0)
+        {
+            if (point.Y < _renderedRows[0].TopY)
+            {
+                row = _renderedRows[0].Row;
+            }
+            else if (point.Y >= _renderedRows[^1].BottomY)
+            {
+                row = _renderedRows[^1].Row;
+            }
+            else
+            {
+                row = _renderedRows[^1].Row;
+                for (var i = 0; i < _renderedRows.Count; i++)
+                {
+                    var span = _renderedRows[i];
+                    if (point.Y >= span.TopY && point.Y < span.BottomY)
+                    {
+                        row = span.Row;
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            var (firstRow, _, startY) = ComputeViewportRows(total, GetVisibleLineCount(), Bounds.Height);
+            var relRow = (int)Math.Floor((point.Y - startY) / _lineHeight);
+            row = Math.Clamp(firstRow + relRow, 0, total - 1);
+        }
+
+        row = Math.Clamp(row, 0, total - 1);
         var col = Math.Max(0, (int)Math.Round((point.X - LeftPadding) / Math.Max(4.0, _charWidth)));
         return (row, col);
     }

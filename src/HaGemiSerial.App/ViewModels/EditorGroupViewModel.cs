@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -6,14 +7,16 @@ namespace HaGemiSerial.App.ViewModels;
 
 /// <summary>
 /// Represents one VS Code editor pane (group) inside the recursive split tree, owning its own
-/// tab strip, active session, RX viewport, Find bar, and bottom-docked TX send card.
+/// tab strip and hosting peer workspace documents (serial sessions and independent waveform views).
 /// </summary>
 public sealed partial class EditorGroupViewModel : ViewModelBase
 {
-    private readonly Action<EditorGroupViewModel, SessionDocumentViewModel> _onSelectTab;
+    private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel> _onSelectTab;
     private readonly Action<EditorGroupViewModel> _onNewTab;
-    private readonly Action<EditorGroupViewModel, SessionDocumentViewModel> _onCloseTab;
-    private readonly Action<EditorGroupViewModel, SessionDocumentViewModel?, SplitDropDirection> _onSplitTab;
+    private readonly Action<EditorGroupViewModel> _onNewWaveform;
+    private readonly Action<EditorGroupViewModel, SplitDropDirection> _onSplitNewWaveform;
+    private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel> _onCloseTab;
+    private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> _onSplitTab;
     private readonly Action<EditorGroupViewModel> _onMergeGroupAway;
     private readonly Func<SessionDocumentViewModel> _emptyToolbarSession;
 
@@ -21,10 +24,12 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         string groupId,
         bool isSecondaryPane,
         Func<SessionDocumentViewModel> emptyToolbarSession,
-        Action<EditorGroupViewModel, SessionDocumentViewModel> onSelectTab,
+        Action<EditorGroupViewModel, WorkspaceDocumentViewModel> onSelectTab,
         Action<EditorGroupViewModel> onNewTab,
-        Action<EditorGroupViewModel, SessionDocumentViewModel> onCloseTab,
-        Action<EditorGroupViewModel, SessionDocumentViewModel?, SplitDropDirection> onSplitTab,
+        Action<EditorGroupViewModel> onNewWaveform,
+        Action<EditorGroupViewModel, SplitDropDirection> onSplitNewWaveform,
+        Action<EditorGroupViewModel, WorkspaceDocumentViewModel> onCloseTab,
+        Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> onSplitTab,
         Action<EditorGroupViewModel> onMergeGroupAway)
     {
         GroupId = groupId;
@@ -32,6 +37,8 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _emptyToolbarSession = emptyToolbarSession;
         _onSelectTab = onSelectTab;
         _onNewTab = onNewTab;
+        _onNewWaveform = onNewWaveform;
+        _onSplitNewWaveform = onSplitNewWaveform;
         _onCloseTab = onCloseTab;
         _onSplitTab = onSplitTab;
         _onMergeGroupAway = onMergeGroupAway;
@@ -41,7 +48,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     public string GroupId { get; }
     public bool IsSecondaryPane { get; }
 
-    public ObservableCollection<SessionDocumentViewModel> Tabs { get; } = [];
+    public ObservableCollection<WorkspaceDocumentViewModel> Tabs { get; } = [];
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
     private bool _isSplitActive;
@@ -56,7 +63,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     /// <summary>
     /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.
-    /// Automatically appears when 2+ tabs exist or multi-pane split mode is active.
+    /// Automatically appears when 2+ tabs exist, multi-pane split mode is active, or a waveform view is active.
     /// </summary>
     public bool ShowTabBar => IsSplitActive || Tabs.Count > 1;
 
@@ -65,13 +72,32 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     /// </summary>
     public bool CanMergePaneAway => IsSplitActive;
 
-    public SessionDocumentViewModel ToolbarSession => ActiveTab ?? _emptyToolbarSession();
+    public SessionDocumentViewModel ToolbarSession => ActiveSessionTab ?? _emptyToolbarSession();
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ToolbarSession))]
-    private SessionDocumentViewModel? _activeTab;
+    public SessionDocumentViewModel? ActiveSessionTab => ActiveTab as SessionDocumentViewModel;
+    public WaveformDocumentViewModel? ActiveWaveformTab => ActiveTab as WaveformDocumentViewModel;
+    public bool IsActiveTabSession => ActiveTab is SessionDocumentViewModel;
+    public bool IsActiveTabDraft => ActiveTab is SessionDocumentViewModel { IsDraft: true };
+    public bool IsActiveTabTerminal => ActiveTab is SessionDocumentViewModel { HasTerminal: true };
+    public bool IsActiveTabWaveform => ActiveTab is WaveformDocumentViewModel;
 
-    partial void OnActiveTabChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ToolbarSession))]
+    [NotifyPropertyChangedFor(nameof(ActiveSessionTab))]
+    [NotifyPropertyChangedFor(nameof(ActiveWaveformTab))]
+    [NotifyPropertyChangedFor(nameof(IsActiveTabSession))]
+    [NotifyPropertyChangedFor(nameof(IsActiveTabDraft))]
+    [NotifyPropertyChangedFor(nameof(IsActiveTabTerminal))]
+    [NotifyPropertyChangedFor(nameof(IsActiveTabWaveform))]
+    private WorkspaceDocumentViewModel? _activeTab;
+
+    partial void OnActiveTabChanged(WorkspaceDocumentViewModel? oldValue, WorkspaceDocumentViewModel? newValue)
     {
+        if (oldValue is SessionDocumentViewModel oldSession)
+        {
+            oldSession.PropertyChanged -= OnActiveSessionTabPropertyChanged;
+        }
+
         if (oldValue is not null)
         {
             oldValue.IsActiveTab = false;
@@ -81,10 +107,24 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         {
             newValue.IsActiveTab = true;
         }
+
+        if (newValue is SessionDocumentViewModel newSession)
+        {
+            newSession.PropertyChanged += OnActiveSessionTabPropertyChanged;
+        }
+    }
+
+    private void OnActiveSessionTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SessionDocumentViewModel.IsDraft) or nameof(SessionDocumentViewModel.HasTerminal))
+        {
+            OnPropertyChanged(nameof(IsActiveTabDraft));
+            OnPropertyChanged(nameof(IsActiveTabTerminal));
+        }
     }
 
     [RelayCommand]
-    public void SelectTab(SessionDocumentViewModel? tab)
+    public void SelectTab(WorkspaceDocumentViewModel? tab)
     {
         if (tab is null)
         {
@@ -99,7 +139,16 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     public void AddTab() => _onNewTab(this);
 
     [RelayCommand]
-    public void CloseTab(SessionDocumentViewModel? tab)
+    public void AddWaveformTab() => _onNewWaveform(this);
+
+    [RelayCommand]
+    public void SplitNewWaveformRight() => _onSplitNewWaveform(this, SplitDropDirection.Right);
+
+    [RelayCommand]
+    public void SplitNewWaveformDown() => _onSplitNewWaveform(this, SplitDropDirection.Bottom);
+
+    [RelayCommand]
+    public void CloseTab(WorkspaceDocumentViewModel? tab)
     {
         if (tab is not null)
         {
@@ -108,11 +157,11 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    public void SplitTabRight(SessionDocumentViewModel? tab) =>
+    public void SplitTabRight(WorkspaceDocumentViewModel? tab) =>
         _onSplitTab(this, tab, SplitDropDirection.Right);
 
     [RelayCommand]
-    public void SplitTabDown(SessionDocumentViewModel? tab) =>
+    public void SplitTabDown(WorkspaceDocumentViewModel? tab) =>
         _onSplitTab(this, tab, SplitDropDirection.Bottom);
 
     [RelayCommand]

@@ -35,7 +35,10 @@ public sealed partial class VirtualTerminalControl : Control
     private readonly StringBuilder _ansiPlainScratch = new(256);
     private readonly StringBuilder _bodySanitizeScratch = new(256);
     private readonly StringBuilder _vtRunScratch = new(128);
+    private readonly record struct RenderedRowSpan(int Row, double TopY, double BottomY);
+
     private readonly List<TerminalCell[]> _vtSnapshot = [];
+    private readonly List<RenderedRowSpan> _renderedRows = new(64);
     private readonly Dictionary<string, SolidColorBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
 
     private SlabRingBuffer? _ringBuffer;
@@ -221,6 +224,7 @@ public sealed partial class VirtualTerminalControl : Control
         _lastEmittedViewport = null;
         _autoScroll = true;
         _scrollOffsetRow = 0;
+        _renderedRows.Clear();
         _searchMatches.Clear();
         _searchQuery = string.Empty;
         _currentSearchMatchIdx = -1;
@@ -346,8 +350,23 @@ public sealed partial class VirtualTerminalControl : Control
     {
         base.OnSizeChanged(e);
         SyncVtScreenSize();
-        if (_autoScroll) JumpToBottom();
-        else RaiseViewportChanged();
+        if (_autoScroll)
+        {
+            JumpToBottom();
+        }
+        else
+        {
+            var total = GetEffectiveTotalLines();
+            var visible = GetVisibleLineCount();
+            var maxOffset = Math.Max(0, total - visible);
+            if (_scrollOffsetRow > maxOffset)
+            {
+                _scrollOffsetRow = maxOffset;
+            }
+
+            InvalidateVisual();
+            RaiseViewportChanged(total, visible);
+        }
     }
 
     private void SyncVtScreenSize()

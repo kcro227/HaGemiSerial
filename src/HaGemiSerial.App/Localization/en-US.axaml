@@ -259,6 +259,21 @@
   <sys:String x:Key="Loc.Plotter.ExtractionRulesTooltip">Configure waveform data extraction and display options</sys:String>
   <sys:String x:Key="Loc.Plotter.ClearWaveform">Clear Waveform</sys:String>
   <sys:String x:Key="Loc.Plotter.SplitterTooltip">Drag to resize the waveform panel (double-click to reset)</sys:String>
-  <sys:String x:Key="Loc.Plotter.EmptyHint">No waveform data yet. Open Extraction Rules to configure how values are extracted.</sys:String>
+  <sys:String x:Key="Loc.Plotter.EmptyHint">No waveform data yet. Configure data source and extraction rules in the left Waveform panel (drag to pan · wheel to zoom · double-click to reset).</sys:String>
+  <sys:String x:Key="Loc.Plotter.SidebarTitle">Waveform Views</sys:String>
+  <sys:String x:Key="Loc.Plotter.NewWaveform">New Waveform</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitRight">Split Right</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitDown">Split Down</sys:String>
+  <sys:String x:Key="Loc.Plotter.OpenListEmpty">No waveform views open. Use the actions above to create or split one.</sys:String>
+  <sys:String x:Key="Loc.Plotter.DataSourceSection">DATA SOURCE &amp; SPLIT</sys:String>
+  <sys:String x:Key="Loc.Plotter.DataSourceLabel">Source</sys:String>
+  <sys:String x:Key="Loc.Plotter.RulesSection">EXTRACTION RULES</sys:String>
+  <sys:String x:Key="Loc.Plotter.DisplaySection">DISPLAY &amp; INTERACTION</sys:String>
+  <sys:String x:Key="Loc.Plotter.RetainAllHint">Retains all received samples dynamically. Drag to pan, wheel to zoom X, Shift/Y-axis wheel to zoom Y, Ctrl+wheel for 2D zoom, double-click to reset.</sys:String>
+  <sys:String x:Key="Loc.Plotter.ResetView">Fit All</sys:String>
+  <sys:String x:Key="Loc.Plotter.FollowLatest">Follow</sys:String>
+  <sys:String x:Key="Loc.Plotter.Configure">Configure</sys:String>
+  <sys:String x:Key="Loc.Plotter.Pause">Pause</sys:String>
+  <sys:String x:Key="Loc.Plotter.Resume">Resume</sys:String>
   <sys:String x:Key="Loc.Terminal.EmptyHint">Select a port on the left and click Open Port, or create a simulated session to start streaming (Ctrl+F to search · Ctrl+wheel to zoom).</sys:String>
 </ResourceDictionary>

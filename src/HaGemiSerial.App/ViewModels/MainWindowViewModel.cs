@@ -26,6 +26,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private readonly DispatcherTimer _sidebarSettingsSaveTimer;
     private readonly IReadOnlyList<ISessionFrameProcessor> _frameProcessors;
     private readonly PlotExtractorEngine _plotExtractorEngine = new();
+    private WaveformDocumentViewModel[] _waveformSnapshot = [];
+    private string? _volatileActiveSessionId;
+    private int _nextWaveformSeq;
+    private bool _syncingWaveformSource;
     private EventHandler<HaGemiSerial.Core.Abstractions.DeviceChangeEventArgs>? _hotPlugDeviceChangedHandler;
     private bool _suppressStatsStatusBarFanout;
     private bool _statsStatusBarDirty;
@@ -107,8 +111,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new ProtocolParserFrameProcessor(
                 _services.ProtocolParser,
                 Protocols.OnParsedFrameReceived,
-                () => PlotExtractorPanel.IsAutoMode),
-            new PlotterTextFrameProcessor(_plotExtractorEngine),
+                () => PlotExtractorPanel.IsAutoMode,
+                RouteProtocolFieldToWaveforms),
+            new PlotterTextFrameProcessor(_plotExtractorEngine, RouteWaveformFrame),
             new AutoResponderFrameProcessor(_services.AutoResponder),
         };
         processors.AddRange(_services.CustomFrameProcessors);
@@ -180,6 +185,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         // Enumerate devices & hook hot-plug monitor
         RefreshAvailablePorts();
         SyncSidebarSelectedPortFromActive();
+        RefreshWaveformDataSources();
 
         if (_services.HotPlugMonitor is not null)
         {
@@ -242,6 +248,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public ObservableCollection<SessionDocumentViewModel> Sessions { get; } = [];
     public ObservableCollection<SessionDocumentViewModel> OpenedSessions { get; } = [];
     public bool HasOpenedSessions => OpenedSessions.Count > 0;
+    public ObservableCollection<WaveformDocumentViewModel> Waveforms { get; } = [];
+    public bool HasWaveforms => Waveforms.Count > 0;
+    public ObservableCollection<WaveformDataSourceOption> WaveformDataSources { get; } = [];
+    public PlotExtractorViewModel ActivePlotExtractor => ActiveWaveform?.Extractor ?? PlotExtractorPanel;
     private SessionDocumentViewModel IdleDraft => _idleDraft ??= CreateDraft(FindPreferredStartupPort());
     public SessionDocumentViewModel SidebarSession => ActiveSession ?? IdleDraft;
     public SessionDocumentViewModel ToolbarSession => ActiveSession ?? IdleDraft;
@@ -283,6 +293,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SidebarSession)), NotifyPropertyChangedFor(nameof(ToolbarSession))]
     private SessionDocumentViewModel? _activeSession;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ActivePlotExtractor)), NotifyPropertyChangedFor(nameof(SelectedWaveformDataSource))]
+    private WaveformDocumentViewModel? _activeWaveform;
+
+    public WaveformDataSourceOption? SelectedWaveformDataSource
+    {
+        get
+        {
+            var id = ActiveWaveform?.SourceSessionId ?? WaveformDataSourceOption.ActiveSessionId;
+            return WaveformDataSources.FirstOrDefault(o => string.Equals(o.Id, id, StringComparison.Ordinal))
+                ?? WaveformDataSources.FirstOrDefault();
+        }
+        set
+        {
+            if (_syncingWaveformSource || value is null || ActiveWaveform is null)
+            {
+                return;
+            }
+
+            if (!string.Equals(ActiveWaveform.SourceSessionId, value.Id, StringComparison.Ordinal))
+            {
+                ActiveWaveform.SourceSessionId = value.Id;
+                OnPropertyChanged(nameof(SelectedWaveformDataSource));
+            }
+        }
+    }
+
     [ObservableProperty] private SidebarActivity _activeActivity = SidebarActivity.Connections;
     public int ActiveActivityIndex => (int)ActiveActivity;
 
@@ -318,6 +354,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsPluginsTab => ActiveActivity == SidebarActivity.Plugins;
     public bool IsExtensionTab => ActiveActivity == SidebarActivity.Extensions;
     public bool IsAboutTab => ActiveActivity == SidebarActivity.About;
+    public bool IsWaveformTab => ActiveActivity == SidebarActivity.Waveform;
     public double TitleBarHeight => IsFocusMode ? 28.0 : 34.0;
     public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
     public bool ShowSharedTxPane =>
@@ -438,10 +475,36 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(IsPluginsTab));
         OnPropertyChanged(nameof(IsExtensionTab));
         OnPropertyChanged(nameof(IsAboutTab));
+        OnPropertyChanged(nameof(IsWaveformTab));
+    }
+
+    partial void OnActiveWaveformChanged(WaveformDocumentViewModel? oldValue, WaveformDocumentViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnActiveWaveformPropertyChanged;
+        }
+
+        if (newValue is not null)
+        {
+            newValue.PropertyChanged += OnActiveWaveformPropertyChanged;
+        }
+
+        OnPropertyChanged(nameof(ActivePlotExtractor));
+        OnPropertyChanged(nameof(SelectedWaveformDataSource));
+    }
+
+    private void OnActiveWaveformPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(WaveformDocumentViewModel.SourceSessionId))
+        {
+            OnPropertyChanged(nameof(SelectedWaveformDataSource));
+        }
     }
 
     partial void OnActiveSessionChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
     {
+        Volatile.Write(ref _volatileActiveSessionId, newValue?.Id);
         if (oldValue is not null) oldValue.PropertyChanged -= OnActiveSessionPropertyChanged;
         if (newValue is not null)
         {
@@ -601,6 +664,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ApplicationTitle = GetApplicationTitle(next);
         _idleDraft?.UpdateTitleAndSummaries();
         foreach (var s in Sessions) s.UpdateTitleAndSummaries();
+        RefreshWaveformDataSources();
         NotifyStatusBarProperties();
         SaveSettingsQuietly();
     }
@@ -632,6 +696,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     [RelayCommand]
     public void OpenAbout() => SelectActivity(nameof(SidebarActivity.About));
+
+    [RelayCommand]
+    public void OpenWaveformSidebar() => SelectActivity(nameof(SidebarActivity.Waveform));
+
+    [RelayCommand]
+    public void OpenWaveformWorkspace()
+    {
+        if (Waveforms.Count == 0)
+        {
+            if (_focusedGroup.Tabs.Count > 0 && EditorGroups.Count < MaxSplitPanes)
+            {
+                SplitWaveformRight();
+            }
+            else
+            {
+                OpenWaveformInCurrentPane();
+            }
+
+            ActiveActivity = SidebarActivity.Waveform;
+            IsLeftDrawerOpen = true;
+            return;
+        }
+
+        var target = ActiveWaveform ?? Waveforms[0];
+        ActivateWaveform(target);
+        if (ActiveActivity == SidebarActivity.Waveform && IsLeftDrawerOpen)
+        {
+            IsLeftDrawerOpen = false;
+        }
+        else
+        {
+            ActiveActivity = SidebarActivity.Waveform;
+            IsLeftDrawerOpen = true;
+        }
+    }
 
     [RelayCommand]
     public void CollapseAllGroups()
@@ -848,6 +947,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
             QuickCommandsPanel.LoadFrom(imported.QuickCommands);
             PlotExtractorPanel.LoadFrom(imported.PlotExtractor);
+            foreach (var wf in Waveforms) wf.Extractor.LoadFrom(imported.PlotExtractor);
             Protocols.LoadFrom(imported);
             Highlights.LoadFrom(imported);
 
@@ -893,6 +993,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("连接：打开 / 关闭当前串口 (Open / Close Port)", "Alt+O", () => SidebarToggleConnectionCommand.Execute(null)),
             new("连接：刷新端口列表 (Refresh Ports)", "", RefreshAvailablePorts),
             new("连接：新建串口标签页 (New Session)", "Ctrl+N", AddNewSession),
+            new("波形：新建波形视图 (New Waveform)", "", () => OpenWaveformInCurrentPane()),
+            new("波形：向右分栏打开波形 (Split Waveform Right)", "", () => SplitWaveformRight()),
+            new("波形：向下分栏打开波形 (Split Waveform Down)", "", () => SplitWaveformDown()),
             new("布局：向右拆分新分栏 (Split Right)", "", SplitFocusedPaneRight),
             new("布局：向下拆分新分栏 (Split Down)", "", SplitFocusedPaneDown),
             new("布局：收起当前分栏并合并 (Merge Current Pane)", "", () => MergeGroupAway(_focusedGroup)),
@@ -968,6 +1071,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private void RefreshAllTerminals()
     {
         for (var i = 0; i < Sessions.Count; i++) Sessions[i].RefreshTerminalFrame();
+        for (var i = 0; i < Waveforms.Count; i++) Waveforms[i].RefreshPlotFrame();
     }
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
@@ -985,6 +1089,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             {
                 Sessions[i].RefreshStatsTick();
                 if (!_renderLoopRunning) Sessions[i].RefreshTerminalFrame();
+            }
+
+            for (var i = 0; i < Waveforms.Count; i++)
+            {
+                Waveforms[i].RefreshStatsTick();
+                if (!_renderLoopRunning) Waveforms[i].RefreshPlotFrame();
             }
         }
         finally
@@ -1116,7 +1226,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 HighlightRuleGroups = Highlights.ExportGroupModels(),
                 HighlightRules = Highlights.ExportFlatModels(),
                 QuickCommands = QuickCommandsPanel.ExportModels(),
-                PlotExtractor = PlotExtractorPanel.BuildConfig(),
+                PlotExtractor = (ActiveWaveform?.Extractor ?? PlotExtractorPanel).BuildConfig(),
                 AutoReplyRules = Protocols.ExportAutoReplyModels(),
                 SendHistory = [.. SendHistory],
             };
@@ -1159,6 +1269,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (ActiveSession is { } active)
         {
             active.PropertyChanged -= OnActiveSessionPropertyChanged;
+        }
+        if (ActiveWaveform is { } activeWf)
+        {
+            activeWf.PropertyChanged -= OnActiveWaveformPropertyChanged;
+        }
+        Volatile.Write(ref _waveformSnapshot, []);
+        foreach (var wf in Waveforms.ToArray())
+        {
+            wf.Dispose();
         }
         Appearance.Dispose();
         QuickCommandsPanel.Dispose();
@@ -1203,6 +1322,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 if (ActiveSession is { } active)
                 {
                     active.PropertyChanged -= OnActiveSessionPropertyChanged;
+                }
+                if (ActiveWaveform is { } activeWf)
+                {
+                    activeWf.PropertyChanged -= OnActiveWaveformPropertyChanged;
+                }
+                Volatile.Write(ref _waveformSnapshot, []);
+                foreach (var wf in Waveforms.ToArray())
+                {
+                    wf.Dispose();
                 }
                 Appearance.Dispose();
                 QuickCommandsPanel.Dispose();

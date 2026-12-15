@@ -89,6 +89,8 @@
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
                     <MenuItem Header="向右拆分新分栏" Command="{Binding SplitFocusedPaneRightCommand}" />
                     <MenuItem Header="向下拆分新分栏" Command="{Binding SplitFocusedPaneDownCommand}" />
+                    <MenuItem Header="向右分栏打开波形" Command="{Binding SplitWaveformRightCommand}" />
+                    <MenuItem Header="向下分栏打开波形" Command="{Binding SplitWaveformDownCommand}" />
                     <MenuItem Header="合并全部分栏为单栏" IsVisible="{Binding IsSplitActive}" Command="{Binding ResetToSinglePaneCommand}" />
                     <Separator IsVisible="{Binding IsSplitActive}" />
                     <MenuItem Header="同步插入书签" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
@@ -185,16 +187,16 @@
                   </Button>
                 </StackPanel>
 
-                <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding IsPlotterOpen}" Padding="7,0" Height="22" FontSize="11.5"
-                        Command="{Binding TogglePlotterCommand}"
-                        ToolTip.Tip="展开 / 收起 Skia 120fps 实时串口波形图"
-                        Content="波形" />
-
                 <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding IsTerminalMode}" Padding="8,0" Height="22" FontSize="11.5"
                         Command="{Binding ToggleTerminalModeCommand}"
                         ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
                         Content="终端" />
               </StackPanel>
+
+              <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding HasWaveforms}" Padding="7,0" Height="22" FontSize="11.5"
+                      Command="{Binding OpenWaveformWorkspaceCommand}"
+                      ToolTip.Tip="打开 / 配置独立波形分栏视图"
+                      Content="波形" />
 
               <Border Width="1" Height="16" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0,0,0" />
             </StackPanel>
@@ -303,6 +305,7 @@
               </Panel>
               <sidebar:FilesView IsVisible="{Binding IsFilesTab}" />
               <sidebar:HighlightsView IsVisible="{Binding IsHighlightsTab}" />
+              <sidebar:WaveformView IsVisible="{Binding IsWaveformTab}" />
               <sidebar:SettingsView IsVisible="{Binding IsSettingsTab}" />
               <sidebar:PluginsView IsVisible="{Binding IsPluginsTab}" />
               <sidebar:ExtensionView IsVisible="{Binding IsExtensionTab}" />

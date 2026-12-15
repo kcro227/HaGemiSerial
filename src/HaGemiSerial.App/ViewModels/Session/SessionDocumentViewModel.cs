@@ -21,12 +21,11 @@ using HaGemiSerial.Protocols.FileTransfer;
 
 namespace HaGemiSerial.App.ViewModels;
 
-public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisposable
+public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewModel, IAsyncDisposable
 {
     private static readonly IBrush BrushStatusConnected = new SolidColorBrush(Color.Parse("#3FB950")).ToImmutable();
     private static readonly IBrush BrushStatusReconnecting = new SolidColorBrush(Color.Parse("#E89B3C")).ToImmutable();
     private static readonly IBrush BrushStatusFaulted = new SolidColorBrush(Color.Parse("#F85149")).ToImmutable();
-    private static readonly IBrush BrushStatusDisconnected = new SolidColorBrush(Color.Parse("#6E7781")).ToImmutable();
 
     private readonly SessionDependencies _deps;
     private readonly Lazy<SerialSession> _session;
@@ -123,7 +122,10 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
         UpdateTitleAndSummaries();
     }
 
-    public string Id { get; }
+    public override string Id { get; }
+    public override bool IsSession => true;
+    public override bool IsDraftDocument => IsDraft;
+    public override bool HasTerminalDocument => HasTerminal;
     public ObservableCollection<SerialPortInfo> AvailablePorts => _deps.AvailablePorts;
     public SlabRingBuffer RingBuffer => Session.RingBuffer;
     public HighlightEngine HighlightEngine => _deps.HighlightEngine;
@@ -132,9 +134,8 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public event EventHandler? SettingsModified;
 
     [ObservableProperty] private string _title = string.Empty;
-    [ObservableProperty] private bool _isActiveTab;
     [ObservableProperty] private SerialPortInfo? _selectedPort;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTerminal)), NotifyPropertyChangedFor(nameof(ShowTxCard))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTerminal)), NotifyPropertyChangedFor(nameof(IsDraftDocument)), NotifyPropertyChangedFor(nameof(HasTerminalDocument)), NotifyPropertyChangedFor(nameof(ShowTxCard))]
     private bool _isDraft = true;
     public bool HasTerminal => !IsDraft;
 
@@ -204,7 +205,6 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     // Connection State & Live Badges
     [ObservableProperty] private SessionConnectionState _connectionState = SessionConnectionState.Disconnected;
     [ObservableProperty] private bool _isConnected;
-    [ObservableProperty] private IBrush _statusDotBrush = BrushStatusDisconnected;
     [ObservableProperty] private string _durationText = "—";
     [ObservableProperty] private string _connectionErrorText = string.Empty;
 
@@ -261,7 +261,7 @@ public sealed partial class SessionDocumentViewModel : ViewModelBase, IAsyncDisp
     public bool IsMockPort => SelectedPort?.IsMock == true;
     public bool IsRtsManualControlEnabled => FlowControl != SerialFlowControl.RtsCts;
     public bool IsCustomBaudSelected => SelectedBaudPreset == "自定义…";
-    public string TabDisplayLabel => IsDraft
+    public override string TabDisplayLabel => IsDraft
         ? (LocalizationService.IsChinese ? "新建连接" : "New connection")
         : (SelectedPort is { Alias.Length: > 0 } aliased
             ? $"{aliased.PortName} ({aliased.Alias}) @ {BaudRate}"

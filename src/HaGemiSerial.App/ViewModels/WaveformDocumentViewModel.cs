@@ -1,0 +1,255 @@
+using System.Globalization;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.App.Controls;
+using HaGemiSerial.App.Services;
+using HaGemiSerial.App.ViewModels.Features;
+using HaGemiSerial.Core.Plotting;
+
+namespace HaGemiSerial.App.ViewModels;
+
+public sealed record WaveformDataSourceOption(string Id, string Label)
+{
+    public const string ActiveSessionId = "__active__";
+    public const string AllSessionsId = "__all__";
+}
+
+/// <summary>
+/// First-class workspace waveform view peer to <see cref="SessionDocumentViewModel"/>.
+/// Supports independent data source selection (focused port, specific serial port, or all ports),
+/// independent extraction rules, retain-all sample history, and multi-instance split-pane layout.
+/// </summary>
+public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewModel, IDisposable
+{
+    private static readonly IBrush BrushWaveformLive = new SolidColorBrush(Color.Parse("#4EC9B0")).ToImmutable();
+    private static readonly IBrush BrushWaveformPaused = new SolidColorBrush(Color.Parse("#E89B3C")).ToImmutable();
+
+    private readonly Action<WaveformDocumentViewModel> _onCloseRequested;
+    private readonly Func<string, string> _resolveSourceLabel;
+    private string _volatileSourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+    private int _volatileIsPaused;
+    private int _disposed;
+
+    public WaveformDocumentViewModel(
+        int instanceNumber,
+        PlotExtractorConfig initialConfig,
+        Action onConfigChanged,
+        Action<WaveformDocumentViewModel> onCloseRequested,
+        Func<string, string> resolveSourceLabel,
+        string? initialSourceSessionId = null)
+    {
+        InstanceNumber = instanceNumber;
+        Id = $"Waveform_{Guid.NewGuid():N}";
+        _onCloseRequested = onCloseRequested;
+        _resolveSourceLabel = resolveSourceLabel;
+
+        Extractor = new PlotExtractorViewModel(ExtractorEngine, onConfigChanged);
+        Extractor.LoadFrom(initialConfig);
+
+        StatusDotBrush = BrushWaveformLive;
+        _sourceSessionId = string.IsNullOrWhiteSpace(initialSourceSessionId)
+            ? WaveformDataSourceOption.ActiveSessionId
+            : initialSourceSessionId;
+        Volatile.Write(ref _volatileSourceSessionId, _sourceSessionId);
+
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        RefreshSourceLabel();
+        UpdateViewportSummary();
+    }
+
+    public int InstanceNumber { get; }
+    public override string Id { get; }
+    public override bool IsWaveform => true;
+
+    public PlotDataBuffer PlotData { get; } = new();
+    public PlotExtractorEngine ExtractorEngine { get; } = new();
+    public PlotExtractorViewModel Extractor { get; }
+
+    public event EventHandler? RequestPlotRefresh;
+    public event EventHandler? RequestResetView;
+    public event EventHandler? RequestFollowLatest;
+
+    [ObservableProperty] private string _sourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+    [ObservableProperty] private string _sourceLabel = string.Empty;
+    [ObservableProperty] private bool _isPaused;
+    [ObservableProperty] private bool _isAutoFollow = true;
+    [ObservableProperty] private bool _isZoomed;
+    [ObservableProperty] private int _totalSampleCount;
+    [ObservableProperty] private int _channelCount;
+    [ObservableProperty] private string _viewportSummary = string.Empty;
+
+    public string BaseTitle => LocalizationService.IsChinese
+        ? $"波形 #{InstanceNumber}"
+        : $"Waveform #{InstanceNumber}";
+
+    public override string TabDisplayLabel => string.IsNullOrWhiteSpace(SourceLabel)
+        ? BaseTitle
+        : $"{BaseTitle} · {SourceLabel}";
+
+    public bool IsAutoExtractMode => ExtractorEngine.CurrentConfig.Mode == PlotExtractMode.Auto;
+
+    public bool ShouldReceiveFrom(string sessionId, string? activeSessionId)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _volatileIsPaused) != 0)
+        {
+            return false;
+        }
+
+        var target = Volatile.Read(ref _volatileSourceSessionId);
+        if (string.Equals(target, WaveformDataSourceOption.AllSessionsId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (string.Equals(target, WaveformDataSourceOption.ActiveSessionId, StringComparison.Ordinal))
+        {
+            return !string.IsNullOrEmpty(activeSessionId)
+                && string.Equals(sessionId, activeSessionId, StringComparison.Ordinal);
+        }
+
+        return string.Equals(target, sessionId, StringComparison.Ordinal);
+    }
+
+    public void ProcessRxFrame(ReadOnlySpan<byte> frame)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || frame.IsEmpty)
+        {
+            return;
+        }
+
+        ExtractorEngine.Extract(frame, PlotData);
+    }
+
+    public void FeedProtocolValue(string name, double value)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        PlotData.FeedNamedValue(name, value);
+    }
+
+    partial void OnSourceSessionIdChanged(string value)
+    {
+        var normalized = string.IsNullOrWhiteSpace(value)
+            ? WaveformDataSourceOption.ActiveSessionId
+            : value;
+        Volatile.Write(ref _volatileSourceSessionId, normalized);
+        RefreshSourceLabel();
+    }
+
+    partial void OnIsPausedChanged(bool value)
+    {
+        Volatile.Write(ref _volatileIsPaused, value ? 1 : 0);
+        StatusDotBrush = value ? BrushWaveformPaused : BrushWaveformLive;
+        UpdateViewportSummary();
+    }
+
+    public void RefreshSourceLabel()
+    {
+        SourceLabel = _resolveSourceLabel(SourceSessionId);
+        OnPropertyChanged(nameof(BaseTitle));
+        OnPropertyChanged(nameof(TabDisplayLabel));
+    }
+
+    public void RefreshPlotFrame() => RequestPlotRefresh?.Invoke(this, EventArgs.Empty);
+
+    public void RefreshStatsTick()
+    {
+        var samples = PlotData.MaxSampleCount;
+        var channels = PlotData.ChannelCount;
+        if (samples != TotalSampleCount || channels != ChannelCount)
+        {
+            TotalSampleCount = samples;
+            ChannelCount = channels;
+            UpdateViewportSummary();
+        }
+    }
+
+    public void UpdateViewportState(PlotViewportState state)
+    {
+        TotalSampleCount = state.TotalSamples;
+        ChannelCount = state.ChannelCount;
+        IsAutoFollow = state.IsAutoFollowX;
+        IsZoomed = !state.IsAutoFitX || !state.IsAutoFitY;
+        UpdateViewportSummary(state);
+    }
+
+    [RelayCommand]
+    public void TogglePause() => IsPaused = !IsPaused;
+
+    [RelayCommand]
+    public void ClearPlotter()
+    {
+        PlotData.Clear();
+        TotalSampleCount = 0;
+        ChannelCount = 0;
+        IsZoomed = false;
+        IsAutoFollow = true;
+        UpdateViewportSummary();
+        RequestResetView?.Invoke(this, EventArgs.Empty);
+        RequestPlotRefresh?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    public void ResetView()
+    {
+        IsZoomed = false;
+        IsAutoFollow = true;
+        RequestResetView?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    public void FollowLatest()
+    {
+        IsAutoFollow = true;
+        RequestFollowLatest?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    public void CloseWaveform() => _onCloseRequested(this);
+
+    private void UpdateViewportSummary(PlotViewportState? state = null)
+    {
+        var zh = LocalizationService.IsChinese;
+        var total = state?.TotalSamples ?? TotalSampleCount;
+        if (total == 0)
+        {
+            ViewportSummary = zh ? "0 点" : "0 pts";
+            return;
+        }
+
+        if (state is { IsAutoFitX: false } s)
+        {
+            ViewportSummary = zh
+                ? $"#{s.VisibleStart:N0}–#{s.VisibleEnd:N0} / {total:N0} 点"
+                : $"#{s.VisibleStart:N0}–#{s.VisibleEnd:N0} / {total:N0} pts";
+        }
+        else
+        {
+            var suffix = IsPaused ? (zh ? " · 已暂停" : " · Paused") : string.Empty;
+            ViewportSummary = zh
+                ? $"{total:N0} 点{suffix}"
+                : $"{total:N0} pts{suffix}";
+        }
+    }
+
+    private void OnLanguageChanged(object? sender, string e)
+    {
+        RefreshSourceLabel();
+        UpdateViewportSummary();
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        Extractor.Dispose();
+    }
+}

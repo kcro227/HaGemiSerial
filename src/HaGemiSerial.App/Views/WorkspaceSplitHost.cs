@@ -41,7 +41,7 @@ public sealed class WorkspaceSplitHost : Panel
     private MainWindowViewModel? _vm;
 
     // Cross-pane spring-damper drop preview state
-    private SessionDocumentViewModel? _activeDragTab;
+    private WorkspaceDocumentViewModel? _activeDragTab;
     private EditorGroupViewModel? _activeDragTargetGroup;
     private SplitDropDirection _activeDropDirection;
     private DispatcherTimer? _dropAnimTimer;
@@ -254,13 +254,7 @@ public sealed class WorkspaceSplitHost : Panel
             foreach (var v in newlyCreated)
             {
                 v.Opacity = 0.0;
-                v.RenderTransformOrigin = RelativePoint.Center;
-                v.RenderTransform = TransformOperations.Parse("scale(0.97)");
-                Dispatcher.UIThread.Post(() =>
-                {
-                    v.Opacity = 1.0;
-                    v.RenderTransform = TransformOperations.Parse("scale(1)");
-                }, DispatcherPriority.Render);
+                Dispatcher.UIThread.Post(() => v.Opacity = 1.0, DispatcherPriority.Render);
             }
         }
 
@@ -284,13 +278,7 @@ public sealed class WorkspaceSplitHost : Panel
                     new Avalonia.Animation.DoubleTransition
                     {
                         Property = OpacityProperty,
-                        Duration = TimeSpan.FromMilliseconds(200),
-                        Easing = Avalonia.Animation.Easings.Easing.Parse("0.22,1,0.36,1"),
-                    },
-                    new Avalonia.Animation.TransformOperationsTransition
-                    {
-                        Property = RenderTransformProperty,
-                        Duration = TimeSpan.FromMilliseconds(220),
+                        Duration = TimeSpan.FromMilliseconds(180),
                         Easing = Avalonia.Animation.Easings.Easing.Parse("0.22,1,0.36,1"),
                     },
                 ];
@@ -613,7 +601,7 @@ public sealed class WorkspaceSplitHost : Panel
     // ==================== CROSS-PANE TAB DRAG-TO-SPLIT OVERLAY ====================
 
     public void UpdateCrossPaneTabDrag(
-        SessionDocumentViewModel tab,
+        WorkspaceDocumentViewModel tab,
         EditorGroupViewModel sourceGroup,
         Point pointerInHost)
     {

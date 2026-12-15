@@ -1,0 +1,293 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using HaGemiSerial.App.Controls;
+using HaGemiSerial.App.Services;
+using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Mock;
+using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Plotting;
+using HaGemiSerial.Core.Sessions;
+using Xunit;
+
+namespace HaGemiSerial.Tests.App;
+
+[Collection("Isolated app profile")]
+public sealed class WaveformWorkspaceTests
+{
+    [Fact]
+    public void PlotDataBuffer_RetainsAllSamplesDynamically_AndDecimatesPreservingPeaks()
+    {
+        var buffer = new PlotDataBuffer();
+        const int total = 25_000;
+        const int spikeIndex = 12_345;
+        const double spikeValue = 9999.5;
+
+        for (var i = 0; i < total; i++)
+        {
+            var v = i == spikeIndex ? spikeValue : Math.Sin(i * 0.01) * 10.0;
+            buffer.FeedNamedValue("CH1", v);
+        }
+
+        Assert.Equal(total, buffer.MaxSampleCount);
+        Assert.True(buffer.TryGetSample(0, 0, out var first));
+        Assert.Equal(0.0, first, 6);
+        Assert.True(buffer.TryGetSample(0, spikeIndex, out var spike));
+        Assert.Equal(spikeValue, spike, 6);
+        Assert.True(buffer.TryGetSample(0, total - 1, out var last));
+        Assert.Equal(Math.Sin((total - 1) * 0.01) * 10.0, last, 6);
+
+        var pool = new List<ReusablePlotSeries>();
+
+        // 1. Wide view triggers Min-Max envelope decimation while preserving the exact spike peak
+        var chCount = buffer.SnapshotViewport(pool, 0, total - 1, maxBuckets: 400, out var maxTotal, out var minVal, out var maxVal);
+        Assert.Equal(1, chCount);
+        Assert.Equal(total, maxTotal);
+        Assert.True(pool[0].IsDecimated);
+        Assert.True(pool[0].Count <= 804);
+        Assert.Equal(spikeValue, maxVal, 3);
+        Assert.Contains(pool[0].Buffer.AsSpan(0, pool[0].Count).ToArray(), v => Math.Abs(v - spikeValue) < 1e-3);
+        Assert.True(minVal <= -9.9);
+
+        // 2. Zoomed-in view switches to exact non-decimated samples
+        var zoomedCount = buffer.SnapshotViewport(pool, 12_300, 12_400, maxBuckets: 400, out _, out _, out var zoomMax);
+        Assert.Equal(1, zoomedCount);
+        Assert.False(pool[0].IsDecimated);
+        Assert.Equal(spikeValue, zoomMax, 3);
+        Assert.Equal(103, pool[0].Count); // 12299..12401 inclusive (1-sample edge padding)
+    }
+
+    [Fact]
+    public async Task PeerWaveformWorkspace_SupportsMultiSplitIndependentSourcesAndRules()
+    {
+        using var profile = new IsolatedAppProfile();
+        var ports = new[]
+        {
+            new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Mock 1", IsMock = true },
+            new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Mock 2", IsMock = true },
+        };
+
+        await using var vm = new MainWindowViewModel(ports);
+        vm.AddNewSession();
+        var sessionA = vm.ActiveSession!;
+        sessionA.SelectedPort = ports[0];
+        await sessionA.ToggleConnectionCommand.ExecuteAsync(null);
+        Assert.True(sessionA.HasTerminal);
+
+        vm.AddNewSession();
+        var sessionB = vm.ActiveSession!;
+        sessionB.SelectedPort = ports[1];
+        // MOCK-2M defaults to the 2 MB/s telemetry stream; force loopback-only so no spontaneous mock frames race the assertions below.
+        sessionB.MockPreset = MockThroughputPreset.LoopbackOnly;
+        await sessionB.ToggleConnectionCommand.ExecuteAsync(null);
+        Assert.True(sessionB.HasTerminal);
+
+        // Open two independent peer waveforms in separate split panes
+        var wfA = vm.AddWaveformSplitRight(sessionA.Id);
+        var wfB = vm.AddWaveformSplitDown(sessionB.Id);
+
+        Assert.Equal(2, vm.Waveforms.Count);
+        Assert.Equal(3, vm.EditorGroups.Count);
+        Assert.True(vm.IsSplitActive);
+        Assert.Same(wfB, vm.ActiveWaveform);
+        Assert.Same(wfB.Extractor, vm.ActivePlotExtractor);
+
+        // Focusing a waveform pane must NOT clear ActiveSession (prevents shared TX pane height jitter)
+        Assert.Same(sessionB, vm.ActiveSession);
+
+        // Give each waveform its own extraction rule
+        wfA.Extractor.KeyFilter = "TEMP";
+        wfB.Extractor.KeyFilter = "VOLT";
+
+        var frameA = Encoding.UTF8.GetBytes("TEMP=25.5 VOLT=3.3\n");
+        var frameB = Encoding.UTF8.GetBytes("TEMP=99.0 VOLT=5.12\n");
+
+        // Route directly through the session frame processors (same path as live RX thread)
+        var ctxA = new SessionFrameContext(sessionA.Id, sessionA.PlotData, false, static (_, _, _) => { });
+        var ctxB = new SessionFrameContext(sessionB.Id, sessionB.PlotData, false, static (_, _, _) => { });
+        var processors = (IReadOnlyList<ISessionFrameProcessor>)typeof(MainWindowViewModel)
+            .GetField("_frameProcessors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(vm)!;
+
+        foreach (var p in processors)
+        {
+            p.ProcessRxFrame(frameA, in ctxA);
+            p.ProcessRxFrame(frameB, in ctxB);
+        }
+
+        Assert.Equal(1, wfA.PlotData.ChannelCount);
+        Assert.True(wfA.PlotData.TryGetSample(0, 0, out var valA));
+        Assert.Equal(25.5, valA, 3);
+
+        Assert.Equal(1, wfB.PlotData.ChannelCount);
+        Assert.True(wfB.PlotData.TryGetSample(0, 0, out var valB));
+        Assert.Equal(5.12, valB, 3);
+
+        // Pausing wfA stops ingesting into wfA while wfB keeps receiving
+        wfA.TogglePause();
+        foreach (var p in processors)
+        {
+            p.ProcessRxFrame(frameA, in ctxA);
+            p.ProcessRxFrame(frameB, in ctxB);
+        }
+
+        Assert.Equal(1, wfA.PlotData.MaxSampleCount);
+        Assert.Equal(2, wfB.PlotData.MaxSampleCount);
+
+        // Closing wfB prunes its split pane cleanly
+        vm.CloseWaveform(wfB);
+        Assert.Single(vm.Waveforms);
+        Assert.Equal(2, vm.EditorGroups.Count);
+        Assert.Same(wfA, vm.ActiveWaveform);
+
+        // Closing sessionA resets wfA's data source back to Follow Active Session
+        sessionA.CloseSession();
+        Assert.Equal(WaveformDataSourceOption.ActiveSessionId, wfA.SourceSessionId);
+    }
+
+    [Fact]
+    public void SerialPlotterControl_ZoomPanFollowAndReset_UpdateViewportAccurately()
+    {
+        HeadlessTest.Run(() =>
+        {
+        var buffer = new PlotDataBuffer();
+        for (var i = 0; i < 1000; i++)
+        {
+            buffer.FeedNamedValue("sig", i * 0.5);
+        }
+
+        var plotter = new SerialPlotterControl();
+        plotter.Attach(buffer);
+        Assert.True(plotter.IsAutoFitX);
+        Assert.True(plotter.IsAutoFollowX);
+        Assert.True(plotter.IsAutoFitY);
+
+        // Zoom in 50% on X centered at middle (normX = 0.5 -> anchor ~499.5)
+        plotter.ZoomAt(0.5, 0.5, 0.5, zoomX: true, zoomY: false);
+        Assert.False(plotter.IsAutoFitX);
+        Assert.True(plotter.IsAutoFitY);
+
+        // Trigger layout/render to realize viewport
+        RenderControl(plotter, 600, 300);
+        Assert.InRange(plotter.ViewXStart, 240, 260);
+        Assert.InRange(plotter.ViewXEnd, 740, 760);
+
+        // Pan right by 20% of visible span -> shifts window earlier (left) by ~100 samples
+        var beforeStart = plotter.ViewXStart;
+        plotter.PanBy(0.2, 0.0, panX: true, panY: false);
+        RenderControl(plotter, 600, 300);
+        Assert.True(plotter.ViewXStart < beforeStart - 80);
+        Assert.False(plotter.IsAutoFollowX);
+
+        // Zoom Y unlocks auto-Y
+        plotter.ZoomAt(0.5, 0.5, 0.5, zoomX: false, zoomY: true);
+        RenderControl(plotter, 600, 300);
+        Assert.False(plotter.IsAutoFitY);
+
+        // FollowLatest snaps right edge to newest sample while keeping zoomed span
+        var spanBeforeFollow = plotter.ViewXEnd - plotter.ViewXStart;
+        plotter.FollowLatest();
+        RenderControl(plotter, 600, 300);
+        Assert.True(plotter.IsAutoFollowX);
+        Assert.Equal(999.0, plotter.ViewXEnd, 1);
+        Assert.Equal(spanBeforeFollow, plotter.ViewXEnd - plotter.ViewXStart, 2);
+
+        // ResetView restores full history and auto Y
+        plotter.ResetView();
+        RenderControl(plotter, 600, 300);
+        Assert.True(plotter.IsAutoFitX);
+        Assert.True(plotter.IsAutoFollowX);
+        Assert.True(plotter.IsAutoFitY);
+        Assert.Equal(0.0, plotter.ViewXStart, 1);
+        Assert.Equal(999.0, plotter.ViewXEnd, 1);
+        });
+    }
+
+    [Fact]
+    public void VirtualTerminalControl_HitTestCell_MatchesRenderedRowsWithSkippedTxAndBottomAnchor()
+    {
+        HeadlessTest.Run(() =>
+        {
+        var ring = new SlabRingBuffer(1024, 65536, 2);
+        // Push alternating TX and RX lines so hiding TX skips every even row
+        for (var i = 0; i < 40; i++)
+        {
+            var dir = i % 2 == 0 ? FrameDirection.Tx : FrameDirection.Rx;
+            ring.Append(Encoding.UTF8.GetBytes($"LINE_{i:D2}\n"), dir, i + 1);
+        }
+
+        var terminal = new VirtualTerminalControl();
+        terminal.ApplyDisplayOptions(
+            encodingName: "utf8",
+            enableAnsiColors: false,
+            showTimestamp: false,
+            timestampFormat: "none",
+            timestampCustomTemplate: string.Empty,
+            showGapMarker: false,
+            filterOnlyMatching: false,
+            showTxInRx: false,
+            txMark: ">",
+            rxMark: "<");
+        terminal.Attach(ring, new HighlightEngine());
+
+        // Render in a short split-pane height so bottom-anchored scrolling + skipped TX rows are both active
+        RenderControl(terminal, 420, 140);
+
+        // Scroll to top where row 0 (TX, skipped) and row 1 (RX, first visible row) sit at y = TopPadding (2px)
+        terminal.SetScrollOffset(0);
+        RenderControl(terminal, 420, 140);
+
+        var (firstVisualRow, _) = terminal.HitTestCell(new Point(20, 6));
+        Assert.Equal(1, firstVisualRow); // Must hit row 1 (first visible RX line), NOT skipped row 0!
+
+        var (secondVisualRow, _) = terminal.HitTestCell(new Point(20, 26));
+        Assert.Equal(3, secondVisualRow); // Must hit row 3 (second visible RX line), NOT row 1 or 2!
+        });
+    }
+
+    private static void RenderControl(Avalonia.Controls.Control control, int width, int height)
+    {
+        control.Measure(new Size(width, height));
+        control.Arrange(new Rect(0, 0, width, height));
+        using var bmp = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+        bmp.Render(control);
+    }
+}
+
+/// <summary>
+/// Redirects <c>HAGEMISERIAL_DATA_DIR</c> to a temporary profile for the lifetime of a test,
+/// then restores the previous environment value and removes the temp directory.
+/// </summary>
+public sealed class IsolatedAppProfile : IDisposable
+{
+    private const string ProfileVariable = "HAGEMISERIAL_DATA_DIR";
+    private readonly string? _saved;
+    private readonly DirectoryInfo _directory;
+
+    public IsolatedAppProfile()
+    {
+        _saved = Environment.GetEnvironmentVariable(ProfileVariable);
+        _directory = Directory.CreateTempSubdirectory("hagemi-waveform-tests-");
+        Environment.SetEnvironmentVariable(ProfileVariable, _directory.FullName);
+    }
+
+    public string DirectoryPath => _directory.FullName;
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable(ProfileVariable, _saved);
+        try
+        {
+            _directory.Delete(recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+

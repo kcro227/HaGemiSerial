@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HaGemiSerial.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\HaGemiSerial.Core\HaGemiSerial.Core.csproj" />
     <ProjectReference Include="..\HaGemiSerial.Transports.Win32\HaGemiSerial.Transports.Win32.csproj" />
     <ProjectReference Include="..\HaGemiSerial.Protocols\HaGemiSerial.Protocols.csproj" />

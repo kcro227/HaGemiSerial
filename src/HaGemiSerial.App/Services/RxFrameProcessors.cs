@@ -6,14 +6,17 @@ using HaGemiSerial.Protocols.Parsing;
 
 namespace HaGemiSerial.App.Services;
 
+public delegate void WaveformFrameRouter(string sessionId, ReadOnlySpan<byte> frame);
+
 /// <summary>
 /// Built-in RX processor that runs structured protocol frame parsing and forwards numeric fields
-/// to the real-time waveform plotter when open.
+/// to the real-time waveform plotters when active.
 /// </summary>
 public sealed class ProtocolParserFrameProcessor(
     ProtocolParserEngine parser,
     Action<ParsedFrameResult> onParsedFrame,
-    Func<bool>? shouldFeedPlotter = null) : ISessionFrameProcessor
+    Func<bool>? shouldFeedPlotter = null,
+    Action<string, string, double>? routeProtocolField = null) : ISessionFrameProcessor
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
@@ -24,13 +27,19 @@ public sealed class ProtocolParserFrameProcessor(
 
         onParsedFrame(parsed);
 
-        if (context.IsPlotterOpen && (shouldFeedPlotter?.Invoke() ?? true))
+        var feedLegacy = context.IsPlotterOpen && (shouldFeedPlotter?.Invoke() ?? true);
+        if (feedLegacy || routeProtocolField is not null)
         {
             foreach (var f in parsed.Fields)
             {
                 if (double.TryParse(f.DisplayValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var num))
                 {
-                    context.PlotData.FeedNamedValue(f.Name, num);
+                    if (feedLegacy)
+                    {
+                        context.PlotData.FeedNamedValue(f.Name, num);
+                    }
+
+                    routeProtocolField?.Invoke(context.SessionId, f.Name, num);
                 }
             }
         }
@@ -39,18 +48,26 @@ public sealed class ProtocolParserFrameProcessor(
 
 /// <summary>
 /// Built-in RX processor that runs the user-configurable <see cref="PlotExtractorEngine"/>
-/// (Auto key=val/CSV, Regex, Delimiter columns, or Binary/HEX byte offsets) when the waveform plotter is active.
+/// (Auto key=val/CSV, Regex, Delimiter columns, Binary/HEX byte offsets, scanf, or JSON)
+/// for both legacy session plotters and independent workspace waveform views.
 /// </summary>
-public sealed class PlotterTextFrameProcessor(PlotExtractorEngine extractor) : ISessionFrameProcessor
+public sealed class PlotterTextFrameProcessor(
+    PlotExtractorEngine extractor,
+    WaveformFrameRouter? routeWaveformFrame = null) : ISessionFrameProcessor
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
-        if (!context.IsPlotterOpen || frame.IsEmpty)
+        if (frame.IsEmpty)
         {
             return;
         }
 
-        extractor.Extract(frame, context.PlotData);
+        if (context.IsPlotterOpen)
+        {
+            extractor.Extract(frame, context.PlotData);
+        }
+
+        routeWaveformFrame?.Invoke(context.SessionId, frame);
     }
 }
 

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.App.Views.Interactions;
 
@@ -51,8 +52,9 @@ public partial class MainWindow : Window
         }
 
         // Only intercept Ctrl+Wheel inside the workspace area so sidebar controls remain unaffected,
-        // and always route zoom strictly to the focused pane's RX terminal.
-        if (e.Source is Visual src && !IsDescendantOf(src, WorkspaceColumnGrid))
+        // and let SerialPlotterControl handle its own Ctrl+Wheel 2D waveform zoom.
+        if (e.Source is Visual src && (!IsDescendantOf(src, WorkspaceColumnGrid)
+            || src.FindAncestorOfType<SerialPlotterControl>(includeSelf: true) is not null))
         {
             return;
         }

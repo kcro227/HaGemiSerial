@@ -16,7 +16,7 @@ internal sealed class TabDragSplitController
     private readonly Func<EditorGroupViewModel?> _getGroupVm;
     private readonly Func<MainWindowViewModel?> _getMainVm;
 
-    private SessionDocumentViewModel? _dragTab;
+    private WorkspaceDocumentViewModel? _dragTab;
     private Border? _dragTabBorder;
     private Point _tabDragStart;
     private bool _tabDragActive;
@@ -35,7 +35,7 @@ internal sealed class TabDragSplitController
     public void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(_hostView).Properties.IsLeftButtonPressed
-            || sender is not Border { DataContext: SessionDocumentViewModel tab } tabBorder)
+            || sender is not Border { DataContext: WorkspaceDocumentViewModel tab } tabBorder)
         {
             return;
         }

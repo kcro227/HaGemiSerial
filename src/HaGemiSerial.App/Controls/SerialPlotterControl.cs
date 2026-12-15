@@ -7,10 +7,19 @@ using HaGemiSerial.Core.Plotting;
 
 namespace HaGemiSerial.App.Controls;
 
+public readonly record struct PlotViewportState(
+    int TotalSamples,
+    int ChannelCount,
+    int VisibleStart,
+    int VisibleEnd,
+    bool IsAutoFitX,
+    bool IsAutoFollowX,
+    bool IsAutoFitY);
+
 /// <summary>
-/// Native Skia GPU real-time multi-channel serial waveform plotter with zero-allocation buffer snapshots,
-/// cached geometries & Y-axis labels (so 1000Hz mouse hover crosshair moves rebuild zero geometries),
-/// auto-scaling, gridlines, color legend, and interactive hover crosshair readout.
+/// Native Skia GPU real-time multi-channel serial waveform plotter with retain-all dynamic history,
+/// Min-Max envelope decimation for smooth 120fps rendering at any sample count, interactive mouse-wheel
+/// zoom (X / Y / 2D anchored at cursor), click-drag panning, double-click reset, and exact hover crosshair readout.
 /// </summary>
 public sealed class SerialPlotterControl : Control
 {
@@ -29,10 +38,21 @@ public sealed class SerialPlotterControl : Control
     private static readonly Pen[] PalettePens = [.. PaletteBrushes.Select(b => new Pen(b, 1.65))];
     private static readonly Pen DotOutlinePen = new(new SolidColorBrush(Color.FromArgb(190, 20, 22, 26)), 1.0);
     private static readonly Pen HoverRingPen = new(Brushes.White, 1.4);
-    private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromArgb(32, 160, 170, 185)), 1.0);
-    private static readonly Pen CrosshairPen = new(new SolidColorBrush(Color.FromArgb(110, 200, 210, 225)), 1.0);
+    private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromArgb(30, 160, 170, 185)), 1.0);
+    private static readonly Pen AxisBorderPen = new(new SolidColorBrush(Color.FromArgb(55, 160, 170, 185)), 1.0);
+    private static readonly Pen CrosshairPen = new(new SolidColorBrush(Color.FromArgb(120, 200, 210, 225)), 1.0);
     private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#9AA2B1"));
+    private static readonly IBrush HoverBadgeBg = new SolidColorBrush(Color.FromArgb(200, 30, 34, 42));
     private static readonly Typeface MonoTypeface = new(new FontFamily("Cascadia Mono, Consolas, Courier New"), FontStyle.Normal, FontWeight.Normal);
+
+    private static readonly Cursor CursorPlot = new(StandardCursorType.Cross);
+    private static readonly Cursor CursorGrab = new(StandardCursorType.Hand);
+    private static readonly Cursor CursorYAxis = new(StandardCursorType.SizeNorthSouth);
+
+    private const double PadLeft = 58.0;
+    private const double PadRight = 12.0;
+    private const double PadTop = 24.0;
+    private const double PadBottom = 22.0;
 
     public static readonly StyledProperty<int> MaxPointsProperty =
         AvaloniaProperty.Register<SerialPlotterControl, int>(nameof(MaxPoints), 600);
@@ -50,22 +70,54 @@ public sealed class SerialPlotterControl : Control
     private readonly List<ReusablePlotSeries> _seriesPool = [];
     private readonly StreamGeometry?[] _cachedGeometries = new StreamGeometry?[PlotDataBuffer.MaxChannels];
     private readonly FormattedText?[] _cachedYLabels = new FormattedText?[5];
+    private readonly FormattedText?[] _cachedXLabels = new FormattedText?[6];
     private int _cachedChannelCount;
+    private int _cachedTotalSamples;
     private long _lastVersion = -1;
     private long _cachedGeometryVersion = -1;
     private Size _cachedBoundsSize;
-    private double _cachedYMin;
-    private double _cachedYSpan = 1.0;
-    private int _maxPoints = 600;
+    private bool _viewportDirty = true;
+
+    // Viewport state (data coordinates)
+    private bool _autoFitX = true;
+    private bool _autoFollowX = true;
+    private bool _autoFitY = true;
+    private double _viewXStart;
+    private double _viewXEnd = 1.0;
+    private double _viewYMin;
+    private double _viewYMax = 1.0;
+    private double _renderedXStart;
+    private double _renderedXEnd = 1.0;
+    private double _renderedYMin;
+    private double _renderedYSpan = 1.0;
+
+    // Interactive drag state
+    private bool _isDragging;
+    private bool _dragStartedOnYAxis;
+    private bool _dragPanYUnlocked;
+    private Point _dragStartPoint;
+    private double _dragStartXStart;
+    private double _dragStartXEnd;
+    private double _dragStartYMin;
+    private double _dragStartYMax;
+
+    // Hover state
+    private double? _hoverX;
+    private double? _hoverY;
+
+    // Styling / cached text
     private bool _showPointMarkers;
     private double _pointMarkerRadius = 2.5;
     private FormattedText? _emptyHintText;
-    private double? _hoverX;
+    private PlotViewportState? _lastEmittedViewport;
 
     public SerialPlotterControl()
     {
         ClipToBounds = true;
+        Cursor = CursorPlot;
     }
+
+    public event EventHandler<PlotViewportState>? ViewportChanged;
 
     public int MaxPoints
     {
@@ -91,21 +143,19 @@ public sealed class SerialPlotterControl : Control
         set => SetValue(EmptyHintProperty, value);
     }
 
+    public bool IsAutoFitX => _autoFitX;
+    public bool IsAutoFollowX => _autoFollowX;
+    public bool IsAutoFitY => _autoFitY;
+    public double ViewXStart => _renderedXStart;
+    public double ViewXEnd => _renderedXEnd;
+    public double ViewYMin => _renderedYMin;
+    public double ViewYMax => _renderedYMin + _renderedYSpan;
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == MaxPointsProperty && change.NewValue is int requestedMaxPoints)
-        {
-            var clamped = Math.Clamp(requestedMaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel);
-            if (_maxPoints != clamped)
-            {
-                _maxPoints = clamped;
-                _cachedGeometryVersion = -1;
-                InvalidateVisual();
-            }
-        }
-        else if (change.Property == ShowPointMarkersProperty && change.NewValue is bool showMarkers)
+        if (change.Property == ShowPointMarkersProperty && change.NewValue is bool showMarkers)
         {
             if (_showPointMarkers != showMarkers)
             {
@@ -135,6 +185,15 @@ public sealed class SerialPlotterControl : Control
         _lastVersion = -1;
         _cachedGeometryVersion = -1;
         _cachedChannelCount = 0;
+        _cachedTotalSamples = 0;
+        _lastEmittedViewport = null;
+        _isDragging = false;
+        _hoverX = null;
+        _hoverY = null;
+        _autoFitX = true;
+        _autoFollowX = true;
+        _autoFitY = true;
+        _viewportDirty = true;
         InvalidateVisual();
     }
 
@@ -146,7 +205,7 @@ public sealed class SerialPlotterControl : Control
         }
 
         var ver = _buffer.Version;
-        if (!force && ver == _lastVersion)
+        if (!force && ver == _lastVersion && !_viewportDirty)
         {
             return;
         }
@@ -155,13 +214,362 @@ public sealed class SerialPlotterControl : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// Resets X and Y zoom/pan so ALL retained samples are shown with auto-scaled Y and live follow.
+    /// </summary>
+    public void ResetView()
+    {
+        _autoFitX = true;
+        _autoFollowX = true;
+        _autoFitY = true;
+        _viewportDirty = true;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Enables following the latest incoming samples while preserving current X zoom span if zoomed in.
+    /// </summary>
+    public void FollowLatest()
+    {
+        if (_buffer is null)
+        {
+            ResetView();
+            return;
+        }
+
+        var total = _buffer.MaxSampleCount;
+        if (_autoFitX || total <= 1)
+        {
+            _autoFitX = true;
+            _autoFollowX = true;
+        }
+        else
+        {
+            var span = Math.Max(1.0, _viewXEnd - _viewXStart);
+            var maxX = Math.Max(1.0, total - 1);
+            if (span >= maxX - 0.01)
+            {
+                _autoFitX = true;
+            }
+            else
+            {
+                _viewXEnd = maxX;
+                _viewXStart = Math.Max(0.0, maxX - span);
+            }
+
+            _autoFollowX = true;
+        }
+
+        _viewportDirty = true;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Zooms the viewport around normalized plot coordinates <paramref name="normX"/> (0=left, 1=right)
+    /// and <paramref name="normY"/> (0=top, 1=bottom). <paramref name="factor"/> &lt; 1 zooms in, &gt; 1 zooms out.
+    /// </summary>
+    public void ZoomAt(double normX, double normY, double factor, bool zoomX, bool zoomY)
+    {
+        if (_buffer is null || !double.IsFinite(factor) || factor <= 0)
+        {
+            return;
+        }
+
+        var total = _buffer.MaxSampleCount;
+        if (total <= 0)
+        {
+            return;
+        }
+
+        normX = Math.Clamp(normX, 0.0, 1.0);
+        normY = Math.Clamp(normY, 0.0, 1.0);
+
+        if (zoomX && total > 1)
+        {
+            var maxX = (double)(total - 1);
+            var curStart = _autoFitX ? 0.0 : _renderedXStart;
+            var curEnd = _autoFitX ? maxX : _renderedXEnd;
+            var curSpan = Math.Max(1.0, curEnd - curStart);
+            var minSpan = Math.Min(4.0, maxX);
+            var newSpan = Math.Clamp(curSpan * factor, minSpan, maxX);
+
+            if (newSpan >= maxX - 1e-4)
+            {
+                _autoFitX = true;
+                _autoFollowX = true;
+                _viewXStart = 0.0;
+                _viewXEnd = maxX;
+            }
+            else
+            {
+                var anchor = curStart + normX * curSpan;
+                var nextStart = anchor - normX * newSpan;
+                var nextEnd = nextStart + newSpan;
+                ClampXRange(ref nextStart, ref nextEnd, maxX);
+
+                _autoFitX = false;
+                _autoFollowX = nextEnd >= maxX - 0.5 && factor > 1.0 && _autoFollowX;
+                _viewXStart = nextStart;
+                _viewXEnd = nextEnd;
+            }
+        }
+
+        if (zoomY)
+        {
+            EnsureAutoYBounds();
+            var curYMin = _renderedYMin;
+            var curYSpan = Math.Max(1e-9, _renderedYSpan);
+            var curYMax = curYMin + curYSpan;
+            var anchorY = curYMax - normY * curYSpan;
+            var newYSpan = Math.Clamp(curYSpan * factor, 1e-6, 1e12);
+            var nextYMax = anchorY + normY * newYSpan;
+            var nextYMin = nextYMax - newYSpan;
+
+            _autoFitY = false;
+            _viewYMin = nextYMin;
+            _viewYMax = nextYMax;
+        }
+
+        _viewportDirty = true;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Pans the viewport by normalized plot deltas (+deltaNormX = mouse dragged right, +deltaNormY = mouse dragged down).
+    /// </summary>
+    public void PanBy(double deltaNormX, double deltaNormY, bool panX, bool panY)
+    {
+        if (_buffer is null)
+        {
+            return;
+        }
+
+        var total = _buffer.MaxSampleCount;
+        if (total <= 0)
+        {
+            return;
+        }
+
+        if (panX && total > 1)
+        {
+            var maxX = (double)(total - 1);
+            var curStart = _autoFitX ? 0.0 : _renderedXStart;
+            var curEnd = _autoFitX ? maxX : _renderedXEnd;
+            var span = Math.Max(1.0, curEnd - curStart);
+            if (span < maxX - 1e-4)
+            {
+                var nextStart = curStart - deltaNormX * span;
+                var nextEnd = nextStart + span;
+                ClampXRange(ref nextStart, ref nextEnd, maxX);
+                _autoFitX = false;
+                _autoFollowX = false;
+                _viewXStart = nextStart;
+                _viewXEnd = nextEnd;
+            }
+        }
+
+        if (panY)
+        {
+            EnsureAutoYBounds();
+            var curYMin = _renderedYMin;
+            var curYSpan = Math.Max(1e-9, _renderedYSpan);
+            var shift = deltaNormY * curYSpan;
+            _autoFitY = false;
+            _viewYMin = curYMin + shift;
+            _viewYMax = curYMin + curYSpan + shift;
+        }
+
+        _viewportDirty = true;
+        InvalidateVisual();
+    }
+
+    private void EnsureAutoYBounds()
+    {
+        if (!_autoFitY || _buffer is null)
+        {
+            return;
+        }
+
+        var ver = _buffer.Version;
+        if (ver == _cachedGeometryVersion && _cachedChannelCount > 0)
+        {
+            return;
+        }
+
+        var total = _buffer.MaxSampleCount;
+        if (total <= 0)
+        {
+            return;
+        }
+
+        var start = _autoFitX ? 0.0 : _viewXStart;
+        var end = _autoFitX ? Math.Max(0.0, total - 1) : _viewXEnd;
+        _buffer.SnapshotViewport(_seriesPool, start, end, 256, out _, out var minVal, out var maxVal);
+        var range = maxVal - minVal;
+        _renderedYMin = minVal - range * 0.08;
+        _renderedYSpan = Math.Max(1e-9, (maxVal + range * 0.08) - _renderedYMin);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (_buffer is null || _buffer.MaxSampleCount == 0)
+        {
+            return;
+        }
+
+        var bounds = Bounds;
+        var plotW = Math.Max(10.0, bounds.Width - PadLeft - PadRight);
+        var plotH = Math.Max(10.0, bounds.Height - PadTop - PadBottom);
+        var pos = e.GetPosition(this);
+        var normX = Math.Clamp((pos.X - PadLeft) / plotW, 0.0, 1.0);
+        var normY = Math.Clamp((pos.Y - PadTop) / plotH, 0.0, 1.0);
+
+        var delta = e.Delta.Y;
+        if (Math.Abs(delta) < 1e-6)
+        {
+            return;
+        }
+
+        var factor = Math.Pow(0.82, delta);
+        var onYAxis = pos.X < PadLeft;
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+
+        var zoomY = onYAxis || shift || ctrl;
+        var zoomX = !onYAxis && !shift;
+
+        ZoomAt(normX, normY, factor, zoomX, zoomY);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var props = e.GetCurrentPoint(this).Properties;
+        if (!props.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (e.ClickCount >= 2)
+        {
+            ResetView();
+            e.Handled = true;
+            return;
+        }
+
+        if (_buffer is null || _buffer.MaxSampleCount == 0)
+        {
+            return;
+        }
+
+        var pos = e.GetPosition(this);
+        _isDragging = true;
+        _dragStartPoint = pos;
+        _dragStartedOnYAxis = pos.X < PadLeft;
+        _dragPanYUnlocked = !_autoFitY || _dragStartedOnYAxis || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        _dragStartXStart = _renderedXStart;
+        _dragStartXEnd = _renderedXEnd;
+        _dragStartYMin = _renderedYMin;
+        _dragStartYMax = _renderedYMin + _renderedYSpan;
+        _hoverX = null;
+        _hoverY = null;
+
+        Cursor = _dragStartedOnYAxis ? CursorYAxis : CursorGrab;
+        e.Pointer.Capture(this);
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        var x = e.GetPosition(this).X;
-        if (_hoverX is null || Math.Abs(x - _hoverX.Value) >= 1.0)
+        var pos = e.GetPosition(this);
+        var bounds = Bounds;
+        var plotW = Math.Max(10.0, bounds.Width - PadLeft - PadRight);
+        var plotH = Math.Max(10.0, bounds.Height - PadTop - PadBottom);
+
+        if (_isDragging && _buffer is not null)
         {
-            _hoverX = x;
+            var dx = pos.X - _dragStartPoint.X;
+            var dy = pos.Y - _dragStartPoint.Y;
+            var total = _buffer.MaxSampleCount;
+
+            if (!_dragPanYUnlocked && Math.Abs(dy) > 12.0 && Math.Abs(dy) > Math.Abs(dx) * 1.25)
+            {
+                _dragPanYUnlocked = true;
+            }
+
+            if (!_dragStartedOnYAxis && total > 1)
+            {
+                var maxX = (double)(total - 1);
+                var spanX = Math.Max(1.0, _dragStartXEnd - _dragStartXStart);
+                if (spanX < maxX - 1e-4)
+                {
+                    var nextStart = _dragStartXStart - (dx / plotW) * spanX;
+                    var nextEnd = nextStart + spanX;
+                    ClampXRange(ref nextStart, ref nextEnd, maxX);
+                    _autoFitX = false;
+                    _autoFollowX = false;
+                    _viewXStart = nextStart;
+                    _viewXEnd = nextEnd;
+                }
+            }
+
+            if (_dragPanYUnlocked)
+            {
+                var spanY = Math.Max(1e-9, _dragStartYMax - _dragStartYMin);
+                var shiftY = (dy / plotH) * spanY;
+                _autoFitY = false;
+                _viewYMin = _dragStartYMin + shiftY;
+                _viewYMax = _dragStartYMax + shiftY;
+            }
+
+            _viewportDirty = true;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        Cursor = pos.X < PadLeft ? CursorYAxis : CursorPlot;
+        if (_hoverX is null || _hoverY is null
+            || Math.Abs(pos.X - _hoverX.Value) >= 1.0
+            || Math.Abs(pos.Y - _hoverY.Value) >= 1.0)
+        {
+            _hoverX = pos.X;
+            _hoverY = pos.Y;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (_isDragging)
+        {
+            _isDragging = false;
+            if (Equals(e.Pointer.Captured, this))
+            {
+                e.Pointer.Capture(null);
+            }
+
+            var pos = e.GetPosition(this);
+            Cursor = pos.X < PadLeft ? CursorYAxis : CursorPlot;
+            _hoverX = pos.X;
+            _hoverY = pos.Y;
+            InvalidateVisual();
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (_isDragging)
+        {
+            _isDragging = false;
+            Cursor = CursorPlot;
             InvalidateVisual();
         }
     }
@@ -169,9 +577,10 @@ public sealed class SerialPlotterControl : Control
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (_hoverX is not null)
+        if (!_isDragging && (_hoverX is not null || _hoverY is not null))
         {
             _hoverX = null;
+            _hoverY = null;
             InvalidateVisual();
         }
     }
@@ -179,93 +588,164 @@ public sealed class SerialPlotterControl : Control
     public override void Render(DrawingContext context)
     {
         var bounds = Bounds;
-        if (bounds.Width <= 40 || bounds.Height <= 30 || _buffer is null)
+        if (bounds.Width <= 40 || bounds.Height <= 30)
         {
             return;
         }
 
-        const double padLeft = 52;
-        const double padRight = 10;
-        const double padTop = 24;
-        const double padBottom = 10;
-        var plotW = Math.Max(10, bounds.Width - padLeft - padRight);
-        var plotH = Math.Max(10, bounds.Height - padTop - padBottom);
+        // Paint transparent hit-test surface across full control bounds so pan/zoom works everywhere
+        context.FillRectangle(Brushes.Transparent, new Rect(0, 0, bounds.Width, bounds.Height));
 
-        var ver = _buffer.Version;
-        if (ver != _cachedGeometryVersion || bounds.Size != _cachedBoundsSize)
+        if (_buffer is null)
         {
-            RebuildGeometryCache(ver, bounds.Size, padLeft, padTop, plotW, plotH);
+            DrawEmptyHint(context, bounds);
+            return;
         }
 
-        if (_cachedChannelCount == 0)
+        var plotW = Math.Max(10.0, bounds.Width - PadLeft - PadRight);
+        var plotH = Math.Max(10.0, bounds.Height - PadTop - PadBottom);
+        var plotRect = new Rect(PadLeft, PadTop, plotW, plotH);
+
+        var ver = _buffer.Version;
+        if (_viewportDirty || ver != _cachedGeometryVersion || bounds.Size != _cachedBoundsSize)
         {
-            var hintText = GetEmptyHintText();
-            context.DrawText(hintText, new Point(14, (bounds.Height - hintText.Height) * 0.5));
+            RebuildGeometryCache(ver, bounds.Size, plotW, plotH);
+        }
+
+        if (_cachedChannelCount == 0 || _cachedTotalSamples == 0)
+        {
+            DrawEmptyHint(context, bounds);
+            EmitViewportState();
             return;
         }
 
         // Horizontal gridlines & cached Y labels
         for (var g = 0; g <= 4; g++)
         {
-            var y = padTop + (g / 4.0) * plotH;
-            context.DrawLine(GridPen, new Point(padLeft, y), new Point(padLeft + plotW, y));
+            var y = PadTop + (g / 4.0) * plotH;
+            context.DrawLine(GridPen, new Point(PadLeft, y), new Point(PadLeft + plotW, y));
             if (_cachedYLabels[g] is { } lbl)
             {
-                context.DrawText(lbl, new Point(4, y - lbl.Height * 0.5));
+                context.DrawText(lbl, new Point(Math.Max(2, PadLeft - lbl.Width - 6), y - lbl.Height * 0.5));
             }
         }
 
-        // Draw cached series polylines + top legend
-        var legendX = padLeft;
-        var hoverNorm = _hoverX.HasValue && _hoverX.Value >= padLeft && _hoverX.Value <= padLeft + plotW
-            ? (_hoverX.Value - padLeft) / plotW
-            : (double?)null;
+        // Vertical gridlines & cached X sample-index labels
+        for (var g = 0; g <= 5; g++)
+        {
+            var x = PadLeft + (g / 5.0) * plotW;
+            context.DrawLine(GridPen, new Point(x, PadTop), new Point(x, PadTop + plotH));
+            if (_cachedXLabels[g] is { } xLbl)
+            {
+                var tx = Math.Clamp(x - xLbl.Width * 0.5, PadLeft, Math.Max(PadLeft, bounds.Width - xLbl.Width - 4));
+                context.DrawText(xLbl, new Point(tx, PadTop + plotH + 4));
+            }
+        }
+
+        // Subtle axis frame
+        context.DrawLine(AxisBorderPen, new Point(PadLeft, PadTop), new Point(PadLeft, PadTop + plotH));
+        context.DrawLine(AxisBorderPen, new Point(PadLeft, PadTop + plotH), new Point(PadLeft + plotW, PadTop + plotH));
+
+        var xSpan = Math.Max(1e-9, _renderedXEnd - _renderedXStart);
+        var hoverInPlot = !_isDragging
+            && _hoverX.HasValue
+            && _hoverX.Value >= PadLeft
+            && _hoverX.Value <= PadLeft + plotW;
+        var hoverSampleIdx = -1;
+        if (hoverInPlot)
+        {
+            var hoverDataX = _renderedXStart + ((_hoverX!.Value - PadLeft) / plotW) * xSpan;
+            hoverSampleIdx = Math.Clamp((int)Math.Round(hoverDataX), 0, Math.Max(0, _cachedTotalSamples - 1));
+        }
+
+        // Draw series clipped strictly inside plotRect
+        using (context.PushClip(plotRect))
+        {
+            for (var s = 0; s < _cachedChannelCount; s++)
+            {
+                var series = _seriesPool[s];
+                var pen = PalettePens[s % PalettePens.Length];
+                var brush = PaletteBrushes[s % PaletteBrushes.Length];
+
+                if (_cachedGeometries[s] is { } geom)
+                {
+                    context.DrawGeometry(null, pen, geom);
+                }
+
+                if ((_showPointMarkers || series.Count == 1) && series.Count > 0 && !series.IsDecimated)
+                {
+                    var r = _pointMarkerRadius;
+                    var pxPerSample = _cachedTotalSamples > 1 ? plotW / xSpan : plotW;
+                    var stride = pxPerSample > 0.01 ? Math.Max(1, (int)Math.Ceiling((r * 2.2) / pxPerSample)) : 1;
+                    for (var i = 0; i < series.Count; i += stride)
+                    {
+                        var px = DataXToScreen(series.XBuffer[i], plotW, xSpan);
+                        var py = DataYToScreen(series.Buffer[i], plotH);
+                        context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
+                    }
+
+                    if (series.Count > 1 && (series.Count - 1) % stride != 0)
+                    {
+                        var last = series.Count - 1;
+                        var px = DataXToScreen(series.XBuffer[last], plotW, xSpan);
+                        var py = DataYToScreen(series.Buffer[last], plotH);
+                        context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
+                    }
+                }
+
+                if (hoverSampleIdx >= 0 && hoverSampleIdx < series.TotalSampleCount)
+                {
+                    if (_buffer.TryGetSample(s, hoverSampleIdx, out var sampleVal))
+                    {
+                        var hx = DataXToScreen(hoverSampleIdx, plotW, xSpan);
+                        var hy = DataYToScreen(sampleVal, plotH);
+                        if (hx >= PadLeft - 4 && hx <= PadLeft + plotW + 4 && hy >= PadTop - 4 && hy <= PadTop + plotH + 4)
+                        {
+                            var hr = Math.Max(3.2, _pointMarkerRadius + 1.0);
+                            context.DrawEllipse(brush, HoverRingPen, new Point(hx, hy), hr, hr);
+                        }
+                    }
+                }
+            }
+
+            if (hoverInPlot)
+            {
+                var cx = _cachedTotalSamples > 1
+                    ? DataXToScreen(hoverSampleIdx, plotW, xSpan)
+                    : _hoverX!.Value;
+                context.DrawLine(CrosshairPen, new Point(cx, PadTop), new Point(cx, PadTop + plotH));
+            }
+        }
+
+        // Top legend readout
+        var legendX = PadLeft;
+        if (hoverSampleIdx >= 0)
+        {
+            var idxFt = new FormattedText(
+                $"#{hoverSampleIdx:N0}",
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                MonoTypeface,
+                10.5,
+                LabelBrush);
+            var badgeRect = new Rect(legendX - 2, 2, idxFt.Width + 8, idxFt.Height + 3);
+            context.FillRectangle(HoverBadgeBg, badgeRect, 3f);
+            context.DrawText(idxFt, new Point(legendX + 2, 3.5));
+            legendX += idxFt.Width + 14;
+        }
 
         for (var s = 0; s < _cachedChannelCount; s++)
         {
             var series = _seriesPool[s];
-            var pen = PalettePens[s % PalettePens.Length];
             var brush = PaletteBrushes[s % PaletteBrushes.Length];
-
-            if (_cachedGeometries[s] is { } geom)
+            var displayVal = series.LatestValue;
+            if (hoverSampleIdx >= 0 && series.TotalSampleCount > 0)
             {
-                context.DrawGeometry(null, pen, geom);
-            }
-
-            if ((_showPointMarkers || series.Count == 1) && series.Count > 0)
-            {
-                var r = _pointMarkerRadius;
-                var stepX = series.Count > 1 ? plotW / (series.Count - 1) : 0;
-                var stride = stepX > 0.01 ? Math.Max(1, (int)Math.Ceiling((r * 2.2) / stepX)) : 1;
-                for (var i = 0; i < series.Count; i += stride)
+                var clampedIdx = Math.Min(hoverSampleIdx, series.TotalSampleCount - 1);
+                if (_buffer.TryGetSample(s, clampedIdx, out var exactVal))
                 {
-                    var px = series.Count > 1 ? padLeft + i * stepX : padLeft + plotW * 0.5;
-                    var py = Math.Clamp(padTop + (1.0 - (series.Buffer[i] - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
-                    context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
+                    displayVal = exactVal;
                 }
-
-                // Always draw the latest sample dot
-                if (series.Count > 1 && (series.Count - 1) % stride != 0)
-                {
-                    var lastIdx = series.Count - 1;
-                    var px = padLeft + lastIdx * stepX;
-                    var py = Math.Clamp(padTop + (1.0 - (series.Buffer[lastIdx] - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
-                    context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
-                }
-            }
-
-            var sampleIdx = hoverNorm.HasValue && series.Count > 0
-                ? Math.Clamp((int)Math.Round(hoverNorm.Value * (series.Count - 1)), 0, series.Count - 1)
-                : -1;
-            var displayVal = sampleIdx >= 0 ? series.Buffer[sampleIdx] : series.LatestValue;
-
-            if (sampleIdx >= 0 && series.Count > 0)
-            {
-                var stepX = series.Count > 1 ? plotW / (series.Count - 1) : 0;
-                var hx = series.Count > 1 ? padLeft + sampleIdx * stepX : padLeft + plotW * 0.5;
-                var hy = Math.Clamp(padTop + (1.0 - (displayVal - _cachedYMin) / _cachedYSpan) * plotH, padTop, padTop + plotH);
-                var hr = Math.Max(3.2, _pointMarkerRadius + 1.0);
-                context.DrawEllipse(brush, HoverRingPen, new Point(hx, hy), hr, hr);
             }
 
             var tag = new FormattedText(
@@ -282,10 +762,13 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (_hoverX.HasValue && _hoverX.Value >= padLeft && _hoverX.Value <= padLeft + plotW)
-        {
-            context.DrawLine(CrosshairPen, new Point(_hoverX.Value, padTop), new Point(_hoverX.Value, padTop + plotH));
-        }
+        EmitViewportState();
+    }
+
+    private void DrawEmptyHint(DrawingContext context, Rect bounds)
+    {
+        var hintText = GetEmptyHintText();
+        context.DrawText(hintText, new Point(14, (bounds.Height - hintText.Height) * 0.5));
     }
 
     private FormattedText GetEmptyHintText()
@@ -305,22 +788,95 @@ public sealed class SerialPlotterControl : Control
         return _emptyHintText;
     }
 
-    private void RebuildGeometryCache(long version, Size size, double padLeft, double padTop, double plotW, double plotH)
+    private void RebuildGeometryCache(long version, Size size, double plotW, double plotH)
     {
         _cachedGeometryVersion = version;
         _cachedBoundsSize = size;
-        _cachedChannelCount = _buffer!.SnapshotInto(_seriesPool, _maxPoints, out var minVal, out var maxVal);
-        if (_cachedChannelCount == 0)
+        _viewportDirty = false;
+
+        var totalSamples = _buffer!.MaxSampleCount;
+        _cachedTotalSamples = totalSamples;
+        if (totalSamples == 0)
+        {
+            _cachedChannelCount = 0;
+            return;
+        }
+
+        var maxX = Math.Max(0.0, totalSamples - 1);
+        double reqStart;
+        double reqEnd;
+        if (_autoFitX || totalSamples <= 1)
+        {
+            reqStart = 0.0;
+            reqEnd = maxX;
+        }
+        else if (_autoFollowX)
+        {
+            var span = Math.Clamp(_viewXEnd - _viewXStart, 1.0, Math.Max(1.0, maxX));
+            reqEnd = maxX;
+            reqStart = Math.Max(0.0, maxX - span);
+            _viewXStart = reqStart;
+            _viewXEnd = reqEnd;
+        }
+        else
+        {
+            reqStart = _viewXStart;
+            reqEnd = _viewXEnd;
+            if (reqEnd - reqStart >= maxX)
+            {
+                reqStart = 0.0;
+                reqEnd = maxX;
+            }
+            else
+            {
+                ClampXRange(ref reqStart, ref reqEnd, maxX);
+                _viewXStart = reqStart;
+                _viewXEnd = reqEnd;
+            }
+        }
+
+        var bucketBudget = Math.Clamp((int)Math.Ceiling(plotW), 64, 2400);
+        _cachedChannelCount = _buffer.SnapshotViewport(
+            _seriesPool,
+            reqStart,
+            reqEnd,
+            bucketBudget,
+            out var latestTotal,
+            out var minVal,
+            out var maxVal);
+        _cachedTotalSamples = latestTotal;
+
+        if (_cachedChannelCount == 0 || latestTotal == 0)
         {
             return;
         }
 
-        var range = maxVal - minVal;
-        var yMin = minVal - range * 0.08;
-        var yMax = maxVal + range * 0.08;
+        if (_autoFitX)
+        {
+            reqStart = 0.0;
+            reqEnd = Math.Max(0.0, latestTotal - 1);
+        }
+
+        _renderedXStart = reqStart;
+        _renderedXEnd = latestTotal > 1 ? Math.Max(reqStart + 1e-6, reqEnd) : 1.0;
+
+        double yMin;
+        double yMax;
+        if (_autoFitY)
+        {
+            var range = maxVal - minVal;
+            yMin = minVal - range * 0.08;
+            yMax = maxVal + range * 0.08;
+        }
+        else
+        {
+            yMin = _viewYMin;
+            yMax = _viewYMax;
+        }
+
         var ySpan = Math.Max(1e-9, yMax - yMin);
-        _cachedYMin = yMin;
-        _cachedYSpan = ySpan;
+        _renderedYMin = yMin;
+        _renderedYSpan = ySpan;
 
         for (var g = 0; g <= 4; g++)
         {
@@ -334,6 +890,21 @@ public sealed class SerialPlotterControl : Control
                 LabelBrush);
         }
 
+        var xSpan = Math.Max(1e-9, _renderedXEnd - _renderedXStart);
+        for (var g = 0; g <= 5; g++)
+        {
+            var sampleVal = latestTotal > 1
+                ? _renderedXStart + (g / 5.0) * xSpan
+                : 0.0;
+            _cachedXLabels[g] = new FormattedText(
+                FormatSampleTick(sampleVal),
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                MonoTypeface,
+                9.5,
+                LabelBrush);
+        }
+
         for (var s = 0; s < _cachedChannelCount; s++)
         {
             var series = _seriesPool[s];
@@ -343,17 +914,17 @@ public sealed class SerialPlotterControl : Control
                 continue;
             }
 
-            var stepX = plotW / Math.Max(1, series.Count - 1);
             var geom = new StreamGeometry();
             using (var ctx = geom.Open())
             {
-                var y0 = padTop + (1.0 - (series.Buffer[0] - yMin) / ySpan) * plotH;
-                ctx.BeginFigure(new Point(padLeft, Math.Clamp(y0, padTop, padTop + plotH)), false);
+                var x0 = DataXToScreen(series.XBuffer[0], plotW, xSpan);
+                var y0 = DataYToScreen(series.Buffer[0], plotH);
+                ctx.BeginFigure(new Point(x0, y0), false);
                 for (var i = 1; i < series.Count; i++)
                 {
-                    var x = padLeft + i * stepX;
-                    var y = padTop + (1.0 - (series.Buffer[i] - yMin) / ySpan) * plotH;
-                    ctx.LineTo(new Point(x, Math.Clamp(y, padTop, padTop + plotH)));
+                    var x = DataXToScreen(series.XBuffer[i], plotW, xSpan);
+                    var y = DataYToScreen(series.Buffer[i], plotH);
+                    ctx.LineTo(new Point(x, y));
                 }
 
                 ctx.EndFigure(false);
@@ -361,5 +932,73 @@ public sealed class SerialPlotterControl : Control
 
             _cachedGeometries[s] = geom;
         }
+    }
+
+    private double DataXToScreen(double dataX, double plotW, double xSpan) =>
+        _cachedTotalSamples > 1
+            ? PadLeft + ((dataX - _renderedXStart) / xSpan) * plotW
+            : PadLeft + plotW * 0.5;
+
+    private double DataYToScreen(double dataY, double plotH) =>
+        PadTop + (1.0 - (dataY - _renderedYMin) / _renderedYSpan) * plotH;
+
+    private static void ClampXRange(ref double start, ref double end, double maxX)
+    {
+        var span = Math.Max(1e-6, end - start);
+        if (span >= maxX)
+        {
+            start = 0.0;
+            end = maxX;
+            return;
+        }
+
+        if (start < 0.0)
+        {
+            start = 0.0;
+            end = span;
+        }
+        else if (end > maxX)
+        {
+            end = maxX;
+            start = Math.Max(0.0, maxX - span);
+        }
+    }
+
+    private static string FormatSampleTick(double sampleIdx)
+    {
+        var rounded = Math.Max(0, (long)Math.Round(sampleIdx));
+        if (rounded >= 1_000_000)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"#{rounded / 1_000_000.0:0.#}M");
+        }
+
+        if (rounded >= 10_000)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"#{rounded / 1_000.0:0.#}k");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"#{rounded}");
+    }
+
+    private void EmitViewportState()
+    {
+        var visStart = _cachedTotalSamples > 0 ? Math.Clamp((int)Math.Floor(_renderedXStart), 0, _cachedTotalSamples - 1) : 0;
+        var visEnd = _cachedTotalSamples > 0 ? Math.Clamp((int)Math.Ceiling(_renderedXEnd), 0, _cachedTotalSamples - 1) : 0;
+        var state = new PlotViewportState(
+            _cachedTotalSamples,
+            _cachedChannelCount,
+            visStart,
+            visEnd,
+            _autoFitX,
+            _autoFollowX,
+            _autoFitY);
+
+        if (_lastEmittedViewport.HasValue && _lastEmittedViewport.Value == state)
+        {
+            return;
+        }
+
+        _lastEmittedViewport = state;
+        ViewportChanged?.Invoke(this, state);
     }
 }

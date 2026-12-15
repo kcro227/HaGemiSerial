@@ -17,6 +17,7 @@ public enum SidebarActivity
     Plugins = 6,
     Extensions = 7,
     About = 8,
+    Waveform = 9,
 }
 
 public static class SidebarActivityParser

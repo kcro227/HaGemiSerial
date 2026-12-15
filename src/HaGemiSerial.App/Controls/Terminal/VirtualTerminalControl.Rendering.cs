@@ -20,6 +20,7 @@ public sealed partial class VirtualTerminalControl
         if (bounds.Width <= 1 || bounds.Height <= 1) return;
 
         EnsureFontMetrics();
+        _renderedRows.Clear();
         context.FillRectangle(_bgBrush, new Rect(0, 0, bounds.Width, bounds.Height));
 
         if (_isInteractiveTerminalMode && _terminalScreen is not null)
@@ -111,6 +112,7 @@ public sealed partial class VirtualTerminalControl
                 continue;
             }
 
+            var rowTopY = y;
             var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
             string? fullPlainLine = (hasSelection && row >= selStartRow && row <= selEndRow) || hasSearch
                 ? string.Concat(tsText, markText, plainBody)
@@ -266,6 +268,7 @@ public sealed partial class VirtualTerminalControl
             }
 
             y += _lineHeight;
+            _renderedRows.Add(new RenderedRowSpan(row, rowTopY, y));
         }
     }
 
@@ -358,7 +361,9 @@ public sealed partial class VirtualTerminalControl
                 DrawTerminalCursor(context, Math.Min(cursorX, bounds.Width - Math.Max(8, _charWidth) - 4), y);
             }
 
+            var vtRowTop = y;
             y += _lineHeight;
+            _renderedRows.Add(new RenderedRowSpan(absRow, vtRowTop, y));
         }
     }
 

@@ -259,6 +259,21 @@
   <sys:String x:Key="Loc.Plotter.ExtractionRulesTooltip">配置波形数据提取方式与显示选项</sys:String>
   <sys:String x:Key="Loc.Plotter.ClearWaveform">清空波形</sys:String>
   <sys:String x:Key="Loc.Plotter.SplitterTooltip">上下拖动调整波形窗口高度（双击恢复默认高度）</sys:String>
-  <sys:String x:Key="Loc.Plotter.EmptyHint">暂无波形数据，打开「提取规则」配置数据提取方式。</sys:String>
+  <sys:String x:Key="Loc.Plotter.EmptyHint">暂无波形数据。可在左侧「波形」面板选择数据源与提取规则（拖动平移 · 滚轮缩放 · 双击复位）。</sys:String>
+  <sys:String x:Key="Loc.Plotter.SidebarTitle">波形视图</sys:String>
+  <sys:String x:Key="Loc.Plotter.NewWaveform">新建波形</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitRight">向右分栏</sys:String>
+  <sys:String x:Key="Loc.Plotter.SplitDown">向下分栏</sys:String>
+  <sys:String x:Key="Loc.Plotter.OpenListEmpty">尚未打开波形视图，可点击上方按钮新建或分栏打开</sys:String>
+  <sys:String x:Key="Loc.Plotter.DataSourceSection">数据源与分栏</sys:String>
+  <sys:String x:Key="Loc.Plotter.DataSourceLabel">数据源</sys:String>
+  <sys:String x:Key="Loc.Plotter.RulesSection">数据提取规则</sys:String>
+  <sys:String x:Key="Loc.Plotter.DisplaySection">显示与交互</sys:String>
+  <sys:String x:Key="Loc.Plotter.RetainAllHint">按实际接收自动保留全部数据点；拖动平移，滚轮缩放 X 轴，Shift/Y 轴滚轮缩放 Y 轴，Ctrl+滚轮双向缩放，双击复位。</sys:String>
+  <sys:String x:Key="Loc.Plotter.ResetView">显示全部</sys:String>
+  <sys:String x:Key="Loc.Plotter.FollowLatest">跟随最新</sys:String>
+  <sys:String x:Key="Loc.Plotter.Configure">配置</sys:String>
+  <sys:String x:Key="Loc.Plotter.Pause">暂停</sys:String>
+  <sys:String x:Key="Loc.Plotter.Resume">继续</sys:String>
   <sys:String x:Key="Loc.Terminal.EmptyHint">在左侧选择串口并点击「打开串口」，或创建模拟会话体验高速收发（Ctrl+F 查找 · Ctrl+滚轮缩放字号）</sys:String>
 </ResourceDictionary>

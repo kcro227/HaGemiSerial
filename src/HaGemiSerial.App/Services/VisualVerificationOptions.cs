@@ -198,10 +198,12 @@ internal sealed class VisualVerificationOptions
             {
                 viewModel.ActiveSession.SelectedPort = mock;
                 viewModel.SidebarSelectedPort = mock;
-                viewModel.ActiveSession.IsPlotterOpen = true;
-                viewModel.ActiveSession.IsPlotterConfigOpen = true;
                 _ = viewModel.ActiveSession.ToggleConnectionCommand.ExecuteAsync(null);
             }
+
+            viewModel.SplitWaveformRight();
+            viewModel.ActiveActivity = SidebarActivity.Waveform;
+            viewModel.IsLeftDrawerOpen = true;
         }
 
         if (Scene == VisualVerificationScene.MultiSplit3Pane)
@@ -270,19 +272,20 @@ internal sealed class VisualVerificationOptions
 
                 if (Scene == VisualVerificationScene.PlotterShowcase && viewModel.ActiveSession is { } active)
                 {
-                    active.IsPlotterOpen = true;
-                    active.IsPlotterConfigOpen = true;
-                    for (var i = 0; i < 80; i++)
+                    var wf = viewModel.ActiveWaveform ?? viewModel.Waveforms.FirstOrDefault() ?? viewModel.AddWaveformSplitRight();
+                    for (var i = 0; i < 120; i++)
                     {
                         var temp = 25.0 + Math.Sin(i * 0.18) * 4.5;
                         var hum = 58.0 + Math.Cos(i * 0.12) * 8.0;
-                        active.PlotData.FeedNamedValue("temp", temp);
-                        active.PlotData.FeedNamedValue("hum", hum);
+                        wf.PlotData.FeedNamedValue("temp", temp);
+                        wf.PlotData.FeedNamedValue("hum", hum);
                     }
 
                     active.Session.InsertBookmark("PID 调参基准 #1");
                     active.SelectionInspectorText = "已选 4 B | HEX: 00 00 80 3F | LE U32:1065353216 I32:1065353216 F32:1";
                     active.RefreshTerminalFrame();
+                    wf.RefreshStatsTick();
+                    wf.RefreshPlotFrame();
                     window.UpdateLayout();
                 }
 
