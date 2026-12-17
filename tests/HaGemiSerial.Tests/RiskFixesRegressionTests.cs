@@ -181,6 +181,49 @@ public sealed class RiskFixesRegressionTests
     }
 
     [Fact]
+    public async Task SerialSession_FullRxQueue_CountsRejectedBatchesAndFrames()
+    {
+        const int capacity = 32;
+        const int excess = 4;
+        await using var session = new SerialSession(
+            () => new MockSerialTransport(new MockSerialOptions { Preset = MockThroughputPreset.LoopbackOnly }),
+            framingOptions: new FramingOptions { Mode = FramingMode.FixedLength, FixedLengthBytes = 1 },
+            batchChannelCapacity: capacity);
+        var consumerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resumeConsumer = new ManualResetEventSlim();
+        session.FramesBatchProcessed += (_, _, _) =>
+        {
+            consumerStarted.TrySetResult();
+            resumeConsumer.Wait();
+        };
+
+        await session.ConnectAsync(new SerialPortSettings { PortName = "MOCK-LB" });
+        byte[] batch = [1, 2];
+        try
+        {
+            await session.SendAsync(batch);
+            await consumerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (var i = 0; i < capacity + excess; i++)
+                await session.SendAsync(batch);
+
+            // Stop and join the reader after it has read the last loopback write.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (session.SampleStats().TotalRxBytes < (1 + capacity + excess) * batch.Length)
+                await Task.Delay(5, timeout.Token);
+            await session.RunExclusiveTransportAsync((_, _) => Task.CompletedTask, timeout.Token);
+            var stats = session.SampleStats();
+            Assert.Equal(excess, stats.DroppedBatches);
+            Assert.Equal(excess * batch.Length, stats.DroppedFrames);
+        }
+        finally
+        {
+            resumeConsumer.Set();
+            await session.DisconnectAsync();
+        }
+        Assert.Equal((1 + capacity) * batch.Length, session.SampleStats().TotalRxFrames);
+    }
+
+    [Fact]
     public async Task SerialSession_RunExclusiveTransportAsync_PausesAndResumesReadLoop()
     {
         await using var session = new SerialSession(() => new MockSerialTransport(new MockSerialOptions

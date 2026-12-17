@@ -259,7 +259,8 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         {
             SingleReader = true,
             SingleWriter = false,
-            FullMode = BoundedChannelFullMode.DropWrite,
+            // TryWrite returns false immediately on overflow so the producer can return the pooled buffer.
+            FullMode = BoundedChannelFullMode.Wait,
         });
 
         _writerTask = Task.Factory.StartNew(

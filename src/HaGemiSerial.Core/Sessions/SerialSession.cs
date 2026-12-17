@@ -103,7 +103,8 @@ public sealed class SerialSession : IAsyncDisposable
         {
             SingleReader = true,
             SingleWriter = false,
-            FullMode = BoundedChannelFullMode.DropWrite,
+            // TryWrite returns false immediately on overflow so the producer can return the pooled buffer.
+            FullMode = BoundedChannelFullMode.Wait,
         });
 
         if (_hotPlugMonitor is not null)

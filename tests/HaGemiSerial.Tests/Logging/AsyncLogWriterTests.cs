@@ -7,6 +7,37 @@ namespace HaGemiSerial.Tests.Logging;
 public sealed class AsyncLogWriterTests
 {
     [Fact]
+    public async Task FullQueue_ReportsRejectedChunksAndPersistsAcceptedBytes()
+    {
+        var directory = Directory.CreateTempSubdirectory("HaGemiSerial_LogQueue_");
+        try
+        {
+            // Rotate on each chunk so a burst of producers can fill the bounded queue.
+            await using var writer = new AsyncLogWriter(new LogWriterOptions
+            {
+                DirectoryPath = directory.FullName,
+                ChannelCapacity = 64,
+                MaxFileSizeBytes = 1,
+            });
+            const int attempts = 512;
+            var accepted = 0;
+            Parallel.For(0, attempts, _ =>
+            {
+                if (writer.TryEnqueue("x"u8, FrameDirection.Rx))
+                    Interlocked.Increment(ref accepted);
+            });
+            await writer.DisposeAsync();
+            Assert.InRange(accepted, 1, attempts - 1);
+            Assert.Equal(attempts - accepted, writer.DroppedChunks);
+            Assert.Equal(accepted, directory.EnumerateFiles().Sum(file => file.Length));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RawBinaryLog_WritesAllBytesAndRotatesBySize()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"HaGemiSerial_LogTest_{Guid.NewGuid():N}");
