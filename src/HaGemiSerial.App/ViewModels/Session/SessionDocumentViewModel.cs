@@ -234,6 +234,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     [ObservableProperty] private string _txRateText = "0 B/s";
     [ObservableProperty] private string _rxTotalText = "RX: 0 B (0)";
     [ObservableProperty] private string _txTotalText = "TX: 0 B (0)";
+    [ObservableProperty] private long _statusRxBytes;
     [ObservableProperty] private string _statusRxBytesText = "0 B";
     [ObservableProperty] private string _statusTxBytesText = "0 B";
     [ObservableProperty] private long _statusRxFrames;
@@ -451,6 +452,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         LineCount = RingBuffer.GetStats().Count;
         RxRateText = DisplayFormatters.FormatRate(st.RxBytesPerSecond);
         TxRateText = DisplayFormatters.FormatRate(st.TxBytesPerSecond);
+        StatusRxBytes = st.TotalRxBytes;
         StatusRxBytesText = DisplayFormatters.FormatBytes(st.TotalRxBytes);
         StatusTxBytesText = DisplayFormatters.FormatBytes(st.TotalTxBytes);
         StatusRxFrames = st.TotalRxFrames;

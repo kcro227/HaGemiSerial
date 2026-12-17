@@ -97,6 +97,7 @@ public sealed partial class SessionDocumentViewModel
         Session.TerminalScreen.Clear();
         Session.ResetStats();
         LineCount = 0;
+        StatusRxBytes = 0;
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 

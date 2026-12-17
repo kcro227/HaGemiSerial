@@ -122,10 +122,16 @@
                           Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                 <StackPanel IsVisible="{Binding !IsTerminalMode}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
                   <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center">
-                    <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center">
-                      <Run Text="{Binding LineCount, StringFormat='{}{0:N0}'}" Foreground="{DynamicResource Brush.TextNormal}" />
-                      <Run Text=" 行" />
-                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).FocusedLineCountText}"
+                                 FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
+                      <TextBlock Text=" / " FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                                 Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).TotalLineCountText}"
+                                 FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
+                      <TextBlock Text=" 行" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                                 Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                    </StackPanel>
                   </Border>
 
                   <Button Classes="icon-btn" Focusable="False" Width="24" Height="22" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -8,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels.Features;
 using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Plotting;
@@ -33,6 +35,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private EventHandler<HaGemiSerial.Core.Abstractions.DeviceChangeEventArgs>? _hotPlugDeviceChangedHandler;
     private bool _suppressStatsStatusBarFanout;
     private bool _statsStatusBarDirty;
+    private long _lastNotifiedTotalRxBytes;
+    private int _lastNotifiedTotalLineCount;
 
     private Window? _hostWindow;
     private EventHandler? _hostWindowOpened;
@@ -207,6 +211,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _uiRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         _uiRefreshTimer.Tick += OnUiRefreshTimerTick;
         _uiRefreshTimer.Start();
+        Sessions.CollectionChanged += (_, _) => NotifyStatusBarProperties();
 
         _sidebarSettingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _sidebarSettingsSaveTimer.Tick += (_, _) =>
@@ -365,6 +370,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     // Status bar bindings delegated to ActiveSession
     public string StatusRxBytesText => ActiveSession?.StatusRxBytesText ?? "0 B";
+    public string StatusRxBytesTotalText => DisplayFormatters.FormatBytes(GetTotalRxBytes());
+    public string FocusedLineCountText => (ActiveSession?.LineCount ?? 0).ToString("N0", CultureInfo.CurrentCulture);
+    public string TotalLineCountText => GetTotalLineCount().ToString("N0", CultureInfo.CurrentCulture);
     public string StatusTxBytesText => ActiveSession?.StatusTxBytesText ?? "0 B";
     public long StatusRxFrames => ActiveSession?.StatusRxFrames ?? 0;
     public long StatusDroppedFrames => ActiveSession?.StatusDroppedFrames ?? 0;
@@ -1102,7 +1110,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _suppressStatsStatusBarFanout = false;
         }
 
-        if (_statsStatusBarDirty)
+        if (_statsStatusBarDirty || HaveTotalsChanged())
         {
             _statsStatusBarDirty = false;
             NotifyStatusBarProperties();
@@ -1114,9 +1122,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnActiveSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SessionDocumentViewModel.StatusRxBytesText)
+        if (e.PropertyName is nameof(SessionDocumentViewModel.StatusRxBytes)
+            or nameof(SessionDocumentViewModel.StatusRxBytesText)
             or nameof(SessionDocumentViewModel.StatusTxBytesText)
             or nameof(SessionDocumentViewModel.StatusRxFrames)
+            or nameof(SessionDocumentViewModel.LineCount)
             or nameof(SessionDocumentViewModel.StatusDroppedFrames)
             or nameof(SessionDocumentViewModel.StatusDroppedFramesText)
             or nameof(SessionDocumentViewModel.HasDroppedFrames)
@@ -1161,7 +1171,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void NotifyStatusBarProperties()
     {
+        _lastNotifiedTotalRxBytes = GetTotalRxBytes();
+        _lastNotifiedTotalLineCount = GetTotalLineCount();
         OnPropertyChanged(nameof(StatusRxBytesText));
+        OnPropertyChanged(nameof(StatusRxBytesTotalText));
+        OnPropertyChanged(nameof(FocusedLineCountText));
+        OnPropertyChanged(nameof(TotalLineCountText));
         OnPropertyChanged(nameof(StatusTxBytesText));
         OnPropertyChanged(nameof(StatusRxFrames));
         OnPropertyChanged(nameof(StatusDroppedFrames));
@@ -1177,6 +1192,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(StatusLoggedBytesText));
         NotifySidebarActionButton();
     }
+
+    private long GetTotalRxBytes()
+    {
+        long total = 0;
+        for (var i = 0; i < Sessions.Count; i++) total += Sessions[i].StatusRxBytes;
+        return total;
+    }
+
+    private int GetTotalLineCount()
+    {
+        var total = 0;
+        for (var i = 0; i < Sessions.Count; i++) total += Sessions[i].LineCount;
+        return total;
+    }
+
+    private bool HaveTotalsChanged() =>
+        GetTotalRxBytes() != _lastNotifiedTotalRxBytes || GetTotalLineCount() != _lastNotifiedTotalLineCount;
 
     private void ApplyAndNotifyTheme()
     {
