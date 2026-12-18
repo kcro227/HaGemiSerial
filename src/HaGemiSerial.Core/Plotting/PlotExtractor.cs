@@ -136,15 +136,32 @@ public sealed class PlotExtractorEngine
 
     public int Extract(ReadOnlySpan<byte> frame, PlotDataBuffer target)
     {
-        if (frame.IsEmpty)
+        var batch = Capture().ExtractBatch(frame);
+        if (batch.Count > 0)
         {
-            return 0;
+            target.FeedBatch(batch);
         }
 
-        var plan = Volatile.Read(ref _plan);
-        if (!string.IsNullOrEmpty(plan.ValidationError))
+        return batch.Count;
+    }
+
+    public ExtractionSnapshot Capture() => new(this);
+
+    public readonly struct ExtractionSnapshot
+    {
+        private readonly CompiledPlan _plan;
+
+        internal ExtractionSnapshot(PlotExtractorEngine engine) => _plan = Volatile.Read(ref engine._plan);
+
+        public IReadOnlyList<(string Name, double Value)> ExtractBatch(ReadOnlySpan<byte> frame) =>
+            ExtractBatchCore(frame, _plan) ?? [];
+    }
+
+    private static List<(string Name, double Value)>? ExtractBatchCore(ReadOnlySpan<byte> frame, CompiledPlan? plan)
+    {
+        if (frame.IsEmpty || plan is null || !string.IsNullOrEmpty(plan.ValidationError))
         {
-            return 0;
+            return null;
         }
 
         var batch = new List<(string Name, double Value)>(8);
@@ -156,19 +173,14 @@ public sealed class PlotExtractorEngine
         {
             if (frame.Length > MaxTextFrameBytes)
             {
-                return 0;
+                return null;
             }
 
             var text = Encoding.UTF8.GetString(frame);
             ExtractText(text, plan, target: null, previewOut: batch);
         }
 
-        if (batch.Count > 0)
-        {
-            target.FeedBatch(batch);
-        }
-
-        return batch.Count;
+        return batch;
     }
 
     /// <summary>

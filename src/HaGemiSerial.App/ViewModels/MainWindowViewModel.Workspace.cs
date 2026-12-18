@@ -1041,14 +1041,9 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        var activeId = Volatile.Read(ref _volatileActiveSessionId);
         for (var i = 0; i < waveforms.Length; i++)
         {
-            var wf = waveforms[i];
-            if (wf.ShouldReceiveFrom(sessionId, activeId))
-            {
-                wf.ProcessRxFrame(frame);
-            }
+            waveforms[i].ProcessRxFrame(sessionId, frame);
         }
     }
 
@@ -1060,14 +1055,9 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        var activeId = Volatile.Read(ref _volatileActiveSessionId);
         for (var i = 0; i < waveforms.Length; i++)
         {
-            var wf = waveforms[i];
-            if (wf.IsAutoExtractMode && wf.ShouldReceiveFrom(sessionId, activeId))
-            {
-                wf.FeedProtocolValue(fieldName, value);
-            }
+            waveforms[i].FeedProtocolValue(sessionId, fieldName, value);
         }
     }
 
@@ -1166,6 +1156,7 @@ public sealed partial class MainWindowViewModel
             ResolveWaveformSourceLabel,
             resolvedSource);
 
+        created.SetActiveSession(ActiveSession?.Id);
         Waveforms.Add(created);
         SyncWaveformSnapshot();
         return created;

@@ -29,7 +29,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private readonly IReadOnlyList<ISessionFrameProcessor> _frameProcessors;
     private readonly PlotExtractorEngine _plotExtractorEngine = new();
     private WaveformDocumentViewModel[] _waveformSnapshot = [];
-    private string? _volatileActiveSessionId;
     private int _nextWaveformSeq;
     private bool _syncingWaveformSource;
     private EventHandler<HaGemiSerial.Core.Abstractions.DeviceChangeEventArgs>? _hotPlugDeviceChangedHandler;
@@ -512,7 +511,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnActiveSessionChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
     {
-        Volatile.Write(ref _volatileActiveSessionId, newValue?.Id);
+        foreach (var waveform in Waveforms) waveform.SetActiveSession(newValue?.Id);
         if (oldValue is not null) oldValue.PropertyChanged -= OnActiveSessionPropertyChanged;
         if (newValue is not null)
         {

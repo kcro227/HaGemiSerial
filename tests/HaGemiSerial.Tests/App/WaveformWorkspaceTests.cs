@@ -18,6 +18,43 @@ namespace HaGemiSerial.Tests.App;
 public sealed class WaveformWorkspaceTests
 {
     [Fact]
+    public void ProtocolFields_RespectFocusPauseAndFixedSource()
+    {
+        using var waveform = new WaveformDocumentViewModel(1, new(), static () => { },
+            static _ => { }, static source => source, "mock-a");
+        waveform.SetActiveSession("mock-a");
+        waveform.FeedProtocolValue("mock-a", "TEMP", 12);
+        waveform.SourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+        Assert.Equal(1, waveform.PlotData.MaxSampleCount);
+        waveform.TogglePause();
+        waveform.SetActiveSession("mock-b");
+        waveform.FeedProtocolValue("mock-b", "TEMP", 13);
+        Assert.Equal(0, waveform.PlotData.MaxSampleCount);
+        waveform.TogglePause();
+        waveform.FeedProtocolValue("mock-a", "TEMP", 14);
+        waveform.FeedProtocolValue("mock-b", "TEMP", 15);
+        Assert.Equal(1, waveform.PlotData.MaxSampleCount);
+        Assert.True(waveform.PlotData.TryGetSample(0, 0, out var current));
+        Assert.Equal(15, current);
+    }
+
+    [Fact]
+    public void ClearPlotter_LateJsonExtractionCannotReserveNewChannelNames()
+    {
+        using var waveform = new WaveformDocumentViewModel(1,
+            new() { Mode = PlotExtractMode.Json, ChannelNames = "First" },
+            static () => { }, static _ => { }, static source => source, "mock-a");
+        var oldPlan = waveform.ExtractorEngine.Capture();
+        waveform.ClearPlotter();
+        Assert.Single(oldPlan.ExtractBatch("{\"old\":1}"u8));
+        waveform.ProcessRxFrame("mock-a", "{\"new\":2}"u8);
+        var series = new List<ReusablePlotSeries>();
+        Assert.Equal(1, waveform.PlotData.SnapshotInto(series, out _, out _));
+        Assert.Equal("First", series[0].Name);
+        Assert.Equal(2, series[0].LatestValue);
+    }
+
+    [Fact]
     public void PlotDataBuffer_RetainsAllSamplesDynamically_AndDecimatesPreservingPeaks()
     {
         var buffer = new PlotDataBuffer();
@@ -135,6 +172,38 @@ public sealed class WaveformWorkspaceTests
 
         Assert.Equal(1, wfA.PlotData.MaxSampleCount);
         Assert.Equal(2, wfB.PlotData.MaxSampleCount);
+
+        wfB.SourceSessionId = sessionA.Id;
+        Assert.Equal(0, wfB.PlotData.MaxSampleCount);
+        Assert.Equal(0, wfB.PlotData.ChannelCount);
+
+        foreach (var processor in processors)
+        {
+            processor.ProcessRxFrame(frameB, in ctxB);
+            processor.ProcessRxFrame(frameA, in ctxA);
+        }
+        Assert.Equal(1, wfB.PlotData.MaxSampleCount);
+        Assert.True(wfB.PlotData.TryGetSample(0, 0, out var switched));
+        Assert.Equal(3.3, switched, 3);
+
+        wfB.SourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+        Assert.Equal(0, wfB.PlotData.MaxSampleCount);
+        foreach (var processor in processors) processor.ProcessRxFrame(frameB, in ctxB);
+        Assert.Equal(1, wfB.PlotData.MaxSampleCount);
+        vm.ActivateSession(sessionA);
+        Assert.Equal(0, wfB.PlotData.MaxSampleCount);
+        Assert.Equal(1, wfA.PlotData.MaxSampleCount);
+        Assert.True(wfA.IsPaused);
+
+        wfB.Extractor.SelectedModeIndex = (int)PlotExtractMode.Json;
+        foreach (var processor in processors)
+            processor.ProcessRxFrame("{\"a\":1,\"b\":2,\"c\":3,\"d\":4,\"e\":5,\"f\":6,\"g\":7,\"h\":8}"u8, in ctxA);
+        Assert.Equal(8, wfB.PlotData.ChannelCount);
+        vm.ActivateSession(sessionB);
+        foreach (var processor in processors) processor.ProcessRxFrame("{\"next\":42}"u8, in ctxB);
+        Assert.Equal(1, wfB.PlotData.ChannelCount);
+        Assert.True(wfB.PlotData.TryGetSample(0, 0, out var next));
+        Assert.Equal(42, next);
 
         // Closing wfB prunes its split pane cleanly
         vm.CloseWaveform(wfB);

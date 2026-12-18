@@ -27,9 +27,12 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
 
     private readonly Action<WaveformDocumentViewModel> _onCloseRequested;
     private readonly Func<string, string> _resolveSourceLabel;
-    private string _volatileSourceSessionId = WaveformDataSourceOption.ActiveSessionId;
-    private int _volatileIsPaused;
-    private int _disposed;
+    private readonly Lock _ingress = new();
+    private string? _activeSessionId;
+    private string? _targetSessionId;
+    private long _generation;
+    private bool _paused;
+    private bool _disposed;
 
     public WaveformDocumentViewModel(
         int instanceNumber,
@@ -51,7 +54,7 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
         _sourceSessionId = string.IsNullOrWhiteSpace(initialSourceSessionId)
             ? WaveformDataSourceOption.ActiveSessionId
             : initialSourceSessionId;
-        Volatile.Write(ref _volatileSourceSessionId, _sourceSessionId);
+        _targetSessionId = ResolveTarget();
 
         LocalizationService.LanguageChanged += OnLanguageChanged;
         RefreshSourceLabel();
@@ -89,60 +92,63 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
 
     public bool IsAutoExtractMode => ExtractorEngine.CurrentConfig.Mode == PlotExtractMode.Auto;
 
-    public bool ShouldReceiveFrom(string sessionId, string? activeSessionId)
+    private string? ResolveTarget() => SourceSessionId == WaveformDataSourceOption.ActiveSessionId
+        ? _activeSessionId : SourceSessionId;
+
+    internal void SetActiveSession(string? sessionId)
     {
-        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _volatileIsPaused) != 0)
-        {
-            return false;
-        }
-
-        var target = Volatile.Read(ref _volatileSourceSessionId);
-        if (string.Equals(target, WaveformDataSourceOption.AllSessionsId, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (string.Equals(target, WaveformDataSourceOption.ActiveSessionId, StringComparison.Ordinal))
-        {
-            return !string.IsNullOrEmpty(activeSessionId)
-                && string.Equals(sessionId, activeSessionId, StringComparison.Ordinal);
-        }
-
-        return string.Equals(target, sessionId, StringComparison.Ordinal);
+        _activeSessionId = sessionId;
+        if (_targetSessionId != ResolveTarget()) ClearPlotter();
     }
 
-    public void ProcessRxFrame(ReadOnlySpan<byte> frame)
+    private bool Accepts(string sessionId) => !_paused && !_disposed &&
+        (_targetSessionId == WaveformDataSourceOption.AllSessionsId || _targetSessionId == sessionId);
+
+    internal void ProcessRxFrame(string sessionId, ReadOnlySpan<byte> frame)
     {
-        if (Volatile.Read(ref _disposed) != 0 || frame.IsEmpty)
+        long generation;
+        PlotExtractorEngine.ExtractionSnapshot snapshot;
+        lock (_ingress)
         {
-            return;
+            if (!Accepts(sessionId)) return;
+            generation = _generation;
+            snapshot = ExtractorEngine.Capture();
         }
 
-        ExtractorEngine.Extract(frame, PlotData);
+        var batch = snapshot.ExtractBatch(frame);
+        if (batch.Count == 0) return;
+        lock (_ingress)
+        {
+            if (generation == _generation) PlotData.FeedBatch(batch);
+        }
     }
 
-    public void FeedProtocolValue(string name, double value)
+    internal void FeedProtocolValue(string sessionId, string name, double value)
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        lock (_ingress)
         {
-            return;
+            if (Accepts(sessionId) && IsAutoExtractMode) PlotData.FeedNamedValue(name, value);
         }
-
-        PlotData.FeedNamedValue(name, value);
     }
 
     partial void OnSourceSessionIdChanged(string value)
     {
-        var normalized = string.IsNullOrWhiteSpace(value)
-            ? WaveformDataSourceOption.ActiveSessionId
-            : value;
-        Volatile.Write(ref _volatileSourceSessionId, normalized);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            SourceSessionId = WaveformDataSourceOption.ActiveSessionId;
+            return;
+        }
+        if (_targetSessionId != ResolveTarget()) ClearPlotter();
         RefreshSourceLabel();
     }
 
     partial void OnIsPausedChanged(bool value)
     {
-        Volatile.Write(ref _volatileIsPaused, value ? 1 : 0);
+        lock (_ingress)
+        {
+            _paused = value;
+            _generation++;
+        }
         StatusDotBrush = value ? BrushWaveformPaused : BrushWaveformLive;
         UpdateViewportSummary();
     }
@@ -183,7 +189,14 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
     [RelayCommand]
     public void ClearPlotter()
     {
-        PlotData.Clear();
+        lock (_ingress)
+        {
+            _generation++;
+            _targetSessionId = ResolveTarget();
+            var config = ExtractorEngine.CurrentConfig;
+            if (config.Mode == PlotExtractMode.Json) ExtractorEngine.UpdateConfig(config);
+            PlotData.Clear();
+        }
         TotalSampleCount = 0;
         ChannelCount = 0;
         IsZoomed = false;
@@ -244,9 +257,11 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        lock (_ingress)
         {
-            return;
+            if (_disposed) return;
+            _disposed = true;
+            _generation++;
         }
 
         LocalizationService.LanguageChanged -= OnLanguageChanged;

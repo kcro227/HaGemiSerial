@@ -182,9 +182,9 @@
 
           <Grid ColumnDefinitions="*,4,*">
             <Button Grid.Column="0" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="+ 向右分栏" Command="{Binding SplitWaveformRightCommand}" />
+                    FontSize="11" Content="{DynamicResource Loc.Plotter.SplitRight}" Command="{Binding SplitWaveformRightCommand}" />
             <Button Grid.Column="2" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="+ 向下分栏" Command="{Binding SplitWaveformDownCommand}" />
+                    FontSize="11" Content="{DynamicResource Loc.Plotter.SplitDown}" Command="{Binding SplitWaveformDownCommand}" />
           </Grid>
         </StackPanel>
 
