@@ -10,6 +10,46 @@
     <StackPanel Spacing="7" Margin="12,10">
       <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+        <StackPanel Spacing="5">
+          <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding Appearance.AvailableUiFonts}" SelectedItem="{Binding Appearance.UiFontFamily}" />
+          <TextBlock Text="{DynamicResource Loc.Settings.TerminalFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding Appearance.AvailableTerminalFonts}" SelectedItem="{Binding Appearance.TerminalFontFamily}" />
+          <Grid ColumnDefinitions="*,78">
+            <TextBlock Text="{DynamicResource Loc.Settings.TerminalFontSize}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                      ItemsSource="{x:Static features:AppearanceSettingsViewModel.AvailableFontSizes}" SelectedItem="{Binding Appearance.TerminalFontSize, Mode=TwoWay}" />
+          </Grid>
+          <Border Background="{DynamicResource Brush.BgEditor}" CornerRadius="5" Padding="7" IsVisible="{Binding SidebarSession.SelectedPort, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{DynamicResource Loc.Settings.PortFont}" TextWrapping="Wrap" FontSize="11.5" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding SidebarSession.SelectedPort.PortName}" FontSize="11.5" Foreground="{DynamicResource Brush.Focus}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,6,*">
+                <ComboBox Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{x:Static features:AppearanceSettingsViewModel.AvailableFontSizes}"
+                          SelectedItem="{Binding SelectedPortFontSize, Mode=TwoWay}" />
+                <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Content="{DynamicResource Loc.Settings.UseDefault}" IsEnabled="{Binding HasPortFontOverride}" Command="{Binding UseDefaultPortFontCommand}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Grid ColumnDefinitions="*,78">
+            <TextBlock Text="{DynamicResource Loc.Settings.RingBuffer}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBox Grid.Column="1" Classes="compact" Text="{Binding Display.RingBufferSizeMb, UpdateSourceTrigger=LostFocus}" ToolTip.Tip="1 ~ 256 MB" />
+          </Grid>
+          <TextBlock Text="{DynamicResource Loc.Settings.BufferHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+          <CheckBox IsChecked="{Binding RestoreWorkspace}">
+            <TextBlock Text="{DynamicResource Loc.Settings.RestoreWorkspace}" TextWrapping="Wrap" FontSize="11.5" />
+          </CheckBox>
+          <TextBlock Text="{DynamicResource Loc.Settings.RestoreHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
       <!-- Appearance, Theme Presets Gallery & iOS Liquid Glass Backdrop -->
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1" CornerRadius="8" Padding="9,8">
         <StackPanel Name="AppearanceRoot" Spacing="7" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
@@ -65,32 +105,32 @@
           <TextBlock Text="{Binding BackdropCapabilityHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
 
           <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-          <TextBlock Text="自定义主题配色（点击色块打开调色板）" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
+          <TextBlock Text="{DynamicResource Loc.Settings.SurfaceColors}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="74,Auto,*">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="窗口底色" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Settings.WindowColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ctrl:ColorSwatchPicker Grid.Row="0" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomDeepHex}" FallbackHex="#181818" AllowEmpty="True" />
-            <TextBox Grid.Row="0" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomDeepHex}" PlaceholderText="#181818（留空用默认）" />
+            <TextBox Grid.Row="0" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomDeepHex}" PlaceholderText="#181818" />
 
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="侧栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Settings.SidebarColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ctrl:ColorSwatchPicker Grid.Row="1" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomSidebarHex}" FallbackHex="#252526" AllowEmpty="True" />
-            <TextBox Grid.Row="1" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomSidebarHex}" PlaceholderText="#252526（留空用默认）" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomSidebarHex}" PlaceholderText="#252526" />
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="接收区背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Settings.EditorColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ctrl:ColorSwatchPicker Grid.Row="2" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomEditorHex}" FallbackHex="#1E1E1E" AllowEmpty="True" />
-            <TextBox Grid.Row="2" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomEditorHex}" PlaceholderText="#1E1E1E（留空用默认）" />
+            <TextBox Grid.Row="2" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomEditorHex}" PlaceholderText="#1E1E1E" />
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="标题栏背景" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Settings.TitleColor}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <ctrl:ColorSwatchPicker Grid.Row="3" Grid.Column="1" Margin="0,0,5,0" HexColor="{Binding CustomTitlebarHex}" FallbackHex="#323233" AllowEmpty="True" />
-            <TextBox Grid.Row="3" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomTitlebarHex}" PlaceholderText="#323233（留空用默认）" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding CustomTitlebarHex}" PlaceholderText="#323233" />
           </Grid>
-          <Grid ColumnDefinitions="*,5,Auto,4,Auto">
-            <TextBox Grid.Column="0" Classes="compact" Text="{Binding CustomThemeNameInput}" PlaceholderText="输入新主题名称..." />
-            <Button Grid.Column="2" Classes="accent" Padding="8,0" Content="存为主题" Command="{Binding SaveCustomThemeCommand}" />
-            <Button Grid.Column="4" Classes="compact" Padding="7,0" Content="重置" Command="{Binding ResetCustomSurfaceColorsCommand}" ToolTip.Tip="清空自定义底色覆盖" />
+          <TextBox Classes="compact" Text="{Binding CustomThemeNameInput}" PlaceholderText="{DynamicResource Loc.Settings.ThemeName}" />
+          <Grid ColumnDefinitions="*,5,*">
+            <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="{DynamicResource Loc.Settings.SaveTheme}" Command="{Binding SaveCustomThemeCommand}" />
+            <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="{DynamicResource Loc.Settings.ResetColors}" Command="{Binding ResetCustomSurfaceColorsCommand}" ToolTip.Tip="{DynamicResource Loc.Settings.ResetColorsTip}" />
           </Grid>
           <Button Classes="accent danger" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="24"
                   IsVisible="{Binding CanDeleteSelectedCustomTheme}"
-                  Content="删除当前自定义主题" Command="{Binding DeleteSelectedCustomThemeCommand}" />
+                  Content="{DynamicResource Loc.Settings.DeleteTheme}" Command="{Binding DeleteSelectedCustomThemeCommand}" />
         </StackPanel>
       </Border>
 
@@ -129,11 +169,11 @@
               <TextBlock Grid.Column="0" Text="{Binding BackgroundImageCropSummary, StringFormat='裁剪区域：{0}'}"
                          FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <Button Grid.Column="1" Classes="compact" Height="20" Padding="7,0" FontSize="10.5"
-                      Content="重置裁剪" Command="{Binding ResetBackgroundImageCropCommand}" />
+                      Content="{DynamicResource Loc.Settings.ResetCrop}" Command="{Binding ResetBackgroundImageCropCommand}" />
             </Grid>
             <Border Background="#24000000" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                     BorderThickness="1" CornerRadius="6" ClipToBounds="True" Height="132"
-                    ToolTip.Tip="拖动四角缩放裁剪框，拖动框内平移，框外拖动可重绘，双击重置全图">
+                    ToolTip.Tip="{DynamicResource Loc.Settings.CropTip}">
               <ctrl:ImageCropPickerControl SourceImage="{Binding BackgroundImageSourceBitmap}"
                                            CropX="{Binding BackgroundImageCropX}"
                                            CropY="{Binding BackgroundImageCropY}"
@@ -184,43 +224,19 @@
         </StackPanel>
       </Border>
 
-      <!-- Fonts & Ring Buffer -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
-        <StackPanel Spacing="5">
-          <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
-          <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                    ItemsSource="{Binding Appearance.AvailableUiFonts}" SelectedItem="{Binding Appearance.UiFontFamily}" />
-          <TextBlock Text="{DynamicResource Loc.Settings.TerminalFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-          <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                    ItemsSource="{Binding Appearance.AvailableTerminalFonts}" SelectedItem="{Binding Appearance.TerminalFontFamily}" />
-          <Grid ColumnDefinitions="*,8,*">
-            <StackPanel Grid.Column="0" Spacing="2">
-              <TextBlock Text="{DynamicResource Loc.Settings.TerminalFontSize}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Classes="compact" HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Static features:AppearanceSettingsViewModel.AvailableFontSizes}" SelectedItem="{Binding Appearance.TerminalFontSize}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="2">
-              <TextBlock Text="{DynamicResource Loc.Settings.RingBuffer}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding Display.RingBufferSizeMb}" ToolTip.Tip="1 ~ 256 MB" />
-            </StackPanel>
-          </Grid>
-        </StackPanel>
-      </Border>
-
       <!-- Config Directory -->
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
         <StackPanel Spacing="5">
-          <TextBlock Text="配置存储目录" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="{DynamicResource Loc.Settings.ConfigFolder}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBox Classes="compact" IsReadOnly="True" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
                    Text="{Binding DataDirectoryPath, Mode=OneWay}" ToolTip.Tip="{Binding DataDirectoryPath}" />
-          <Grid ColumnDefinitions="*,5,*,5,*">
+          <Grid ColumnDefinitions="*,5,*" RowDefinitions="Auto,5,Auto">
             <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Content="更改目录…" Command="{Binding BrowseConfigDirectoryCommand}" />
+                    Content="{DynamicResource Loc.Settings.ChangeFolder}" Command="{Binding BrowseConfigDirectoryCommand}" />
             <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Content="打开目录" Command="{Binding OpenConfigDirectoryCommand}" />
-            <Button Grid.Column="4" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Content="恢复默认" Command="{Binding ResetConfigDirectoryCommand}" />
+                    Content="{DynamicResource Loc.Settings.RevealFolder}" Command="{Binding OpenConfigDirectoryCommand}" />
+            <Button Grid.Row="2" Grid.ColumnSpan="3" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{DynamicResource Loc.Settings.DefaultFolder}" Command="{Binding ResetConfigDirectoryCommand}" />
           </Grid>
         </StackPanel>
       </Border>
@@ -229,10 +245,10 @@
         <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Content="{DynamicResource Loc.Settings.Save}" Command="{Binding SaveAllSettingsCommand}" />
         <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="导出完整配置" Command="{Binding Appearance.ExportAllConfigCommand}" />
+                Content="{DynamicResource Loc.Settings.ExportSettings}" Command="{Binding Appearance.ExportAllConfigCommand}" />
       </Grid>
       <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-              Content="导入完整配置" Command="{Binding Appearance.ImportAllConfigCommand}" />
+              Content="{DynamicResource Loc.Settings.ImportSettings}" Command="{Binding Appearance.ImportAllConfigCommand}" />
       <TextBlock Text="{Binding Appearance.SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
                  IsVisible="{Binding Appearance.SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>

@@ -107,6 +107,10 @@ internal sealed class TabDragSplitController
 
         var wasDragging = _tabDragActive;
         var splitHost = FindWorkspaceSplitHost();
+        if (wasDragging && splitHost is not null && _getGroupVm() is { } sourceGroup)
+        {
+            splitHost.UpdateCrossPaneTabDrag(_dragTab, sourceGroup, e.GetPosition(splitHost));
+        }
 
         RestoreTabVisual();
         // Release capture under _releasingOwnCapture guard so synchronous PointerCaptureLost

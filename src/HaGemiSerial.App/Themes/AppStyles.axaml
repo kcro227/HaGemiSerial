@@ -627,7 +627,7 @@
   </Style>
   <Style Selector="Border.feiyu-tab.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
   </Style>
 
   <!-- ==================== COMMAND PALETTE ROW & POP-IN CARD ==================== -->

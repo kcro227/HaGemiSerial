@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Transports.Win32;
 
@@ -150,7 +151,16 @@ public static class ThemeService
 
     public static event EventHandler? ThemeUpdated;
 
-    public static void NotifyThemeUpdated() => ThemeUpdated?.Invoke(null, EventArgs.Empty);
+    public static void NotifyThemeUpdated()
+    {
+        if (Application.Current is not null && !Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ThemeUpdated?.Invoke(null, EventArgs.Empty));
+            return;
+        }
+
+        ThemeUpdated?.Invoke(null, EventArgs.Empty);
+    }
 
     public static (Color Accent, Color Hover, Color Focus) ResolveAccentTriplet(AppSettings settings)
     {
@@ -181,6 +191,12 @@ public static class ThemeService
     {
         if (Application.Current is null)
         {
+            return;
+        }
+
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ApplyTheme(settings, mainWindow));
             return;
         }
 

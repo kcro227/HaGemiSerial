@@ -208,7 +208,30 @@
   <sys:String x:Key="Loc.Settings.TxMarkColor">发送标记色</sys:String>
   <sys:String x:Key="Loc.Settings.UiFont">UI 字体</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFont">终端等宽字体</sys:String>
-  <sys:String x:Key="Loc.Settings.TerminalFontSize">终端字号</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFontSize">默认终端字号</sys:String>
+  <sys:String x:Key="Loc.Settings.PortFont">当前串口字号</sys:String>
+  <sys:String x:Key="Loc.Settings.UseDefault">跟随默认</sys:String>
+  <sys:String x:Key="Loc.Settings.BufferHint">1–256 MB，仅对新建会话生效。</sys:String>
+  <sys:String x:Key="Loc.Settings.RestoreWorkspace">启动时恢复标签和分栏</sys:String>
+  <sys:String x:Key="Loc.Settings.RestoreHint">按串口记住参数和字号。仅自动连接已勾选“启动时打开”的设备。</sys:String>
+  <sys:String x:Key="Loc.Settings.ConfigFolder">配置存储目录</sys:String>
+  <sys:String x:Key="Loc.Settings.ChangeFolder">更改目录…</sys:String>
+  <sys:String x:Key="Loc.Settings.RevealFolder">打开目录</sys:String>
+  <sys:String x:Key="Loc.Settings.DefaultFolder">恢复默认</sys:String>
+  <sys:String x:Key="Loc.Settings.ExportSettings">导出完整配置</sys:String>
+  <sys:String x:Key="Loc.Settings.ImportSettings">导入完整配置</sys:String>
+  <sys:String x:Key="Loc.Settings.SurfaceColors">自定义主题配色（点击色块打开调色板）</sys:String>
+  <sys:String x:Key="Loc.Settings.WindowColor">窗口底色</sys:String>
+  <sys:String x:Key="Loc.Settings.SidebarColor">侧栏背景</sys:String>
+  <sys:String x:Key="Loc.Settings.EditorColor">接收区背景</sys:String>
+  <sys:String x:Key="Loc.Settings.TitleColor">标题栏背景</sys:String>
+  <sys:String x:Key="Loc.Settings.ThemeName">输入新主题名称...</sys:String>
+  <sys:String x:Key="Loc.Settings.SaveTheme">存为主题</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetColors">重置</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetColorsTip">清空自定义底色覆盖</sys:String>
+  <sys:String x:Key="Loc.Settings.DeleteTheme">删除当前自定义主题</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetCrop">重置裁剪</sys:String>
+  <sys:String x:Key="Loc.Settings.CropTip">拖动四角缩放裁剪框，拖动框内平移，框外拖动可重绘，双击重置全图</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
   <!-- Waveform Plotter -->
@@ -216,6 +239,12 @@
   <sys:String x:Key="Loc.Plotter.ModeLabel">提取模式</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetLabel">预设:</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>
+  <sys:String x:Key="Loc.Plotter.Meter">电压 / 电流</sys:String>
+  <sys:String x:Key="Loc.Plotter.LockY">固定 Y 轴量程（所有通道）</sys:String>
+  <sys:String x:Key="Loc.Plotter.Minimum">下限</sys:String>
+  <sys:String x:Key="Loc.Plotter.Maximum">上限</sys:String>
+  <sys:String x:Key="Loc.Plotter.RangeError">量程未应用。请输入数字，上限减下限须在 1e-9 至 1e12 之间。</sys:String>
+  <sys:String x:Key="Loc.Plotter.ConfigureTip">配置数据源、提取规则和量程</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetRegex">正则</sys:String>

@@ -32,7 +32,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
     public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
-    public static double[] AvailableFontSizes { get; } = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
+    public static double[] AvailableFontSizes { get; } = Enumerable.Range(8, 25).Select(size => (double)size).ToArray();
 
     public ObservableCollection<ThemeService.ThemePresetDefinition> AllThemePresets { get; } = [];
     public ObservableCollection<string> AllThemePresetNames { get; } = [];

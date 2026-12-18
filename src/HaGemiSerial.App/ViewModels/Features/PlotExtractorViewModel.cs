@@ -59,6 +59,11 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _offsetText = "0";
     [ObservableProperty] private int _maxPoints = 600;
     [ObservableProperty] private bool _showPointMarkers;
+    [ObservableProperty] private bool _lockYAxis;
+    [ObservableProperty] private string _minimumText = "0";
+    [ObservableProperty] private string _maximumText = "5";
+    [ObservableProperty] private bool _hasRangeError;
+    [ObservableProperty] private PlotYRange? _fixedRange;
     [ObservableProperty] private double _pointMarkerRadius = 2.5;
     [ObservableProperty] private string _testSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
     [ObservableProperty] private string _validationError = string.Empty;
@@ -120,6 +125,11 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
             EnsurePointCountOption(maxPoints);
             MaxPoints = maxPoints;
             ShowPointMarkers = cfg.ShowPointMarkers;
+            FixedRange = cfg.FixedRange is { IsValid: true } range ? range : null;
+            LockYAxis = FixedRange is not null;
+            MinimumText = (FixedRange?.Minimum ?? 0).ToString(CultureInfo.InvariantCulture);
+            MaximumText = (FixedRange?.Maximum ?? 5).ToString(CultureInfo.InvariantCulture);
+            HasRangeError = false;
             var markerRadius = double.IsFinite(cfg.PointMarkerRadius) && cfg.PointMarkerRadius > 0
                 ? cfg.PointMarkerRadius
                 : 2.5;
@@ -159,10 +169,33 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
             Offset = offset,
             MaxPoints = Math.Clamp(MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel),
             ShowPointMarkers = ShowPointMarkers,
+            FixedRange = FixedRange,
             PointMarkerRadius = double.IsFinite(PointMarkerRadius)
                 ? Math.Clamp(PointMarkerRadius, 1.5, 6.5)
                 : 2.5,
         };
+    }
+
+    [RelayCommand]
+    public void ApplyPresetMeter()
+    {
+        _suppressApply = true;
+        try
+        {
+            SelectedModeIndex = (int)PlotExtractMode.Scanf;
+            ScanfFormat = "VOLT=%{V:f} CURR=%{A:f}";
+            ChannelNames = string.Empty;
+            ScaleText = "1";
+            OffsetText = "0";
+            TestSampleInput = "VOLT=3.301 CURR=0.125";
+        }
+        finally
+        {
+            _suppressApply = false;
+        }
+
+        NotifyModeProperties();
+        ApplyAndPersist(save: true);
     }
 
     [RelayCommand]
@@ -319,14 +352,40 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
         EnsurePointCountOption(value);
         if (!_suppressApply)
         {
-            ApplyAndPersist(save: true);
+            _saveSettings();
         }
     }
+    partial void OnLockYAxisChanged(bool value) => UpdateRange();
+    partial void OnMinimumTextChanged(string value) => UpdateRange();
+    partial void OnMaximumTextChanged(string value) => UpdateRange();
+
+    private void UpdateRange()
+    {
+        if (_suppressApply) return;
+        PlotYRange? next = null;
+        if (LockYAxis)
+        {
+            if (!double.TryParse(MinimumText, NumberStyles.Float, CultureInfo.InvariantCulture, out var minimum)
+                || !double.TryParse(MaximumText, NumberStyles.Float, CultureInfo.InvariantCulture, out var maximum)
+                || new PlotYRange(minimum, maximum) is not { IsValid: true } valid)
+            {
+                HasRangeError = true;
+                return;
+            }
+            next = valid;
+        }
+
+        HasRangeError = false;
+        if (FixedRange == next) return;
+        FixedRange = next;
+        _saveSettings();
+    }
+
     partial void OnShowPointMarkersChanged(bool value)
     {
         if (!_suppressApply)
         {
-            ApplyAndPersist(save: true);
+            _saveSettings();
         }
     }
     partial void OnPointMarkerRadiusChanged(double value)
@@ -346,7 +405,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
 
         if (!_suppressApply)
         {
-            ApplyAndPersist(save: true);
+            _saveSettings();
         }
     }
     partial void OnTestSampleInputChanged(string value) => RecomputeTestPreview();

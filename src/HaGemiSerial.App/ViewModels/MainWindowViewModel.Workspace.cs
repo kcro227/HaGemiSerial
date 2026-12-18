@@ -115,6 +115,11 @@ public sealed partial class MainWindowViewModel
 
     private SerialPortInfo? FindPreferredStartupPort()
     {
+        if (_settings.PreferredPortKey is { Length: > 0 } key)
+        {
+            var device = AvailablePorts.FirstOrDefault(port => string.Equals(port.DeviceIdentityKey, key, StringComparison.OrdinalIgnoreCase));
+            if (device is not null) return device;
+        }
         var savedName = _settings.DefaultPortSettings.PortName;
         if (!string.IsNullOrWhiteSpace(savedName))
         {
@@ -132,8 +137,21 @@ public sealed partial class MainWindowViewModel
 
     public async Task<bool> TryAutoOpenStartupPortAsync()
     {
-        if (Volatile.Read(ref _uiShutdownDone) != 0
-            || !_settings.DefaultPortSettings.AutoOpenOnStartup
+        if (Volatile.Read(ref _uiShutdownDone) != 0 || _pendingImportedWorkspace) return false;
+        if (RestoreWorkspace && _settings.Workspace is { Tabs.Length: > 0 } or { Children.Length: > 0 })
+        {
+            var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var session in Sessions.ToArray())
+            {
+                if (Volatile.Read(ref _uiShutdownDone) != 0) break;
+                if (!Sessions.Contains(session) || !session.IsDraft || !session.AutoOpenOnStartup ||
+                    session.SelectedPort is not { } port || !AvailablePorts.Contains(port) || !attempted.Add(port.PortName)) continue;
+                await session.ToggleConnectionCommand.ExecuteAsync(null);
+                EmitConnectionToast(session, false);
+            }
+            return Sessions.Any(session => session.IsConnected);
+        }
+        if (!_settings.DefaultPortSettings.AutoOpenOnStartup
             || Sessions.Any(s => s.IsConnected))
         {
             return false;
@@ -143,22 +161,16 @@ public sealed partial class MainWindowViewModel
         SerialPortInfo? target;
         if (!string.IsNullOrWhiteSpace(savedName))
         {
-            target = AvailablePorts.FirstOrDefault(p =>
-                string.Equals(p.PortName, savedName, StringComparison.OrdinalIgnoreCase));
+            target = AvailablePorts.FirstOrDefault(port => _settings.PreferredPortKey is { Length: > 0 } key
+                ? string.Equals(port.DeviceIdentityKey, key, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(port.PortName, savedName, StringComparison.OrdinalIgnoreCase));
             if (target is null)
             {
                 ShowToast($"启动自动连接：未检测到串口 {savedName}", ToastKind.Warn);
                 return false;
             }
         }
-        else
-        {
-            target = AvailablePorts.FirstOrDefault(p => !p.IsMock);
-            if (target is null)
-            {
-                return false;
-            }
-        }
+        else return false;
 
         SidebarSelectedPort = target;
         SidebarSession.SelectedPort = target;
@@ -171,8 +183,8 @@ public sealed partial class MainWindowViewModel
         _syncingSidebarPort = true;
         try
         {
-            var target = (ActiveSession ?? _idleDraft)?.SelectedPort
-                ?? FindPreferredStartupPort();
+            var target = ActiveSession is { RestoredPortKey: not null } restored ? restored.SelectedPort
+                : (ActiveSession ?? _idleDraft)?.SelectedPort ?? FindPreferredStartupPort();
             SidebarSelectedPort = target;
         }
         finally
@@ -337,6 +349,11 @@ public sealed partial class MainWindowViewModel
         var fallbackPort = updated.FirstOrDefault(p => !p.IsMock) ?? updated.FirstOrDefault();
         foreach (var (doc, port) in previousSelections)
         {
+            if (doc.IsDraft && doc.RestoredPortKey is { } key)
+            {
+                doc.SelectedPort = updated.FirstOrDefault(item => string.Equals(item.DeviceIdentityKey, key, StringComparison.OrdinalIgnoreCase));
+                continue;
+            }
             var match = updated.FirstOrDefault(p => string.Equals(p.PortName, port?.PortName, StringComparison.OrdinalIgnoreCase));
             doc.SelectedPort = match ?? (doc.IsDraft ? fallbackPort : port);
         }
@@ -348,7 +365,8 @@ public sealed partial class MainWindowViewModel
             var sidebarMatch = prevSidebarPort is not null
                 ? updated.FirstOrDefault(p => string.Equals(p.PortName, prevSidebarPort.PortName, StringComparison.OrdinalIgnoreCase))
                 : null;
-            SidebarSelectedPort = sidebarMatch ?? fallbackPort;
+            SidebarSelectedPort = ActiveSession is { IsDraft: true, RestoredPortKey: not null } restored
+                ? restored.SelectedPort : sidebarMatch ?? fallbackPort;
         }
         finally
         {
@@ -408,6 +426,7 @@ public sealed partial class MainWindowViewModel
         if (notifyLayoutChanged)
         {
             SplitLayoutChanged?.Invoke(this, EventArgs.Empty);
+            ScheduleDeferredSettingsSave();
         }
     }
 
@@ -657,6 +676,7 @@ public sealed partial class MainWindowViewModel
 
     public void FocusEditorGroup(EditorGroupViewModel group)
     {
+        if (_focusedGroup != group) ScheduleDeferredSettingsSave();
         _focusedGroup = group;
         SyncFocusedGroupFlags();
         ApplyFocusedDocument(group.ActiveTab);
@@ -896,13 +916,24 @@ public sealed partial class MainWindowViewModel
             OnHistoryRecorded,
             OnCloseSessionRequested);
 
+        var profile = FindProfile(port);
+        var defaults = settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings;
+        if (port?.PortName != defaults.PortName || (_settings.PreferredPortKey is { } key &&
+            !string.Equals(port?.DeviceIdentityKey, key, StringComparison.OrdinalIgnoreCase)))
+            defaults = defaults with { AutoOpenOnStartup = false };
         var sessionVm = new SessionDocumentViewModel(
             port,
-            settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
-            settingsSource?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
+            profile?.Port ?? defaults,
+            profile?.Framing ?? settingsSource?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
             Display.RingBufferSizeMb,
             deps,
-            preset);
+            presetOverride ?? profile?.MockPreset ?? preset);
+
+        sessionVm.TerminalFontSizeOverride = profile?.FontSize;
+        sessionVm.ShowTimestamp = Display.ShowTimestamp;
+        sessionVm.IsHexDisplay = profile?.Hex ?? false;
+        sessionVm.IsLineMode = profile?.LineMode ?? true;
+        sessionVm.PortChanged += OnPortChanged;
 
         sessionVm.TxBodyHeight = TxPaneHeight;
         sessionVm.PlotterHeight = PlotterHeight;
@@ -926,10 +957,10 @@ public sealed partial class MainWindowViewModel
 
     private void OnSessionSettingsModified(object? sender, EventArgs e)
     {
-        if (ReferenceEquals(sender, ActiveSession) || ReferenceEquals(sender, _idleDraft))
-        {
-            ScheduleDeferredSettingsSave();
-        }
+        if (_applyingProfile || _isApplyingSettings || sender is not SessionDocumentViewModel session) return;
+        RememberPort(session);
+        if (session == ActiveSession || session == _idleDraft) NotifyPortFont();
+        ScheduleDeferredSettingsSave();
     }
 
     private void OnFirstOpened(object? sender, EventArgs e)
@@ -959,6 +990,7 @@ public sealed partial class MainWindowViewModel
         SyncFocusedGroupFlags();
         ActiveSession = sessionVm;
         RefreshWaveformDataSources();
+        ScheduleDeferredSettingsSave();
     }
 
     private void OnGroupSelectTab(EditorGroupViewModel group, WorkspaceDocumentViewModel tab)
@@ -966,6 +998,7 @@ public sealed partial class MainWindowViewModel
         _focusedGroup = group;
         SyncFocusedGroupFlags();
         ApplyFocusedDocument(tab);
+        ScheduleDeferredSettingsSave();
     }
 
     private void OnGroupAddTab(EditorGroupViewModel group)
@@ -999,6 +1032,9 @@ public sealed partial class MainWindowViewModel
 
     private void OnCloseSessionRequested(SessionDocumentViewModel doc)
     {
+        RememberPort(doc);
+        doc.PortChanged -= OnPortChanged;
+        ScheduleDeferredSettingsSave();
         doc.FirstOpened -= OnFirstOpened;
         doc.SettingsModified -= OnSessionSettingsModified;
         var owner = FindGroupContaining(doc);
@@ -1171,6 +1207,7 @@ public sealed partial class MainWindowViewModel
         SyncFocusedGroupFlags();
         ActiveWaveform = wf;
         RefreshWaveformDataSources();
+        ScheduleDeferredSettingsSave();
         return wf;
     }
 
@@ -1297,6 +1334,7 @@ public sealed partial class MainWindowViewModel
 
     private void OnCloseWaveformRequested(WaveformDocumentViewModel waveform)
     {
+        ScheduleDeferredSettingsSave();
         var owner = FindGroupContaining(waveform);
         if (owner is not null && owner.Tabs.Remove(waveform))
         {

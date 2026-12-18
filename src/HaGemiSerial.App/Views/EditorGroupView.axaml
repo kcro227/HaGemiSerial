@@ -7,22 +7,19 @@
              x:DataType="vm:EditorGroupViewModel"
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
              Classes.find-open="{Binding ActiveSessionTab.IsFindBarOpen, FallbackValue=False}"
-             Classes.terminal-mode="{Binding ActiveSessionTab.IsTerminalMode, FallbackValue=False}"
-             Classes.focused-pane="{Binding ShowFocusedPaneAccent}">
+             Classes.terminal-mode="{Binding ActiveSessionTab.IsTerminalMode, FallbackValue=False}">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
       <Setter Property="Height" Value="28" />
       <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="Background" Value="{DynamicResource Brush.BgSidebar}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     </Style>
     <Style Selector="Border.editor-group-toolbar.focused-pane">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
     </Style>
     <Style Selector="Border.rx-terminal-card">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-    </Style>
-    <Style Selector="UserControl.focused-pane Border.rx-terminal-card">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     </Style>
     <Style Selector="Button.plotter-tool">
       <Setter Property="Height" Value="22" />
@@ -47,9 +44,8 @@
   <Panel Background="Transparent" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*" Margin="0">
       <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
-      <Border Classes="editor-group-toolbar" Classes.focused-pane="{Binding ShowFocusedPaneAccent}" Padding="4,0"
+      <Border Name="PaneTabBar" x:FieldModifier="internal" Classes="editor-group-toolbar" Classes.focused-pane="{Binding ShowFocusedPaneAccent}" Padding="4,0"
               IsVisible="{Binding ShowTabBar}"
-              Background="{DynamicResource Brush.BgSidebar}"
               BorderThickness="1" CornerRadius="7"
               ClipToBounds="True">
         <Border.ContextMenu>
@@ -257,8 +253,8 @@
             <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                     Padding="8,4">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" ClipToBounds="True">
                   <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding BaseTitle}" FontSize="12" FontWeight="SemiBold"
                              Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
@@ -270,7 +266,7 @@
                              Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <WrapPanel ItemSpacing="5" LineSpacing="3">
                   <Button Classes="compact plotter-tool" Focusable="False" Command="{Binding TogglePauseCommand}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Text="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused, FallbackValue=True}" VerticalAlignment="Center" />
@@ -295,25 +291,27 @@
                           Focusable="False"
                           Content="{DynamicResource Loc.Plotter.Configure}"
                           Click="OnWaveformConfigureClick"
-                          ToolTip.Tip="在左侧边栏配置数据源、分栏和提取规则" />
-                </StackPanel>
-              </Grid>
+                          ToolTip.Tip="{DynamicResource Loc.Plotter.ConfigureTip}" />
+                </WrapPanel>
+              </StackPanel>
             </Border>
 
             <!-- Full-height interactive Skia Waveform Canvas -->
             <Panel Grid.Row="1">
               <ctrl:SerialPlotterControl Name="PlotterControl"
+                                         FixedRange="{Binding Extractor.FixedRange}"
                                          ShowPointMarkers="{Binding Extractor.ShowPointMarkers, FallbackValue=False}"
                                          PointMarkerRadius="{Binding Extractor.PointMarkerRadius, FallbackValue=2.5}"
                                          EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}">
                 <ctrl:SerialPlotterControl.ContextMenu>
                   <ContextMenu>
-                    <MenuItem Header="显示全部 / 复位视图 (双击)" Command="{Binding ResetViewCommand}" />
-                    <MenuItem Header="跟随最新数据" Command="{Binding FollowLatestCommand}" />
-                    <MenuItem Header="暂停 / 继续采集" Command="{Binding TogglePauseCommand}" />
-                    <MenuItem Header="清空波形" Command="{Binding ClearPlotterCommand}" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.ResetView}" Command="{Binding ResetViewCommand}" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.FollowLatest}" Command="{Binding FollowLatestCommand}" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused}" Command="{Binding TogglePauseCommand}" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.Resume}" IsVisible="{Binding IsPaused}" Command="{Binding TogglePauseCommand}" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.ClearWaveform}" Command="{Binding ClearPlotterCommand}" />
                     <Separator />
-                    <MenuItem Header="打开侧边栏波形配置" Click="OnWaveformConfigureClick" />
+                    <MenuItem Header="{DynamicResource Loc.Plotter.ConfigureTip}" Click="OnWaveformConfigureClick" />
                   </ContextMenu>
                 </ctrl:SerialPlotterControl.ContextMenu>
               </ctrl:SerialPlotterControl>

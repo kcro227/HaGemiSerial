@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         // Only intercept Ctrl+Wheel inside the workspace area so sidebar controls remain unaffected,
         // and let SerialPlotterControl handle its own Ctrl+Wheel 2D waveform zoom.
         if (e.Source is Visual src && (!IsDescendantOf(src, WorkspaceColumnGrid)
+            || src.FindAncestorOfType<VirtualTerminalControl>(includeSelf: true) is not null
             || src.FindAncestorOfType<SerialPlotterControl>(includeSelf: true) is not null))
         {
             return;

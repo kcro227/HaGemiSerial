@@ -400,6 +400,7 @@ public sealed class WorkspaceSplitHost : Panel
             group.Weights[leftChildIndex] = snap.PairWeightSum * leftFrac;
             group.Weights[leftChildIndex + 1] = snap.PairWeightSum * (1.0 - leftFrac);
             ApplyGroupWeightsToGrid(group, groupGrid);
+            _vm?.ScheduleDeferredSettingsSave();
         }
 
         _sashHandles.Add(new OrthogonalSashHandle
@@ -532,6 +533,7 @@ public sealed class WorkspaceSplitHost : Panel
         {
             group.EqualizeWeights();
             ApplyGroupWeightsToGrid(group, groupGrid);
+            _vm?.ScheduleDeferredSettingsSave();
             e.Handled = true;
         };
 
@@ -625,7 +627,12 @@ public sealed class WorkspaceSplitHost : Panel
 
         var localPos = new Point(pointerInHost.X - paneRect.X, pointerInHost.Y - paneRect.Y);
         var samePane = ReferenceEquals(targetGroup, sourceGroup);
-        var dir = ResolveDropDirectionInPane(localPos, paneRect.Width, paneRect.Height, samePane);
+        var overTabBar = FindViewForGroup(targetGroup)?.PaneTabBar is { IsEffectivelyVisible: true } tabBar
+            && this.TranslatePoint(pointerInHost, tabBar) is { } tabPoint
+            && new Rect(tabBar.Bounds.Size).Contains(tabPoint);
+        var dir = overTabBar
+            ? (samePane ? SplitDropDirection.None : SplitDropDirection.Center)
+            : ResolveDropDirectionInPane(localPos, paneRect.Width, paneRect.Height, samePane);
 
         // Dropping the only tab of a pane onto its own edge when already split is a no-op
         if (samePane && dir != SplitDropDirection.None && targetGroup.Tabs.Count <= 1 && (_vm?.PaneCount ?? 1) > 1)

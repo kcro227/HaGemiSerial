@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 
 namespace HaGemiSerial.App.Services;
 
@@ -18,6 +19,12 @@ public static class LocalizationService
 
         if (Application.Current is null)
         {
+            return;
+        }
+
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ApplyLanguage(normalized));
             return;
         }
 

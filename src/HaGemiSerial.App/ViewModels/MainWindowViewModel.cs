@@ -65,6 +65,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
         _settings = _services.ConfigStore.Load();
+        _restoreWorkspace = _settings.RestoreWorkspace;
 
         // Compose feature ViewModels
         CommandPalette = new CommandPaletteViewModel();
@@ -163,6 +164,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             else if (e.PropertyName == nameof(AppearanceSettingsViewModel.TerminalFontSize))
             {
                 OnPropertyChanged(nameof(TerminalFontSize));
+                NotifyPortFont();
             }
         };
         Display.PropertyChanged += (_, e) =>
@@ -219,6 +221,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             SaveSettingsQuietly();
         };
 
+        RestoreSavedWorkspace();
         RegisterBuiltInPaletteCommands();
     }
 
@@ -511,6 +514,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnActiveSessionChanged(SessionDocumentViewModel? oldValue, SessionDocumentViewModel? newValue)
     {
+        NotifyPortFont();
         foreach (var waveform in Waveforms) waveform.SetActiveSession(newValue?.Id);
         if (oldValue is not null) oldValue.PropertyChanged -= OnActiveSessionPropertyChanged;
         if (newValue is not null)
@@ -633,8 +637,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(ShowSharedTxRestoreEdge));
     }
 
-    private void ScheduleDeferredSettingsSave()
+    internal void ScheduleDeferredSettingsSave()
     {
+        if (_isApplyingSettings || Volatile.Read(ref _uiShutdownDone) != 0) return;
         _sidebarSettingsSaveTimer.Stop();
         _sidebarSettingsSaveTimer.Start();
     }
@@ -777,6 +782,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 return;
             }
 
+            if (!TrySaveSettings()) return;
             var hadExisting = _services.ConfigStore.SetDataDirectory(picked, _settings);
             if (hadExisting)
             {
@@ -801,6 +807,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         try
         {
+            if (!TrySaveSettings()) return;
             var hadExisting = _services.ConfigStore.SetDataDirectory(null, _settings);
             if (hadExisting)
             {
@@ -845,7 +852,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [RelayCommand]
     public void SaveAllSettings()
     {
-        SaveSettingsQuietly();
+        if (!TrySaveSettings())
+        {
+            ShowToast(Appearance.SettingsStatusMessage, ToastKind.Error);
+            return;
+        }
         Appearance.SettingsStatusMessage = LocalizationService.IsChinese
             ? $"配置已保存至 {_services.ConfigStore.SettingsFilePath}"
             : $"Saved to {_services.ConfigStore.SettingsFilePath}";
@@ -890,14 +901,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 return;
             }
 
-            if (Math.Abs(Appearance.TerminalFontSize - 13.0) > 0.1)
-            {
-                Appearance.TerminalFontSize = 13.0;
-                ShowToast($"{prefix}字号已重置为 13 px");
-                return;
-            }
-
-            ShowToast($"{prefix}字号已为默认 13 px");
+            ShowToast($"{prefix}{Appearance.TerminalFontSize:F0} px");
             return;
         }
 
@@ -907,7 +911,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     public async Task ExportAllSettingsToFileAsync(string filePath)
     {
-        SaveSettingsQuietly();
+        if (!TrySaveSettings()) throw new IOException(Appearance.SettingsStatusMessage);
         var json = AppConfigStore.ExportSettingsJson(_settings);
         await File.WriteAllTextAsync(filePath, json);
         Appearance.SettingsStatusMessage = $"已导出配置至 {Path.GetFileName(filePath)}";
@@ -920,7 +924,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         var imported = AppConfigStore.ImportSettingsJson(json);
         ApplyFullSettingsSnapshot(imported, saveAfter: true);
 
-        Appearance.SettingsStatusMessage = $"已导入配置：{Path.GetFileName(filePath)}";
+        Appearance.SettingsStatusMessage = (LocalizationService.IsChinese ? "已导入配置：" : "Imported: ") + Path.GetFileName(filePath);
+        if (_pendingImportedWorkspace) Appearance.SettingsStatusMessage += LocalizationService.IsChinese
+            ? "。串口和分栏将在重启后应用，当前工作区不会覆盖导入配置。"
+            : ". Ports and panes will be restored on restart. The current workspace will not overwrite the import.";
         ShowToast(Appearance.SettingsStatusMessage, ToastKind.Success);
     }
 
@@ -930,6 +937,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         try
         {
             _settings = imported;
+            RestoreWorkspace = imported.RestoreWorkspace;
             LocalizationService.ApplyLanguage(imported.Language);
             ApplicationTitle = GetApplicationTitle(imported.Language);
 
@@ -942,7 +950,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             IsTxPaneCollapsed = imported.IsTxPaneCollapsed;
             IsTxPaneHidden = imported.IsTxPaneHidden;
             IsFocusMode = imported.IsFocusMode;
-            _savedWindowWidth = Math.Clamp(imported.WindowWidth, 820.0, 3840.0);
+            _savedWindowWidth = Math.Clamp(imported.WindowWidth, 720.0, 3840.0);
             _savedWindowHeight = Math.Clamp(imported.WindowHeight, 480.0, 2160.0);
             _savedWindowMaximized = imported.IsWindowMaximized;
 
@@ -957,6 +965,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             foreach (var wf in Waveforms) wf.Extractor.LoadFrom(imported.PlotExtractor);
             Protocols.LoadFrom(imported);
             Highlights.LoadFrom(imported);
+            ApplyImportedPorts();
 
             foreach (var s in Sessions)
             {
@@ -986,10 +995,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Highlights.ApplyToEngine();
         ApplyAndNotifyTheme();
         RefreshAvailablePorts();
-        if (saveAfter)
-        {
-            SaveSettingsQuietly();
-        }
+        if (saveAfter && !TrySaveSettings()) throw new IOException(Appearance.SettingsStatusMessage);
     }
 
     private void RegisterBuiltInPaletteCommands()
@@ -1018,7 +1024,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：切换 ASCII / HEX 显示", "", () => { if (ActiveSession is not null) { ActiveSession.IsHexDisplay = !ActiveSession.IsHexDisplay; } }),
             new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(+1)),
             new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(-1)),
-            new("接收：重置字号 (13 px)", "Ctrl+0", ResetTerminalFontSize),
+            new("接收：恢复默认字号 (Reset font size)", "Ctrl+0", ResetTerminalFontSize),
             new("发送：显示 / 隐藏发送区 (Toggle Send Panel)", "Ctrl+J", () => { if (!IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false } s) s.ToggleTxHiddenCommand.Execute(null); }),
             new("发送：精简折叠 / 展开发送区卡片", "", () => { if (!IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false } s) s.ToggleTxCollapsedCommand.Execute(null); }),
             new("外观：切换深色 / 浅色主题 (Toggle Theme)", "", ToggleTheme),
@@ -1231,16 +1237,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ThemeService.NotifyThemeUpdated();
     }
 
-    private void SaveSettingsQuietly()
+    private void SaveSettingsQuietly() => TrySaveSettings();
+
+    private bool TrySaveSettings()
     {
-        if (_isApplyingSettings) return;
+        if (_isApplyingSettings) return false;
         try
         {
+            foreach (var session in Sessions) RememberPort(session);
+            if (ActiveSession is { } activeSession) RememberPort(activeSession);
+            else if (_idleDraft is not null) RememberPort(_idleDraft);
+            var preserveWorkspace = _pendingImportedWorkspace || (_waitingForSavedPort && Sessions.Count == 0 && Waveforms.Count == 0);
+            var defaults = preserveWorkspace ? null : ActiveSession ?? _idleDraft;
             var updated = Appearance.ApplyTo(_settings);
             updated = Display.ApplyTo(updated);
             _settings = updated with
             {
                 LeftDrawerWidth = SidebarWidth,
+                Workspace = preserveWorkspace ? _settings.Workspace : CapturePane(RootSplitNode),
+                ActiveSessionId = preserveWorkspace ? _settings.ActiveSessionId : ActiveSession?.Id,
+                PreferredPortKey = defaults?.SelectedPort?.DeviceIdentityKey ?? _settings.PreferredPortKey,
+                RestoreWorkspace = RestoreWorkspace,
                 SidebarWidthUser = _settings.SidebarWidthUser ?? false,
                 IsLeftDrawerOpen = IsLeftDrawerOpen,
                 TxPaneHeight = TxPaneHeight,
@@ -1251,8 +1268,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 WindowHeight = _savedWindowHeight,
                 IsWindowMaximized = _savedWindowMaximized,
                 IsFocusMode = IsFocusMode,
-                DefaultPortSettings = (ActiveSession ?? _idleDraft)?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
-                DefaultFramingOptions = (ActiveSession ?? _idleDraft)?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
+                DefaultPortSettings = defaults?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
+                DefaultFramingOptions = defaults?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
                 HighlightRulesEnabled = Highlights.RulesEnabled,
                 HighlightRuleGroups = Highlights.ExportGroupModels(),
                 HighlightRules = Highlights.ExportFlatModels(),
@@ -1263,10 +1280,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             };
 
             _services.ConfigStore.Save(_settings);
+            return true;
         }
-        catch
+        catch (Exception error)
         {
-            // Never crash UI on disk settings write error
+            Appearance.SettingsStatusMessage = (LocalizationService.IsChinese ? "保存失败：" : "Save failed: ") + error.Message;
+            return false;
         }
     }
 
@@ -1320,6 +1339,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         foreach (var s in snapshot)
         {
             s.FirstOpened -= OnFirstOpened;
+            s.PortChanged -= OnPortChanged;
             s.SettingsModified -= OnSessionSettingsModified;
             s.PrepareForCloseOnUiThread();
         }
@@ -1327,6 +1347,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (_idleDraft is not null)
         {
             _idleDraft.FirstOpened -= OnFirstOpened;
+            _idleDraft.PortChanged -= OnPortChanged;
             _idleDraft.SettingsModified -= OnSessionSettingsModified;
             _idleDraft.PrepareForCloseOnUiThread();
         }

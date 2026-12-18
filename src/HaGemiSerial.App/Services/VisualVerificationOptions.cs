@@ -33,6 +33,7 @@ internal enum VisualVerificationScene
     QuickCommandsEditor,
     SplitVerticalTxVisible,
     SplitVerticalTxHidden,
+    MeterLoopback,
 }
 
 internal sealed class VisualVerificationOptions
@@ -189,7 +190,7 @@ internal sealed class VisualVerificationOptions
             viewModel.SelectActivityCommand.Execute("5");
             viewModel.SelectThemePreset("VS Code Light+ Glass");
         }
-        else if (Scene == VisualVerificationScene.PlotterShowcase)
+        else if (Scene is VisualVerificationScene.PlotterShowcase or VisualVerificationScene.MeterLoopback)
         {
             viewModel.SelectThemePreset("VS Code Dark+ Glass");
             var mock = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
@@ -259,7 +260,7 @@ internal sealed class VisualVerificationOptions
         }
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-        timer.Tick += (_, _) =>
+        timer.Tick += async (_, _) =>
         {
             timer.Stop();
             try
@@ -268,6 +269,25 @@ internal sealed class VisualVerificationOptions
                 {
                     viewModel.SecondaryGroup.CloseTab(secTab);
                     window.UpdateLayout();
+                }
+
+                if (Scene == VisualVerificationScene.MeterLoopback)
+                {
+                    var meter = viewModel.ActiveWaveform ?? viewModel.Waveforms.Single();
+                    var source = viewModel.ActiveSession ?? throw new InvalidOperationException("Missing mock session");
+                    if (source.SelectedPort is not { IsMock: true }) throw new InvalidOperationException("Mock required");
+                    meter.SourceSessionId = source.Id;
+                    meter.Extractor.ApplyPresetMeter();
+                    meter.Extractor.LockYAxis = true;
+                    for (var sample = 0; sample < 24; sample++)
+                    {
+                        var line = FormattableString.Invariant($"VOLT={3.3 + Math.Sin(sample * 0.4) * 0.25:F3} CURR={0.25 + Math.Cos(sample * 0.6) * 0.125:F3}\r\n");
+                        await source.Session.SendAsync(System.Text.Encoding.ASCII.GetBytes(line));
+                        await Task.Delay(35);
+                    }
+                    await Task.Delay(250);
+                    if (meter.PlotData.ChannelCount != 2 || meter.PlotData.MaxSampleCount != 24)
+                        throw new InvalidOperationException($"Unexpected meter data: {meter.PlotData.ChannelCount} channels, {meter.PlotData.MaxSampleCount} samples");
                 }
 
                 if (Scene == VisualVerificationScene.PlotterShowcase && viewModel.ActiveSession is { } active)

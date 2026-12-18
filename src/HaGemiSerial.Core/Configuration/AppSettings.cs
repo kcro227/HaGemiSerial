@@ -7,6 +7,34 @@ using HaGemiSerial.Core.Plotting;
 
 namespace HaGemiSerial.Core.Configuration;
 
+public sealed record PortProfile
+{
+    public SerialPortSettings Port { get; init; } = new();
+    public FramingOptions Framing { get; init; } = new();
+    public double? FontSize { get; init; }
+    public bool Hex { get; init; }
+    public bool LineMode { get; init; } = true;
+    public Mock.MockThroughputPreset? MockPreset { get; init; }
+}
+
+public sealed record SavedTab
+{
+    public string Id { get; init; } = string.Empty;
+    public string? PortKey { get; init; }
+    public PlotExtractorConfig? Waveform { get; init; }
+    public string? Source { get; init; }
+}
+
+public sealed record SavedPane
+{
+    public bool Vertical { get; init; }
+    public double Weight { get; init; } = 1;
+    public SavedPane[] Children { get; init; } = [];
+    public SavedTab[] Tabs { get; init; } = [];
+    public string? ActiveTab { get; init; }
+    public bool Focused { get; init; }
+}
+
 public enum AppBackdropMode
 {
     Mica = 0,
@@ -143,6 +171,11 @@ public sealed record AppSettings
     public Dictionary<string, string> PortAliases { get; init; } = [];
     public string? DockLayoutJson { get; init; }
     public SerialPortSettings DefaultPortSettings { get; init; } = new();
+    public Dictionary<string, PortProfile> PortProfiles { get; init; } = [];
+    public SavedPane? Workspace { get; init; }
+    public string? ActiveSessionId { get; init; }
+    public string? PreferredPortKey { get; init; }
+    public bool RestoreWorkspace { get; init; } = true;
     public FramingOptions DefaultFramingOptions { get; init; } = new();
     public bool HighlightRulesEnabled { get; init; } = true;
     public List<HighlightRuleGroup> HighlightRuleGroups { get; init; } = [];
@@ -484,6 +517,32 @@ public sealed class AppConfigStore
         return parsed?.Rules?.Where(r => r is not null).ToList() ?? [];
     }
 
+    private static Dictionary<string, PortProfile> SanitizeProfiles(Dictionary<string, PortProfile>? profiles)
+    {
+        var result = new Dictionary<string, PortProfile>(StringComparer.OrdinalIgnoreCase);
+        if (profiles is null) return result;
+        foreach (var (key, profile) in profiles)
+        {
+            if (string.IsNullOrWhiteSpace(key) || profile?.Port is not { } port ||
+                port.BaudRate < 110 || port.DataBits is < 5 or > 8 || !Enum.IsDefined(port.Parity) ||
+                !Enum.IsDefined(port.StopBits) || !Enum.IsDefined(port.FlowControl)) continue;
+            var framing = profile.Framing ?? new FramingOptions();
+            result[key] = profile with
+            {
+                FontSize = profile.FontSize is >= 8 and <= 32 ? profile.FontSize : null,
+                MockPreset = profile.MockPreset is { } preset && Enum.IsDefined(preset) ? preset : null,
+                Framing = framing with
+                {
+                    Mode = Enum.IsDefined(framing.Mode) ? framing.Mode : FramingMode.NewLine,
+                    HeaderBytes = framing.HeaderBytes ?? [], FooterBytes = framing.FooterBytes ?? [],
+                    TimeoutMs = Math.Clamp(framing.TimeoutMs, 1, 5000),
+                    FixedLengthBytes = Math.Clamp(framing.FixedLengthBytes, 1, 65536),
+                },
+            };
+        }
+        return result;
+    }
+
     public static AppSettings Sanitize(AppSettings settings, bool fromExternalImport)
     {
         var bgPath = settings.BackgroundImagePath ?? string.Empty;
@@ -550,7 +609,7 @@ public sealed class AppConfigStore
             BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95)),
             BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95)),
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
-            TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 9.0, 36.0),
+            TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 8.0, 32.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
             RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 1, 256),
             LeftDrawerWidth = Math.Clamp(settings.LeftDrawerWidth, 200.0, 620.0),
@@ -563,6 +622,7 @@ public sealed class AppConfigStore
             SendHistoryLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500),
             PortAliases = new Dictionary<string, string>(settings.PortAliases ?? [], StringComparer.OrdinalIgnoreCase),
             DefaultPortSettings = settings.DefaultPortSettings ?? new SerialPortSettings(),
+            PortProfiles = SanitizeProfiles(settings.PortProfiles),
             DefaultFramingOptions = framing,
             HighlightRuleGroups = groups,
             HighlightRules = (settings.HighlightRules ?? []).Where(r => r is not null).ToList(),

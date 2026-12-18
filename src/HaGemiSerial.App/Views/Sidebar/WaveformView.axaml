@@ -215,6 +215,7 @@
                        Foreground="{DynamicResource Brush.TextMuted}" />
             <WrapPanel Orientation="Horizontal">
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
+              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.Meter}" Command="{Binding ApplyPresetMeterCommand}" ToolTip.Tip="VOLT=3.301 CURR=0.125" />
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
@@ -310,6 +311,19 @@
           <TextBlock Text="{DynamicResource Loc.Plotter.DisplaySection}" FontSize="11" FontWeight="SemiBold"
                      Foreground="{DynamicResource Brush.TextMuted}" />
 
+          <CheckBox IsChecked="{Binding LockYAxis}" Content="{DynamicResource Loc.Plotter.LockY}" />
+          <Grid ColumnDefinitions="*,8,*" IsVisible="{Binding LockYAxis}">
+            <StackPanel Spacing="3">
+              <TextBlock Text="{DynamicResource Loc.Plotter.Minimum}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Classes="compact" Text="{Binding MinimumText}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="3">
+              <TextBlock Text="{DynamicResource Loc.Plotter.Maximum}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Classes="compact" Text="{Binding MaximumText}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock IsVisible="{Binding HasRangeError}" Text="{DynamicResource Loc.Plotter.RangeError}"
+                     FontSize="11" Foreground="#E58852" TextWrapping="Wrap" />
           <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="{DynamicResource Loc.Plotter.ShowMarkers}"
                     ToolTip.Tip="{DynamicResource Loc.Plotter.ShowMarkersTooltip}" />
 

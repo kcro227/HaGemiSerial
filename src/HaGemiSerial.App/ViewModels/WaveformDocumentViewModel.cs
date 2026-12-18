@@ -30,6 +30,7 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
     private readonly Lock _ingress = new();
     private string? _activeSessionId;
     private string? _targetSessionId;
+    private PlotViewportState? _viewport;
     private long _generation;
     private bool _paused;
     private bool _disposed;
@@ -180,7 +181,8 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
         ChannelCount = state.ChannelCount;
         IsAutoFollow = state.IsAutoFollowX;
         IsZoomed = !state.IsAutoFitX || !state.IsAutoFitY;
-        UpdateViewportSummary(state);
+        _viewport = state;
+        UpdateViewportSummary();
     }
 
     [RelayCommand]
@@ -198,6 +200,7 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
             PlotData.Clear();
         }
         TotalSampleCount = 0;
+        _viewport = null;
         ChannelCount = 0;
         IsZoomed = false;
         IsAutoFollow = true;
@@ -224,25 +227,25 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
     [RelayCommand]
     public void CloseWaveform() => _onCloseRequested(this);
 
-    private void UpdateViewportSummary(PlotViewportState? state = null)
+    private void UpdateViewportSummary()
     {
         var zh = LocalizationService.IsChinese;
-        var total = state?.TotalSamples ?? TotalSampleCount;
+        var total = TotalSampleCount;
         if (total == 0)
         {
             ViewportSummary = zh ? "0 点" : "0 pts";
             return;
         }
 
-        if (state is { IsAutoFitX: false } s)
+        var suffix = IsPaused ? (zh ? " · 已暂停" : " · Paused") : string.Empty;
+        if (_viewport is { IsAutoFitX: false } visible)
         {
             ViewportSummary = zh
-                ? $"#{s.VisibleStart:N0}–#{s.VisibleEnd:N0} / {total:N0} 点"
-                : $"#{s.VisibleStart:N0}–#{s.VisibleEnd:N0} / {total:N0} pts";
+                ? $"#{visible.VisibleStart:N0}–#{visible.VisibleEnd:N0} / {total:N0} 点{suffix}"
+                : $"#{visible.VisibleStart:N0}–#{visible.VisibleEnd:N0} / {total:N0} pts{suffix}";
         }
         else
         {
-            var suffix = IsPaused ? (zh ? " · 已暂停" : " · Paused") : string.Empty;
             ViewportSummary = zh
                 ? $"{total:N0} 点{suffix}"
                 : $"{total:N0} pts{suffix}";

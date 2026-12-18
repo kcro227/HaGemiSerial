@@ -9,6 +9,7 @@ using HaGemiSerial.Core.Abstractions;
 using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Framing;
+using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Mock;
@@ -262,8 +263,10 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     public bool IsMockPort => SelectedPort?.IsMock == true;
     public bool IsRtsManualControlEnabled => FlowControl != SerialFlowControl.RtsCts;
     public bool IsCustomBaudSelected => SelectedBaudPreset == "自定义…";
+    internal string? RestoredPortKey { get; set; }
+    internal string? RestoredPortName { get; set; }
     public override string TabDisplayLabel => IsDraft
-        ? (LocalizationService.IsChinese ? "新建连接" : "New connection")
+        ? (RestoredPortName is { Length: > 0 } name ? $"{name} @ {BaudRate}" : LocalizationService.IsChinese ? "新建连接" : "New connection")
         : (SelectedPort is { Alias.Length: > 0 } aliased
             ? $"{aliased.PortName} ({aliased.Alias}) @ {BaudRate}"
             : $"{SelectedPort?.PortName} @ {BaudRate}") + (ConnectionState switch
@@ -308,17 +311,56 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         UpdateTitleAndSummaries();
     }
 
-    partial void OnSelectedPortChanged(SerialPortInfo? value)
+    internal event Action<SessionDocumentViewModel, SerialPortInfo?>? PortChanged;
+
+    internal void ApplyProfile(PortProfile profile)
     {
-        if (value?.IsMock == true)
+        var port = profile.Port;
+        var baud = port.BaudRate.ToString(CultureInfo.InvariantCulture);
+        SelectedBaudPreset = BaudRatePresets.Contains(baud) ? baud : "自定义…";
+        CustomBaudText = baud;
+        BaudRate = port.BaudRate;
+        DataBits = port.DataBits;
+        StopBits = port.StopBits;
+        FlowControl = port.FlowControl;
+        Parity = port.Parity;
+        DtrEnabled = port.DtrEnable;
+        RtsEnabled = port.RtsEnable;
+        AutoReconnect = port.AutoReconnect;
+        AutoOpenOnStartup = port.AutoOpenOnStartup;
+        FramingMode = profile.Framing.Mode;
+        FramingTimeoutMs = profile.Framing.TimeoutMs;
+        FramingFixedLength = profile.Framing.FixedLengthBytes;
+        FramingHeaderHex = PayloadCodec.ToSpacedHex(profile.Framing.HeaderBytes);
+        FramingFooterHex = PayloadCodec.ToSpacedHex(profile.Framing.FooterBytes);
+        TerminalFontSizeOverride = profile.FontSize;
+        IsHexDisplay = profile.Hex;
+        IsLineMode = profile.LineMode;
+        if (IsMockPort && profile.MockPreset is { } preset) MockPreset = preset;
+    }
+
+    partial void OnTerminalFontSizeOverrideChanged(double? value) => SettingsModified?.Invoke(this, EventArgs.Empty);
+    partial void OnIsHexDisplayChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
+    partial void OnIsLineModeChanged(bool value) => SettingsModified?.Invoke(this, EventArgs.Empty);
+
+    partial void OnSelectedPortChanged(SerialPortInfo? oldValue, SerialPortInfo? newValue)
+    {
+        if (newValue is not null && RestoredPortKey is not null)
         {
-            MockPreset = value.PortName switch
+            RestoredPortKey = newValue.DeviceIdentityKey;
+            RestoredPortName = newValue.PortName;
+        }
+        var changed = !string.Equals(oldValue?.DeviceIdentityKey, newValue?.DeviceIdentityKey, StringComparison.OrdinalIgnoreCase);
+        if (changed && newValue?.IsMock == true)
+        {
+            MockPreset = newValue.PortName switch
             {
                 "MOCK-10M" => MockThroughputPreset.Extreme10MBps,
                 "MOCK-LB" => MockThroughputPreset.LoopbackOnly,
                 _ => MockThroughputPreset.High2MBps,
             };
         }
+        if (changed) PortChanged?.Invoke(this, newValue);
         ConnectionErrorText = string.Empty;
         OnPropertyChanged(nameof(IsMockPort));
         OnPropertyChanged(nameof(PortDetailsText));

@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels;
@@ -17,6 +18,90 @@ namespace HaGemiSerial.Tests.App;
 [Collection("Isolated app profile")]
 public sealed class WaveformWorkspaceTests
 {
+    [Fact]
+    public void MatchedMeterFrames_PublishOnlyLatestViewportAfterRendering()
+    {
+        HeadlessTest.Run(() =>
+        {
+            using var waveform = new WaveformDocumentViewModel(1, new(), static () => { },
+                static _ => { }, static source => source, "mock-a");
+            waveform.Extractor.ApplyPresetMeter();
+            var plotter = new SerialPlotterControl();
+            plotter.Attach(waveform.PlotData);
+            var events = new List<PlotViewportState>();
+            plotter.ViewportChanged += (_, state) => events.Add(state);
+            waveform.ProcessRxFrame("mock-a", "VOLT=3.301 CURR=0.125\r\n"u8);
+            RenderControl(plotter, 600, 300);
+            waveform.ProcessRxFrame("mock-a", "VOLT=3.302 CURR=0.126\r\n"u8);
+            RenderControl(plotter, 600, 300);
+            Assert.Empty(events);
+            Dispatcher.UIThread.RunJobs();
+            var viewport = Assert.Single(events);
+            Assert.Equal(2, viewport.TotalSamples);
+            Assert.Equal(2, viewport.ChannelCount);
+            Assert.True(waveform.PlotData.TryGetSample(1, 0, out var current));
+            Assert.Equal(0.125, current);
+            waveform.UpdateViewportState(viewport with { IsAutoFitX = false });
+            waveform.TogglePause();
+            Assert.Contains("#0–#1", waveform.ViewportSummary);
+            waveform.TogglePause();
+            waveform.ProcessRxFrame("mock-a", "VOLT=3.303 CURR=0.127\r\n"u8);
+            RenderControl(plotter, 600, 300);
+            plotter.Attach(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(events);
+        });
+    }
+
+    [Fact]
+    public void DisplaySettings_PreserveJsonSlotsAndLastValidRange()
+    {
+        using var waveform = new WaveformDocumentViewModel(1,
+            new() { Mode = PlotExtractMode.Json, ChannelNames = "Temp,Volt" },
+            static () => { }, static _ => { }, static source => source, "mock-a");
+        var editor = waveform.Extractor;
+        Assert.Null(editor.FixedRange);
+        waveform.ProcessRxFrame("mock-a", "{\"temp\":25,\"volt\":3}"u8);
+        editor.ShowPointMarkers = true;
+        editor.PointMarkerRadius = 4;
+        editor.LockYAxis = true;
+        editor.MinimumText = "-1.5";
+        editor.MaximumText = "-2";
+        Assert.True(editor.HasRangeError);
+        Assert.Equal(new PlotYRange(-1.5, 5), editor.BuildConfig().FixedRange);
+        waveform.ProcessRxFrame("mock-a", "{\"volt\":4,\"temp\":26}"u8);
+        Assert.True(waveform.PlotData.TryGetSample(0, 1, out var temperature));
+        Assert.Equal(26, temperature);
+        var json = System.Text.Json.JsonSerializer.Serialize(editor.BuildConfig());
+        editor.LoadFrom(System.Text.Json.JsonSerializer.Deserialize<PlotExtractorConfig>(json));
+        Assert.True(editor.LockYAxis);
+        Assert.False(editor.HasRangeError);
+        Assert.Equal("-1.5", editor.MinimumText);
+        Assert.Equal("5", editor.MaximumText);
+    }
+
+    [Fact]
+    public void FixedRange_ResistsGesturesUntilUnlocked()
+    {
+        HeadlessTest.Run(() =>
+        {
+            var buffer = new PlotDataBuffer();
+            buffer.FeedNamedValue("V", 3.3);
+            buffer.FeedNamedValue("V", 6.1);
+            var plotter = new SerialPlotterControl { FixedRange = new PlotYRange(0, 5) };
+            plotter.Attach(buffer);
+            RenderControl(plotter, 600, 300);
+            plotter.ZoomAt(0.5, 0.5, 0.5, false, true);
+            plotter.PanBy(0, 0.5, false, true);
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(0, plotter.ViewYMin);
+            Assert.Equal(5, plotter.ViewYMax);
+            plotter.FixedRange = null;
+            RenderControl(plotter, 600, 300);
+            Assert.True(plotter.ViewYMax > 6.1);
+        });
+    }
+
     [Fact]
     public void ProtocolFields_RespectFocusPauseAndFixedSource()
     {

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using HaGemiSerial.Core.Plotting;
 
 namespace HaGemiSerial.App.Controls;
@@ -110,6 +111,17 @@ public sealed class SerialPlotterControl : Control
     private double _pointMarkerRadius = 2.5;
     private FormattedText? _emptyHintText;
     private PlotViewportState? _lastEmittedViewport;
+    private PlotViewportState? _pendingViewport;
+    private bool _viewportPosted;
+
+    public static readonly StyledProperty<PlotYRange?> FixedRangeProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, PlotYRange?>(nameof(FixedRange));
+
+    public PlotYRange? FixedRange
+    {
+        get => GetValue(FixedRangeProperty);
+        set => SetValue(FixedRangeProperty, value);
+    }
 
     public SerialPlotterControl()
     {
@@ -145,7 +157,7 @@ public sealed class SerialPlotterControl : Control
 
     public bool IsAutoFitX => _autoFitX;
     public bool IsAutoFollowX => _autoFollowX;
-    public bool IsAutoFitY => _autoFitY;
+    public bool IsAutoFitY => _autoFitY && FixedRange is null;
     public double ViewXStart => _renderedXStart;
     public double ViewXEnd => _renderedXEnd;
     public double ViewYMin => _renderedYMin;
@@ -154,6 +166,13 @@ public sealed class SerialPlotterControl : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (change.Property == FixedRangeProperty)
+        {
+            _autoFitY = true;
+            _viewportDirty = true;
+            InvalidateVisual();
+        }
 
         if (change.Property == ShowPointMarkersProperty && change.NewValue is bool showMarkers)
         {
@@ -187,6 +206,7 @@ public sealed class SerialPlotterControl : Control
         _cachedChannelCount = 0;
         _cachedTotalSamples = 0;
         _lastEmittedViewport = null;
+        _pendingViewport = null;
         _isDragging = false;
         _hoverX = null;
         _hoverY = null;
@@ -215,10 +235,12 @@ public sealed class SerialPlotterControl : Control
     }
 
     /// <summary>
-    /// Resets X and Y zoom/pan so ALL retained samples are shown with auto-scaled Y and live follow.
+    /// Resets zoom and live follow while respecting the configured Y range.
     /// </summary>
     public void ResetView()
     {
+        _pendingViewport = null;
+        _lastEmittedViewport = null;
         _autoFitX = true;
         _autoFollowX = true;
         _autoFitY = true;
@@ -314,7 +336,7 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (zoomY)
+        if (zoomY && FixedRange is null)
         {
             EnsureAutoYBounds();
             var curYMin = _renderedYMin;
@@ -368,7 +390,7 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (panY)
+        if (panY && FixedRange is null)
         {
             EnsureAutoYBounds();
             var curYMin = _renderedYMin;
@@ -517,7 +539,7 @@ public sealed class SerialPlotterControl : Control
                 }
             }
 
-            if (_dragPanYUnlocked)
+            if (_dragPanYUnlocked && FixedRange is null)
             {
                 var spanY = Math.Max(1e-9, _dragStartYMax - _dragStartYMin);
                 var shiftY = (dy / plotH) * spanY;
@@ -748,8 +770,10 @@ public sealed class SerialPlotterControl : Control
                 }
             }
 
+            var overflow = FixedRange is not { } limits ? string.Empty
+                : displayVal > limits.Maximum ? " ↑" : displayVal < limits.Minimum ? " ↓" : string.Empty;
             var tag = new FormattedText(
-                $"{series.Name}: {displayVal:G5}",
+                $"{series.Name}: {displayVal:G5}{overflow}",
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 MonoTypeface,
@@ -862,7 +886,12 @@ public sealed class SerialPlotterControl : Control
 
         double yMin;
         double yMax;
-        if (_autoFitY)
+        if (FixedRange is { IsValid: true } rangeLimit)
+        {
+            yMin = rangeLimit.Minimum;
+            yMax = rangeLimit.Maximum;
+        }
+        else if (_autoFitY)
         {
             var range = maxVal - minVal;
             yMin = minVal - range * 0.08;
@@ -939,8 +968,12 @@ public sealed class SerialPlotterControl : Control
             ? PadLeft + ((dataX - _renderedXStart) / xSpan) * plotW
             : PadLeft + plotW * 0.5;
 
-    private double DataYToScreen(double dataY, double plotH) =>
-        PadTop + (1.0 - (dataY - _renderedYMin) / _renderedYSpan) * plotH;
+    private double DataYToScreen(double dataY, double plotH)
+    {
+        var normalized = (dataY - _renderedYMin) / _renderedYSpan;
+        if (double.IsNaN(normalized)) normalized = dataY < 0 ? -1 : 2;
+        return PadTop + (1.0 - Math.Clamp(normalized, -1024, 1024)) * plotH;
+    }
 
     private static void ClampXRange(ref double start, ref double end, double maxX)
     {
@@ -991,13 +1024,23 @@ public sealed class SerialPlotterControl : Control
             visEnd,
             _autoFitX,
             _autoFollowX,
-            _autoFitY);
+            IsAutoFitY);
 
-        if (_lastEmittedViewport.HasValue && _lastEmittedViewport.Value == state)
+        _pendingViewport = state == _lastEmittedViewport ? null : state;
+        if (_viewportPosted || _pendingViewport is null)
         {
             return;
         }
 
+        _viewportPosted = true;
+        Dispatcher.UIThread.Post(PublishViewport);
+    }
+
+    private void PublishViewport()
+    {
+        _viewportPosted = false;
+        if (_pendingViewport is not { } state) return;
+        _pendingViewport = null;
         _lastEmittedViewport = state;
         ViewportChanged?.Invoke(this, state);
     }

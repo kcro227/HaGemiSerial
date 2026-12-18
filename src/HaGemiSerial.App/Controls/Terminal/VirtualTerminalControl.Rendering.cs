@@ -255,9 +255,9 @@ public sealed partial class VirtualTerminalControl
                 }
             }
 
-            if (_showFramingReason && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
+            if (_showFramingReason && !endedWithNewline && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
             {
-                var reasonTag = endedWithNewline ? " ↵" : " ·";
+                const string reasonTag = " ·";
                 var reasonFt = new FormattedText(reasonTag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, Math.Max(9.0, _terminalFontSize - 2.0), _gutterBrush);
                 context.DrawText(reasonFt, new Point(Math.Round(cx + 2), Math.Round(y + (_lineHeight - reasonFt.Height) * 0.5)));
             }

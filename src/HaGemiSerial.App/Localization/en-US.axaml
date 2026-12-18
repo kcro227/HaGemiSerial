@@ -208,7 +208,30 @@
   <sys:String x:Key="Loc.Settings.TxMarkColor">TX Mark Color</sys:String>
   <sys:String x:Key="Loc.Settings.UiFont">UI Font</sys:String>
   <sys:String x:Key="Loc.Settings.TerminalFont">Terminal Mono Font</sys:String>
-  <sys:String x:Key="Loc.Settings.TerminalFontSize">Font Size</sys:String>
+  <sys:String x:Key="Loc.Settings.TerminalFontSize">Default font size</sys:String>
+  <sys:String x:Key="Loc.Settings.PortFont">Port font size</sys:String>
+  <sys:String x:Key="Loc.Settings.UseDefault">Use default</sys:String>
+  <sys:String x:Key="Loc.Settings.BufferHint">1–256 MB. Applies to new sessions only.</sys:String>
+  <sys:String x:Key="Loc.Settings.RestoreWorkspace">Restore tabs and panes on startup</sys:String>
+  <sys:String x:Key="Loc.Settings.RestoreHint">Port settings and font sizes are remembered. Only ports set to open on startup will connect.</sys:String>
+  <sys:String x:Key="Loc.Settings.ConfigFolder">Settings folder</sys:String>
+  <sys:String x:Key="Loc.Settings.ChangeFolder">Change…</sys:String>
+  <sys:String x:Key="Loc.Settings.RevealFolder">Open folder</sys:String>
+  <sys:String x:Key="Loc.Settings.DefaultFolder">Use default folder</sys:String>
+  <sys:String x:Key="Loc.Settings.ExportSettings">Export settings</sys:String>
+  <sys:String x:Key="Loc.Settings.ImportSettings">Import settings</sys:String>
+  <sys:String x:Key="Loc.Settings.SurfaceColors">Custom colors · Select a swatch to edit</sys:String>
+  <sys:String x:Key="Loc.Settings.WindowColor">Window</sys:String>
+  <sys:String x:Key="Loc.Settings.SidebarColor">Sidebar</sys:String>
+  <sys:String x:Key="Loc.Settings.EditorColor">Terminal</sys:String>
+  <sys:String x:Key="Loc.Settings.TitleColor">Title bar</sys:String>
+  <sys:String x:Key="Loc.Settings.ThemeName">Theme name…</sys:String>
+  <sys:String x:Key="Loc.Settings.SaveTheme">Save theme</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetColors">Reset</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetColorsTip">Clear custom surface colors</sys:String>
+  <sys:String x:Key="Loc.Settings.DeleteTheme">Delete current custom theme</sys:String>
+  <sys:String x:Key="Loc.Settings.ResetCrop">Reset crop</sys:String>
+  <sys:String x:Key="Loc.Settings.CropTip">Drag corners to resize, drag inside to move or outside to redraw. Double-click to reset.</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
   <!-- Waveform Plotter -->
@@ -216,6 +239,12 @@
   <sys:String x:Key="Loc.Plotter.ModeLabel">Mode</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetLabel">Presets:</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetAuto">KEY=VAL</sys:String>
+  <sys:String x:Key="Loc.Plotter.Meter">Voltage / Current</sys:String>
+  <sys:String x:Key="Loc.Plotter.LockY">Lock Y range (all channels)</sys:String>
+  <sys:String x:Key="Loc.Plotter.Minimum">Lower limit</sys:String>
+  <sys:String x:Key="Loc.Plotter.Maximum">Upper limit</sys:String>
+  <sys:String x:Key="Loc.Plotter.RangeError">Range not applied. Enter numbers with a span between 1e-9 and 1e12.</sys:String>
+  <sys:String x:Key="Loc.Plotter.ConfigureTip">Configure source, extraction and range</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetRegex">Regex</sys:String>
