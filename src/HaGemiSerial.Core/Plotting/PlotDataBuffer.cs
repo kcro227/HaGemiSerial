@@ -4,11 +4,14 @@ namespace HaGemiSerial.Core.Plotting;
 
 public sealed record PlotSeriesSnapshot(string Name, double[] Samples, double LatestValue);
 
+public readonly record struct PlotAxisRange(int Count, long Origin, long End, long WindowStart, int PrimaryChannel);
+
 public sealed class ReusablePlotSeries
 {
     public string Name { get; set; } = string.Empty;
     public double[] Buffer { get; private set; } = new double[256];
     public double[] XBuffer { get; private set; } = new double[256];
+    public long[] TimestampBuffer { get; private set; } = new long[256];
     public int Count { get; set; }
     public int TotalSampleCount { get; set; }
     public int StartSampleIndex { get; set; }
@@ -30,14 +33,15 @@ public sealed class ReusablePlotSeries
 
         Buffer = new double[next];
         XBuffer = new double[next];
+        TimestampBuffer = new long[next];
     }
 }
 
 /// <summary>
 /// Thread-safe multi-channel real-time numeric store for the Skia 120fps Serial Plotter.
 /// Dynamically allocates chunked 32 KB blocks according to actual usage and retains ALL received points
-/// without overwriting history. Supports O(plotWidth) Min-Max envelope viewport snapshots for smooth
-/// pan and zoom even with millions of retained samples.
+/// without overwriting history. Min-Max envelope decimation bounds emitted geometry by plot width;
+/// snapshot scanning cost still scales with the number of samples in the visible range.
 /// </summary>
 public sealed class PlotDataBuffer
 {
@@ -56,13 +60,14 @@ public sealed class PlotDataBuffer
     private sealed class ChannelSeries
     {
         private readonly List<double[]> _chunks = [];
+        private readonly List<long[]> _timestampChunks = [];
         private int _count;
 
         public ChannelSeries(string name) => Name = name;
         public string Name { get; }
         public int Count => _count;
 
-        public void Push(double value)
+        public void Push(double value, long timestampTicks)
         {
             if (double.IsNaN(value) || double.IsInfinity(value))
             {
@@ -92,10 +97,27 @@ public sealed class PlotDataBuffer
             }
 
             _chunks[chunkIdx][offset] = value;
+            if (chunkIdx >= _timestampChunks.Count) _timestampChunks.Add(new long[ChunkSize]);
+            _timestampChunks[chunkIdx][offset] = timestampTicks;
             _count++;
         }
 
         public double GetAt(int index) => _chunks[index >> ChunkShift][index & ChunkMask];
+        public long GetTimestampAt(int index) => _timestampChunks[index >> ChunkShift][index & ChunkMask];
+
+        public int LowerBound(long ticks, bool upper = false)
+        {
+            var low = 0;
+            var high = Count;
+            while (low < high)
+            {
+                var middle = low + (high - low) / 2;
+                var timestamp = GetTimestampAt(middle);
+                if (timestamp < ticks || (upper && timestamp == ticks)) low = middle + 1;
+                else high = middle;
+            }
+            return low;
+        }
 
         public void CopyLatestInto(ReusablePlotSeries dest, int maxPoints)
         {
@@ -121,6 +143,7 @@ public sealed class PlotDataBuffer
             {
                 var idx = start + i;
                 dest.XBuffer[i] = idx;
+                dest.TimestampBuffer[i] = GetTimestampAt(idx);
                 dest.Buffer[i] = GetAt(idx);
             }
 
@@ -133,7 +156,9 @@ public sealed class PlotDataBuffer
             double viewEnd,
             int maxBuckets,
             ref double globalMin,
-            ref double globalMax)
+            ref double globalMax,
+            long? timeStartTicks = null,
+            long? timeEndTicks = null)
         {
             dest.Name = Name;
             dest.TotalSampleCount = _count;
@@ -160,6 +185,11 @@ public sealed class PlotDataBuffer
 
             var visMinStart = Math.Clamp((int)Math.Floor(viewStart), 0, maxIdx);
             var visMinEnd = Math.Clamp((int)Math.Ceiling(viewEnd), 0, maxIdx);
+            if (visMinStart > visMinEnd)
+            {
+                visMinStart = Math.Max(0, visMinStart - 1);
+                visMinEnd = Math.Min(maxIdx, visMinEnd + 1);
+            }
 
             var spanCount = lastIdx - firstIdx + 1;
             var bucketBudget = Math.Clamp(maxBuckets, 32, 4096);
@@ -176,6 +206,7 @@ public sealed class PlotDataBuffer
                     var sampleIdx = firstIdx + i;
                     var v = GetAt(sampleIdx);
                     dest.XBuffer[i] = sampleIdx;
+                    dest.TimestampBuffer[i] = GetTimestampAt(sampleIdx);
                     dest.Buffer[i] = v;
                     if (sampleIdx >= visMinStart && sampleIdx <= visMinEnd)
                     {
@@ -187,7 +218,25 @@ public sealed class PlotDataBuffer
                 return;
             }
 
-            // Min-Max envelope decimation: O(bucketBudget) points while preserving 100% of peaks and valleys
+            if (timeStartTicks is { } startTicks
+                && timeEndTicks is { } endTicks
+                && endTicks > startTicks)
+            {
+                CopyTimeViewportInto(
+                    dest,
+                    firstIdx,
+                    lastIdx,
+                    visMinStart,
+                    visMinEnd,
+                    bucketBudget,
+                    startTicks,
+                    endTicks,
+                    ref globalMin,
+                    ref globalMax);
+                return;
+            }
+
+            // Envelope decimation bounds emitted geometry, while scanning remains proportional to visible samples.
             dest.EnsureCapacity(bucketBudget * 2 + 4);
             dest.IsDecimated = true;
             dest.StartSampleIndex = firstIdx;
@@ -235,30 +284,129 @@ public sealed class PlotDataBuffer
                 if (minI == maxI)
                 {
                     dest.XBuffer[outIdx] = minI;
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                 }
                 else if (minI < maxI)
                 {
                     dest.XBuffer[outIdx] = minI;
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                     dest.XBuffer[outIdx] = maxI;
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)maxI);
                     dest.Buffer[outIdx] = maxV;
                     outIdx++;
                 }
                 else
                 {
                     dest.XBuffer[outIdx] = maxI;
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)maxI);
                     dest.Buffer[outIdx] = maxV;
                     outIdx++;
                     dest.XBuffer[outIdx] = minI;
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                 }
             }
 
             dest.Count = outIdx;
+        }
+
+        private void CopyTimeViewportInto(
+            ReusablePlotSeries dest,
+            int firstIdx,
+            int lastIdx,
+            int visibleStart,
+            int visibleEnd,
+            int bucketBudget,
+            long viewStartTicks,
+            long viewEndTicks,
+            ref double globalMin,
+            ref double globalMax)
+        {
+            dest.EnsureCapacity(bucketBudget * 2 + 4);
+            dest.IsDecimated = true;
+            dest.StartSampleIndex = firstIdx;
+            var outputIndex = 0;
+
+            if (firstIdx < visibleStart)
+            {
+                CopySampleTo(dest, outputIndex++, firstIdx);
+            }
+
+            var duration = viewEndTicks - viewStartTicks;
+            var index = visibleStart;
+            while (index <= visibleEnd)
+            {
+                var sampleTicks = GetTimestampAt(index);
+                if (sampleTicks < viewStartTicks)
+                {
+                    index++;
+                    continue;
+                }
+                if (sampleTicks > viewEndTicks) break;
+
+                var bucket = GetTimeBucket(sampleTicks, viewStartTicks, duration, bucketBudget);
+                var minIndex = index;
+                var maxIndex = index;
+                var minValue = GetAt(index);
+                var maxValue = minValue;
+                index++;
+
+                while (index <= visibleEnd)
+                {
+                    sampleTicks = GetTimestampAt(index);
+                    if (sampleTicks > viewEndTicks) break;
+                    var nextBucket = GetTimeBucket(sampleTicks, viewStartTicks, duration, bucketBudget);
+                    if (nextBucket != bucket) break;
+
+                    var value = GetAt(index);
+                    if (value < minValue)
+                    {
+                        minValue = value;
+                        minIndex = index;
+                    }
+                    if (value > maxValue)
+                    {
+                        maxValue = value;
+                        maxIndex = index;
+                    }
+                    index++;
+                }
+
+                if (minValue < globalMin) globalMin = minValue;
+                if (maxValue > globalMax) globalMax = maxValue;
+                if (minIndex <= maxIndex)
+                {
+                    CopySampleTo(dest, outputIndex++, minIndex);
+                    if (minIndex != maxIndex) CopySampleTo(dest, outputIndex++, maxIndex);
+                }
+                else
+                {
+                    CopySampleTo(dest, outputIndex++, maxIndex);
+                    CopySampleTo(dest, outputIndex++, minIndex);
+                }
+            }
+
+            if (visibleEnd < lastIdx)
+            {
+                CopySampleTo(dest, outputIndex++, lastIdx);
+            }
+
+            dest.Count = outputIndex;
+        }
+
+        private static int GetTimeBucket(long ticks, long startTicks, long duration, int bucketBudget) =>
+            Math.Clamp((int)(((ticks - startTicks) / (double)duration) * bucketBudget), 0, bucketBudget - 1);
+
+        private void CopySampleTo(ReusablePlotSeries dest, int destinationIndex, int sampleIndex)
+        {
+            dest.XBuffer[destinationIndex] = sampleIndex;
+            dest.TimestampBuffer[destinationIndex] = GetTimestampAt(sampleIndex);
+            dest.Buffer[destinationIndex] = GetAt(sampleIndex);
         }
 
         public PlotSeriesSnapshot ToSnapshot()
@@ -284,6 +432,38 @@ public sealed class PlotDataBuffer
     private readonly List<ChannelSeries> _channels = [];
     private readonly Dictionary<string, ChannelSeries> _byName = new(StringComparer.OrdinalIgnoreCase);
     private long _version;
+    private long _lastTimestamp;
+
+    public PlotAxisRange GetAxisRange(int maxPoints, bool timeAxis)
+    {
+        using (_sync.EnterScope())
+        {
+            var count = 0;
+            var primary = 0;
+            var origin = long.MaxValue;
+            var end = 0L;
+            for (var index = 0; index < _channels.Count; index++)
+            {
+                var channel = _channels[index];
+                if (channel.Count > count)
+                {
+                    primary = index;
+                    count = channel.Count;
+                }
+                if (!timeAxis || channel.Count == 0) continue;
+                origin = Math.Min(origin, channel.GetTimestampAt(0));
+                end = Math.Max(end, channel.GetTimestampAt(channel.Count - 1));
+            }
+            if (count == 0) return default;
+            var primarySeries = _channels[primary];
+            var windowStart = maxPoints > 0 && primarySeries.Count > maxPoints
+                ? primarySeries.GetTimestampAt(primarySeries.Count - maxPoints)
+                : timeAxis ? origin : 0;
+            return timeAxis
+                ? new(count, origin, end - origin, Math.Max(0, windowStart - origin), primary)
+                : new(count, 0, count - 1, maxPoints > 0 ? Math.Max(0, count - maxPoints) : 0, primary);
+        }
+    }
 
     public long Version => Volatile.Read(ref _version);
 
@@ -307,6 +487,62 @@ public sealed class PlotDataBuffer
                 return max;
             }
         }
+    }
+
+    public bool TryGetTimestamp(int channelIndex, int sampleIndex, out DateTimeOffset timestamp)
+    {
+        using (_sync.EnterScope())
+        {
+            if (channelIndex >= 0 && channelIndex < _channels.Count && sampleIndex >= 0 && sampleIndex < _channels[channelIndex].Count)
+            {
+                timestamp = new DateTimeOffset(_channels[channelIndex].GetTimestampAt(sampleIndex), TimeSpan.Zero);
+                return true;
+            }
+        }
+        timestamp = default;
+        return false;
+    }
+
+    public int FindNearestSampleByTimestamp(int channelIndex, long utcTicks)
+    {
+        using (_sync.EnterScope())
+        {
+            return FindNearestSampleByTimestampCore(channelIndex, utcTicks);
+        }
+    }
+
+    public bool TryGetNearestSampleByTimestamp(
+        int channelIndex,
+        long utcTicks,
+        out int sampleIndex,
+        out double value,
+        out long timestampTicks)
+    {
+        using (_sync.EnterScope())
+        {
+            sampleIndex = FindNearestSampleByTimestampCore(channelIndex, utcTicks);
+            if (sampleIndex >= 0)
+            {
+                var channel = _channels[channelIndex];
+                value = channel.GetAt(sampleIndex);
+                timestampTicks = channel.GetTimestampAt(sampleIndex);
+                return true;
+            }
+        }
+
+        value = 0;
+        timestampTicks = 0;
+        return false;
+    }
+
+    private int FindNearestSampleByTimestampCore(int channelIndex, long utcTicks)
+    {
+        if (channelIndex < 0 || channelIndex >= _channels.Count || _channels[channelIndex].Count == 0) return -1;
+        var channel = _channels[channelIndex];
+        var low = channel.LowerBound(utcTicks);
+        if (low == channel.Count) return low - 1;
+        if (low > 0 && utcTicks - channel.GetTimestampAt(low - 1) <= channel.GetTimestampAt(low) - utcTicks) return low - 1;
+        return low;
     }
 
     public bool TryGetSample(int channelIndex, int sampleIndex, out double value)
@@ -334,6 +570,7 @@ public sealed class PlotDataBuffer
         {
             _channels.Clear();
             _byName.Clear();
+            _lastTimestamp = 0;
             Interlocked.Increment(ref _version);
         }
     }
@@ -347,12 +584,14 @@ public sealed class PlotDataBuffer
 
         using (_sync.EnterScope())
         {
-            PushInternal(name.Trim(), value);
-            Interlocked.Increment(ref _version);
+            if (PushInternal(name.Trim(), value, DateTimeOffset.UtcNow.UtcTicks))
+            {
+                Interlocked.Increment(ref _version);
+            }
         }
     }
 
-    public void FeedBatch(IReadOnlyList<(string Name, double Value)> points)
+    public void FeedBatch(IReadOnlyList<(string Name, double Value)> points, DateTimeOffset? timestamp = null)
     {
         if (points.Count == 0)
         {
@@ -360,6 +599,7 @@ public sealed class PlotDataBuffer
         }
 
         var pushed = false;
+        var ticks = (timestamp ?? DateTimeOffset.UtcNow).UtcTicks;
         using (_sync.EnterScope())
         {
             for (var i = 0; i < points.Count; i++)
@@ -370,8 +610,7 @@ public sealed class PlotDataBuffer
                     continue;
                 }
 
-                PushInternal(name.Trim(), value);
-                pushed = true;
+                pushed |= PushInternal(name.Trim(), value, ticks);
             }
 
             if (pushed)
@@ -431,23 +670,26 @@ public sealed class PlotDataBuffer
 
         using (_sync.EnterScope())
         {
+            var ticks = DateTimeOffset.UtcNow.UtcTicks;
             if (named.Count > 0)
             {
+                var pushed = false;
                 foreach (var (key, val) in named)
                 {
-                    PushInternal(key, val);
+                    pushed |= PushInternal(key, val, ticks);
                 }
 
-                Interlocked.Increment(ref _version);
+                if (pushed) Interlocked.Increment(ref _version);
                 return named.Count;
             }
 
+            var hasPushed = false;
             for (var i = 0; i < plainValues.Count; i++)
             {
-                PushInternal($"CH{i + 1}", plainValues[i]);
+                hasPushed |= PushInternal($"CH{i + 1}", plainValues[i], ticks);
             }
 
-            Interlocked.Increment(ref _version);
+            if (hasPushed) Interlocked.Increment(ref _version);
             return plainValues.Count;
         }
     }
@@ -463,7 +705,8 @@ public sealed class PlotDataBuffer
         int maxBuckets,
         out int maxTotalSamples,
         out double minVal,
-        out double maxVal)
+        out double maxVal,
+        long? timeOrigin = null)
     {
         minVal = double.PositiveInfinity;
         maxVal = double.NegativeInfinity;
@@ -493,13 +736,27 @@ public sealed class PlotDataBuffer
 
             for (var c = 0; c < channelCount; c++)
             {
-                _channels[c].CopyViewportInto(
+                var channel = _channels[c];
+                var start = resolvedStart;
+                var end = resolvedEnd;
+                long? timeStartTicks = null;
+                long? timeEndTicks = null;
+                if (timeOrigin is { } origin && channel.Count > 0)
+                {
+                    timeStartTicks = origin + (long)Math.Round(resolvedStart);
+                    timeEndTicks = origin + (long)Math.Round(resolvedEnd);
+                    start = channel.LowerBound(origin + (long)Math.Round(start));
+                    end = channel.LowerBound(origin + (long)Math.Round(end), upper: true) - 1;
+                }
+                channel.CopyViewportInto(
                     pool[c],
-                    resolvedStart,
-                    resolvedEnd,
+                    start,
+                    end,
                     maxBuckets,
                     ref minVal,
-                    ref maxVal);
+                    ref maxVal,
+                    timeStartTicks,
+                    timeEndTicks);
             }
         }
 
@@ -585,13 +842,13 @@ public sealed class PlotDataBuffer
         }
     }
 
-    private void PushInternal(string name, double value)
+    private bool PushInternal(string name, double value, long timestampTicks)
     {
         if (!_byName.TryGetValue(name, out var ch))
         {
             if (_channels.Count >= MaxChannels)
             {
-                return;
+                return false;
             }
 
             ch = new ChannelSeries(name);
@@ -599,7 +856,9 @@ public sealed class PlotDataBuffer
             _byName[name] = ch;
         }
 
-        ch.Push(value);
+        _lastTimestamp = Math.Max(_lastTimestamp, timestampTicks);
+        ch.Push(value, _lastTimestamp);
+        return true;
     }
 
     private static bool IsValidChannelKey(string key)

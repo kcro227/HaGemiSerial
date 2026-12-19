@@ -19,6 +19,7 @@ public enum PlotExtractMode
 
 public sealed record PlotExtractorConfig
 {
+    public string XAxisMode { get; init; } = "Samples";
     public PlotYRange? FixedRange { get; init; }
     public PlotExtractMode Mode { get; init; } = PlotExtractMode.Auto;
     public string KeyFilter { get; init; } = string.Empty;

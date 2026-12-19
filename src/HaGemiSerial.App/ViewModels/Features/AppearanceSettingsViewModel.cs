@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using Avalonia;
+using HaGemiSerial.App.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -27,6 +29,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
     private bool _applyingThemePreset;
     private bool _suppressNotifications;
+    private Bitmap? _blurredBackgroundBitmap;
 
     public static string[] AccentPresetNames { get; } =
         ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
@@ -80,15 +83,21 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     [ObservableProperty] private string _timestampColorHex = "#6A9955";
     [ObservableProperty] private string _rxMarkColorHex = "#8F8F8F";
     [ObservableProperty] private string _txMarkColorHex = "#569CD6";
-    [ObservableProperty] private AppBackdropMode _selectedBackdropMode = AppBackdropMode.Solid;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsLiquidGlass))]
+    private AppBackdropMode _selectedBackdropMode = AppBackdropMode.Solid;
+    public bool IsLiquidGlass => SelectedBackdropMode == AppBackdropMode.LiquidGlass;
     [ObservableProperty] private string _backgroundImagePath = string.Empty;
     [ObservableProperty] private double _backgroundImageOpacity = 0.22;
     [ObservableProperty] private double _backgroundImageBlurRadius;
     [ObservableProperty] private string _backgroundImageStretch = "UniformToFill";
-    [ObservableProperty] private double _backgroundImageCropX;
-    [ObservableProperty] private double _backgroundImageCropY;
-    [ObservableProperty] private double _backgroundImageCropW = 1.0;
-    [ObservableProperty] private double _backgroundImageCropH = 1.0;
+    [ObservableProperty] private Rect _backgroundCrop = new(0, 0, 1, 1);
+    [ObservableProperty] private string _backgroundImageCropAspect = "Free";
+    private static readonly string[] CropAspectOptions = ["Free", "1:1", "4:3", "16:9"];
+    public int CropAspectIndex
+    {
+        get => Array.IndexOf(CropAspectOptions, BackgroundImageCropAspect);
+        set { if ((uint)value < CropAspectOptions.Length) BackgroundImageCropAspect = CropAspectOptions[value]; }
+    }
     [ObservableProperty] private double _panelGlassOpacity = 0.84;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private Bitmap? _backgroundImageSourceBitmap;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasBackgroundImage))] private IImage? _backgroundImageBitmap;
@@ -100,10 +109,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
     public bool HasBackgroundImage => BackgroundImageSourceBitmap is not null;
     public string BackgroundImageCropSummary =>
-        BackgroundImageCropX <= 0.001 && BackgroundImageCropY <= 0.001
-        && BackgroundImageCropW >= 0.999 && BackgroundImageCropH >= 0.999
-            ? "全图 (100% × 100%)"
-            : $"X:{BackgroundImageCropX:P0} Y:{BackgroundImageCropY:P0} · {BackgroundImageCropW:P0} × {BackgroundImageCropH:P0}";
+        $"{BackgroundCrop.Width:P0} × {BackgroundCrop.Height:P0}";
     public bool CanDeleteSelectedCustomTheme => !ThemeService.IsBuiltInTheme(SelectedThemePreset)
         && _getCurrentSettings().CustomThemes.Any(t => string.Equals(t.Name, SelectedThemePreset, StringComparison.OrdinalIgnoreCase));
 
@@ -148,10 +154,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0);
             BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0);
             BackgroundImageStretch = string.IsNullOrWhiteSpace(settings.BackgroundImageStretch) ? "UniformToFill" : settings.BackgroundImageStretch;
-            BackgroundImageCropX = Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95);
-            BackgroundImageCropY = Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95);
-            BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - BackgroundImageCropX);
-            BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - BackgroundImageCropY);
+            var cropLeft = Math.Clamp(settings.BackgroundImageCropX, 0, 0.999999);
+            var cropTop = Math.Clamp(settings.BackgroundImageCropY, 0, 0.999999);
+            BackgroundCrop = new Rect(cropLeft, cropTop,
+                Math.Min(settings.BackgroundImageCropW > 0 ? settings.BackgroundImageCropW : 1, 1 - cropLeft),
+                Math.Min(settings.BackgroundImageCropH > 0 ? settings.BackgroundImageCropH : 1, 1 - cropTop));
+            BackgroundImageCropAspect = CropAspectOptions.Contains(settings.BackgroundImageCropAspect) ? settings.BackgroundImageCropAspect : "Free";
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0);
             UiFontFamily = settings.UiFontFamily;
             TerminalFontFamily = settings.TerminalFontFamily;
@@ -199,10 +207,11 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         BackgroundImageOpacity = BackgroundImageOpacity,
         BackgroundImageBlurRadius = BackgroundImageBlurRadius,
         BackgroundImageStretch = BackgroundImageStretch,
-        BackgroundImageCropX = BackgroundImageCropX,
-        BackgroundImageCropY = BackgroundImageCropY,
-        BackgroundImageCropW = BackgroundImageCropW,
-        BackgroundImageCropH = BackgroundImageCropH,
+        BackgroundImageCropX = BackgroundCrop.X,
+        BackgroundImageCropY = BackgroundCrop.Y,
+        BackgroundImageCropW = BackgroundCrop.Width,
+        BackgroundImageCropH = BackgroundCrop.Height,
+        BackgroundImageCropAspect = BackgroundImageCropAspect,
         PanelGlassOpacity = PanelGlassOpacity,
         UiFontFamily = UiFontFamily,
         TerminalFontFamily = TerminalFontFamily,
@@ -233,13 +242,39 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
         if (_applyingThemePreset || _suppressNotifications) return;
 
-        var preset = ThemeService.FindThemePreset(value, _getCurrentSettings().CustomThemes);
+        var customThemes = _getCurrentSettings().CustomThemes;
+        var preset = ThemeService.FindThemePreset(value, customThemes);
         if (preset is null) return;
+
+        var redirectedToDark = false;
+        var keptDarkOnCustomLight = false;
+        if (IsDarkTheme && !preset.IsDark)
+        {
+            var counterpartName = ThemeService.FindCounterpartPresetName(value, wantDark: true);
+            var darkPreset = counterpartName is not null
+                ? ThemeService.FindThemePreset(counterpartName, customThemes)
+                : null;
+            if (darkPreset is not null)
+            {
+                preset = darkPreset;
+                redirectedToDark = true;
+            }
+            else
+            {
+                keptDarkOnCustomLight = true;
+            }
+        }
 
         _applyingThemePreset = true;
         try
         {
-            IsDarkTheme = preset.IsDark;
+            if (redirectedToDark)
+            {
+                SelectedThemePreset = preset.Name;
+            }
+
+            // Preserve Dark Mode when already checked; otherwise follow preset polarity.
+            IsDarkTheme = IsDarkTheme || preset.IsDark;
             SelectedAccentPreset = preset.AccentPreset;
             SelectedBackdropMode = preset.BackdropMode;
             PanelGlassOpacity = preset.PanelGlassOpacity;
@@ -248,13 +283,24 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
                 CustomAccentHex = preset.PreviewAccentHex;
             }
 
-            CustomDeepHex = preset.DeepOverrideHex ?? string.Empty;
-            CustomSidebarHex = preset.SidebarOverrideHex ?? string.Empty;
-            CustomEditorHex = preset.EditorOverrideHex ?? string.Empty;
-            CustomTitlebarHex = preset.TitlebarOverrideHex ?? string.Empty;
-            if (!ThemeService.IsBuiltInTheme(value))
+            if (keptDarkOnCustomLight)
             {
-                CustomThemeNameInput = value;
+                CustomDeepHex = string.Empty;
+                CustomSidebarHex = string.Empty;
+                CustomEditorHex = string.Empty;
+                CustomTitlebarHex = string.Empty;
+            }
+            else
+            {
+                CustomDeepHex = preset.DeepOverrideHex ?? string.Empty;
+                CustomSidebarHex = preset.SidebarOverrideHex ?? string.Empty;
+                CustomEditorHex = preset.EditorOverrideHex ?? string.Empty;
+                CustomTitlebarHex = preset.TitlebarOverrideHex ?? string.Empty;
+            }
+
+            if (!ThemeService.IsBuiltInTheme(SelectedThemePreset))
+            {
+                CustomThemeNameInput = SelectedThemePreset;
             }
         }
         finally
@@ -264,9 +310,67 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
         _applyTheme();
         _saveSettings();
+        OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
+
+        if (redirectedToDark)
+        {
+            _toastService.Show(
+                LocalizationService.IsChinese
+                    ? $"已保持深色模式，自动应用对应深色主题：{preset.Name}（取消勾选「深色模式」可切浅色）"
+                    : $"Dark Mode is enabled — applied dark counterpart: {preset.Name}",
+                ToastKind.Info);
+        }
+        else if (keptDarkOnCustomLight)
+        {
+            _toastService.Show(
+                LocalizationService.IsChinese
+                    ? $"已保持深色模式并应用「{preset.Name}」的质感与强调色（取消勾选「深色模式」可切浅色）"
+                    : $"Dark Mode is enabled — kept dark surfaces for \"{preset.Name}\"",
+                ToastKind.Info);
+        }
     }
 
-    partial void OnIsDarkThemeChanged(bool value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        if (_applyingThemePreset || _suppressNotifications) return;
+
+        var customThemes = _getCurrentSettings().CustomThemes;
+        var counterpartName = ThemeService.FindCounterpartPresetName(SelectedThemePreset, wantDark: value);
+        var counterpart = counterpartName is not null
+            ? ThemeService.FindThemePreset(counterpartName, customThemes)
+            : null;
+
+        _applyingThemePreset = true;
+        try
+        {
+            if (counterpart is not null)
+            {
+                SelectedThemePreset = counterpart.Name;
+                SelectedAccentPreset = counterpart.AccentPreset;
+                SelectedBackdropMode = counterpart.BackdropMode;
+                PanelGlassOpacity = counterpart.PanelGlassOpacity;
+                CustomDeepHex = counterpart.DeepOverrideHex ?? string.Empty;
+                CustomSidebarHex = counterpart.SidebarOverrideHex ?? string.Empty;
+                CustomEditorHex = counterpart.EditorOverrideHex ?? string.Empty;
+                CustomTitlebarHex = counterpart.TitlebarOverrideHex ?? string.Empty;
+            }
+            else
+            {
+                if (!ThemeService.MatchesPolarity(CustomDeepHex, value)) CustomDeepHex = string.Empty;
+                if (!ThemeService.MatchesPolarity(CustomSidebarHex, value)) CustomSidebarHex = string.Empty;
+                if (!ThemeService.MatchesPolarity(CustomEditorHex, value)) CustomEditorHex = string.Empty;
+                if (!ThemeService.MatchesPolarity(CustomTitlebarHex, value)) CustomTitlebarHex = string.Empty;
+            }
+        }
+        finally
+        {
+            _applyingThemePreset = false;
+        }
+
+        _applyTheme();
+        _saveSettings();
+        OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
+    }
     partial void OnSelectedAccentPresetChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnCustomAccentHexChanged(string value)
     {
@@ -296,38 +400,25 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnBackgroundImagePathChanged(string value)
     {
         if (_suppressNotifications) return;
-        _suppressNotifications = true;
-        try
-        {
-            BackgroundImageCropX = 0.0;
-            BackgroundImageCropY = 0.0;
-            BackgroundImageCropW = 1.0;
-            BackgroundImageCropH = 1.0;
-        }
-        finally
-        {
-            _suppressNotifications = false;
-        }
-        OnPropertyChanged(nameof(BackgroundImageCropSummary));
-        ReloadBackgroundImage(notifyOnFailure: true);
+        ReloadBackgroundImage(notifyOnFailure: true, resetCrop: true);
         _applyTheme();
         _saveSettings();
     }
 
     partial void OnBackgroundImageOpacityChanged(double value) { if (!_suppressNotifications) _saveSettings(); }
-    partial void OnBackgroundImageBlurRadiusChanged(double value) { if (!_suppressNotifications) _saveSettings(); }
+    partial void OnBackgroundImageBlurRadiusChanged(double value)
+    {
+        if (_suppressNotifications) return;
+        UpdateCroppedBackgroundImage();
+        _saveSettings();
+    }
     partial void OnBackgroundImageStretchChanged(string value)
     {
         OnPropertyChanged(nameof(BackgroundImageStretchMode));
         if (!_suppressNotifications) _saveSettings();
     }
 
-    partial void OnBackgroundImageCropXChanged(double value) => HandleCropChanged();
-    partial void OnBackgroundImageCropYChanged(double value) => HandleCropChanged();
-    partial void OnBackgroundImageCropWChanged(double value) => HandleCropChanged();
-    partial void OnBackgroundImageCropHChanged(double value) => HandleCropChanged();
-
-    private void HandleCropChanged()
+    partial void OnBackgroundCropChanged(Rect value)
     {
         OnPropertyChanged(nameof(BackgroundImageCropSummary));
         if (_suppressNotifications) return;
@@ -335,26 +426,18 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         _saveSettings();
     }
 
-    [RelayCommand]
-    public void ResetBackgroundImageCrop()
+    partial void OnBackgroundImageCropAspectChanged(string value)
     {
-        _suppressNotifications = true;
-        try
-        {
-            BackgroundImageCropX = 0.0;
-            BackgroundImageCropY = 0.0;
-            BackgroundImageCropW = 1.0;
-            BackgroundImageCropH = 1.0;
-        }
-        finally
-        {
-            _suppressNotifications = false;
-        }
-
-        OnPropertyChanged(nameof(BackgroundImageCropSummary));
-        UpdateCroppedBackgroundImage();
-        _saveSettings();
+        OnPropertyChanged(nameof(CropAspectIndex));
+        if (_suppressNotifications) return;
+        var next = CropGeometry.Centered(value, BackgroundImageSourceBitmap?.PixelSize ?? default, BackgroundCrop);
+        if (next == BackgroundCrop) _saveSettings();
+        else BackgroundCrop = next;
     }
+
+    [RelayCommand]
+    public void ResetBackgroundImageCrop() => BackgroundCrop =
+        CropGeometry.Centered(BackgroundImageCropAspect, BackgroundImageSourceBitmap?.PixelSize ?? default);
 
     partial void OnPanelGlassOpacityChanged(double value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnUiFontFamilyChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
@@ -367,11 +450,22 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     [RelayCommand]
     public void SelectThemePreset(string? presetName)
     {
-        if (!string.IsNullOrWhiteSpace(presetName))
+        if (string.IsNullOrWhiteSpace(presetName))
         {
+            return;
+        }
+
+        var preset = ThemeService.FindThemePreset(presetName, _getCurrentSettings().CustomThemes);
+        var willKeepDarkToast = IsDarkTheme && preset is { IsDark: false };
+        // The preset name can stay selected while the material is manually overridden.
+        if (SelectedThemePreset == presetName && preset is not null)
+            SelectedBackdropMode = preset.BackdropMode;
+        else
             SelectedThemePreset = presetName;
+        if (!willKeepDarkToast)
+        {
             _toastService.Show(
-                LocalizationService.IsChinese ? $"已切换主题：{presetName}" : $"Theme: {presetName}",
+                LocalizationService.IsChinese ? $"已切换主题：{SelectedThemePreset}" : $"Theme: {SelectedThemePreset}",
                 ToastKind.Success);
         }
     }
@@ -473,6 +567,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         {
             AppBackdropMode.Mica => AppBackdropMode.Acrylic,
             AppBackdropMode.Acrylic => AppBackdropMode.Solid,
+            AppBackdropMode.Solid => AppBackdropMode.LiquidGlass,
             _ => AppBackdropMode.Mica,
         };
     }
@@ -497,20 +592,8 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
                 ]);
             if (!string.IsNullOrEmpty(path))
             {
-                _suppressNotifications = true;
-                try
-                {
-                    BackgroundImageCropX = 0.0;
-                    BackgroundImageCropY = 0.0;
-                    BackgroundImageCropW = 1.0;
-                    BackgroundImageCropH = 1.0;
-                }
-                finally
-                {
-                    _suppressNotifications = false;
-                }
-                OnPropertyChanged(nameof(BackgroundImageCropSummary));
-                BackgroundImagePath = path;
+                if (BackgroundImagePath == path) ResetBackgroundImageCrop();
+                else BackgroundImagePath = path;
             }
         }
         catch (Exception ex)
@@ -558,7 +641,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         }
     }
 
-    public void ReloadBackgroundImage(bool notifyOnFailure = false)
+    public void ReloadBackgroundImage(bool notifyOnFailure = false, bool resetCrop = false)
     {
         var oldSource = BackgroundImageSourceBitmap;
         Bitmap? next = null;
@@ -572,29 +655,37 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         }
 
         BackgroundImageSourceBitmap = next;
+        var suppressed = _suppressNotifications;
+        _suppressNotifications = true;
+        try
+        {
+            BackgroundCrop = CropGeometry.Centered(BackgroundImageCropAspect, next?.PixelSize ?? default, resetCrop ? null : BackgroundCrop);
+        }
+        finally
+        {
+            _suppressNotifications = suppressed;
+        }
         UpdateCroppedBackgroundImage();
         oldSource?.Dispose();
     }
 
     private void UpdateCroppedBackgroundImage()
     {
+        var oldBlurred = _blurredBackgroundBitmap;
+        _blurredBackgroundBitmap = null;
+
         var src = BackgroundImageSourceBitmap;
         if (src is null)
         {
             BackgroundImageBitmap = null;
+            oldBlurred?.Dispose();
             return;
         }
 
-        var cx = Math.Clamp(BackgroundImageCropX, 0.0, 0.95);
-        var cy = Math.Clamp(BackgroundImageCropY, 0.0, 0.95);
-        var cw = Math.Clamp(BackgroundImageCropW <= 0 ? 1.0 : BackgroundImageCropW, 0.05, 1.0 - cx);
-        var ch = Math.Clamp(BackgroundImageCropH <= 0 ? 1.0 : BackgroundImageCropH, 0.05, 1.0 - cy);
-
-        if (cx <= 0.001 && cy <= 0.001 && cw >= 0.999 && ch >= 0.999)
-        {
-            BackgroundImageBitmap = src;
-            return;
-        }
+        var cx = BackgroundCrop.X;
+        var cy = BackgroundCrop.Y;
+        var cw = BackgroundCrop.Width;
+        var ch = BackgroundCrop.Height;
 
         var pxW = src.PixelSize.Width;
         var pxH = src.PixelSize.Height;
@@ -602,14 +693,46 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         var y = Math.Clamp((int)Math.Round(cy * pxH), 0, Math.Max(0, pxH - 1));
         var w = Math.Clamp((int)Math.Round(cw * pxW), 1, Math.Max(1, pxW - x));
         var h = Math.Clamp((int)Math.Round(ch * pxH), 1, Math.Max(1, pxH - y));
-        BackgroundImageBitmap = new CroppedBitmap(src, new Avalonia.PixelRect(x, y, w, h));
+        var cropRect = new PixelRect(x, y, w, h);
+
+        if (BackgroundImageBlurRadius > 0.2)
+        {
+            try
+            {
+                var blurred = BackgroundImageLoader.TryCreateBlurredBitmap(src, cropRect, BackgroundImageBlurRadius);
+                if (blurred is not null)
+                {
+                    _blurredBackgroundBitmap = blurred;
+                    BackgroundImageBitmap = blurred;
+                    oldBlurred?.Dispose();
+                    return;
+                }
+            }
+            catch
+            {
+                // Fall back to sharp cropped bitmap if pixel copy fails
+            }
+        }
+
+        if (cx <= 0.001 && cy <= 0.001 && cw >= 0.999 && ch >= 0.999)
+        {
+            BackgroundImageBitmap = src;
+            oldBlurred?.Dispose();
+            return;
+        }
+
+        BackgroundImageBitmap = new CroppedBitmap(src, cropRect);
+        oldBlurred?.Dispose();
     }
 
     public void Dispose()
     {
         var oldBitmap = BackgroundImageSourceBitmap;
+        var oldBlurred = _blurredBackgroundBitmap;
+        _blurredBackgroundBitmap = null;
         BackgroundImageBitmap = null;
         BackgroundImageSourceBitmap = null;
+        oldBlurred?.Dispose();
         oldBitmap?.Dispose();
     }
 

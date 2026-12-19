@@ -83,8 +83,14 @@ internal sealed class TxSashController
 
     public void SetHighlighted(bool highlighted)
     {
-        // Distraction-free sash: keep divider bar transparent (OS resize cursor indicates active hit area)
-        _sashLine.Background = Brushes.Transparent;
+        if (highlighted && Application.Current?.TryFindResource("Brush.Focus", Application.Current.ActualThemeVariant, out var res) == true && res is IBrush focusBrush)
+        {
+            _sashLine.Background = focusBrush;
+        }
+        else
+        {
+            _sashLine.Background = Brushes.Transparent;
+        }
     }
 
     public double BeginExternalResize()

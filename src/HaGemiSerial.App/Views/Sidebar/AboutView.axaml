@@ -4,7 +4,7 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.AboutView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="14" Spacing="10">
+    <StackPanel Margin="10,9" Spacing="8">
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <TextBlock Text="HaGemiSerial" FontSize="14" FontWeight="SemiBold"
                    Foreground="{DynamicResource Brush.TextPrimary}" />

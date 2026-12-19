@@ -47,6 +47,7 @@ public sealed partial class MainWindowViewModel
         Hex = session.IsHexDisplay,
         LineMode = session.IsLineMode,
         MockPreset = session.IsMockPort ? session.MockPreset : null,
+        Recording = session.BuildRecordingOptions(),
     };
 
     private void RememberPort(SessionDocumentViewModel session)
@@ -81,11 +82,19 @@ public sealed partial class MainWindowViewModel
         _applyingProfile = true;
         try
         {
-            if (FindProfile(current) is { } profile) session.ApplyProfile(profile);
+            if (FindProfile(current) is { } profile)
+            {
+                session.ApplyProfile(profile);
+                if (profile.Recording is null)
+                {
+                    session.ApplyRecordingOptions(_settings.Recording);
+                }
+            }
             else
             {
                 session.TerminalFontSizeOverride = null;
                 session.AutoOpenOnStartup = false;
+                session.ApplyRecordingOptions(_settings.Recording);
             }
         }
         finally { _applyingProfile = false; }

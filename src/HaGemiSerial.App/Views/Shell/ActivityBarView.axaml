@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Shell.ActivityBarView"
              x:DataType="vm:MainWindowViewModel">
   <UserControl.Resources>
@@ -24,8 +25,9 @@
   </UserControl.Styles>
   <Border Name="ActivityBarRoot" Background="{DynamicResource Brush.BgActivity}"
           BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
-          CornerRadius="10" Margin="4,4,0,4" ClipToBounds="True">
+          CornerRadius="{DynamicResource Radius.Pane}" Margin="3,3,0,3" ClipToBounds="True">
     <Panel>
+      <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgActivity}" />
       <!-- Smoothly gliding vertical accent indicator pill (GPU RenderTransform) -->
       <Border Name="ActiveIndicatorPill" Width="3" Height="22" CornerRadius="2"
               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,0,0,0"
@@ -40,7 +42,7 @@
         </Border.Transitions>
       </Border>
 
-      <Grid RowDefinitions="*,Auto" Margin="0,4">
+      <Grid RowDefinitions="*,Auto" Margin="0,3">
         <StackPanel Grid.Row="0" Spacing="2">
           <Button Name="BtnConnections" Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="连接">
             <Viewbox Width="20" Height="20">

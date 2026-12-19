@@ -62,6 +62,142 @@ public static class BackgroundImageLoader
         return null;
     }
 
+    public static unsafe Bitmap? TryCreateBlurredBitmap(Bitmap source, PixelRect cropRect, double blurRadius)
+    {
+        if (blurRadius <= 0.2 || cropRect.Width <= 0 || cropRect.Height <= 0)
+        {
+            return null;
+        }
+
+        // Blurred wallpapers carry no high-frequency detail; pre-downscaling to <= 640px makes
+        // 3-pass separable box blur (Gaussian approximation) run in a few milliseconds once
+        // instead of re-running a live full-screen BlurEffect shader on every terminal frame.
+        const int maxBlurDim = 640;
+        var scale = Math.Min(1.0, (double)maxBlurDim / Math.Max(cropRect.Width, cropRect.Height));
+        var dstW = Math.Max(1, (int)Math.Round(cropRect.Width * scale));
+        var dstH = Math.Max(1, (int)Math.Round(cropRect.Height * scale));
+
+        var srcW = source.PixelSize.Width;
+        var srcH = source.PixelSize.Height;
+        if (srcW <= 0 || srcH <= 0) return null;
+
+        var srcStride = checked(srcW * 4);
+        var srcBytes = new byte[checked(srcStride * srcH)];
+        fixed (byte* srcPtr = srcBytes)
+        {
+            source.CopyPixels(new PixelRect(0, 0, srcW, srcH), (nint)srcPtr, srcBytes.Length, srcStride);
+        }
+
+        var dstStride = checked(dstW * 4);
+        var bufA = new byte[checked(dstStride * dstH)];
+        var bufB = new byte[bufA.Length];
+
+        // Nearest/bilinear downsample from cropRect into bufA
+        for (var y = 0; y < dstH; y++)
+        {
+            var sy = Math.Clamp(cropRect.Y + (int)((y + 0.5) * cropRect.Height / dstH), 0, srcH - 1);
+            var srcRow = sy * srcStride;
+            var dstRow = y * dstStride;
+            for (var x = 0; x < dstW; x++)
+            {
+                var sx = Math.Clamp(cropRect.X + (int)((x + 0.5) * cropRect.Width / dstW), 0, srcW - 1);
+                var si = srcRow + sx * 4;
+                var di = dstRow + x * 4;
+                bufA[di] = srcBytes[si];
+                bufA[di + 1] = srcBytes[si + 1];
+                bufA[di + 2] = srcBytes[si + 2];
+                bufA[di + 3] = srcBytes[si + 3];
+            }
+        }
+
+        var r = Math.Clamp((int)Math.Round(blurRadius * scale * 0.55), 1, 48);
+        for (var pass = 0; pass < 3; pass++)
+        {
+            BoxBlurHorizontal(bufA, bufB, dstW, dstH, r);
+            BoxBlurVertical(bufB, bufA, dstW, dstH, r);
+        }
+
+        fixed (byte* outPtr = bufA)
+        {
+            return new Bitmap(
+                PixelFormat.Bgra8888,
+                AlphaFormat.Premul,
+                (nint)outPtr,
+                new PixelSize(dstW, dstH),
+                new Vector(96, 96),
+                dstStride);
+        }
+    }
+
+    private static void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int radius)
+    {
+        var window = radius * 2 + 1;
+        for (var y = 0; y < h; y++)
+        {
+            var row = y * w * 4;
+            int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+            for (var k = -radius; k <= radius; k++)
+            {
+                var idx = row + Math.Clamp(k, 0, w - 1) * 4;
+                sumB += src[idx];
+                sumG += src[idx + 1];
+                sumR += src[idx + 2];
+                sumA += src[idx + 3];
+            }
+
+            for (var x = 0; x < w; x++)
+            {
+                var outIdx = row + x * 4;
+                dst[outIdx] = (byte)(sumB / window);
+                dst[outIdx + 1] = (byte)(sumG / window);
+                dst[outIdx + 2] = (byte)(sumR / window);
+                dst[outIdx + 3] = (byte)(sumA / window);
+
+                var addIdx = row + Math.Min(w - 1, x + radius + 1) * 4;
+                var remIdx = row + Math.Max(0, x - radius) * 4;
+                sumB += src[addIdx] - src[remIdx];
+                sumG += src[addIdx + 1] - src[remIdx + 1];
+                sumR += src[addIdx + 2] - src[remIdx + 2];
+                sumA += src[addIdx + 3] - src[remIdx + 3];
+            }
+        }
+    }
+
+    private static void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int radius)
+    {
+        var window = radius * 2 + 1;
+        var stride = w * 4;
+        for (var x = 0; x < w; x++)
+        {
+            var col = x * 4;
+            int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+            for (var k = -radius; k <= radius; k++)
+            {
+                var idx = Math.Clamp(k, 0, h - 1) * stride + col;
+                sumB += src[idx];
+                sumG += src[idx + 1];
+                sumR += src[idx + 2];
+                sumA += src[idx + 3];
+            }
+
+            for (var y = 0; y < h; y++)
+            {
+                var outIdx = y * stride + col;
+                dst[outIdx] = (byte)(sumB / window);
+                dst[outIdx + 1] = (byte)(sumG / window);
+                dst[outIdx + 2] = (byte)(sumR / window);
+                dst[outIdx + 3] = (byte)(sumA / window);
+
+                var addIdx = Math.Min(h - 1, y + radius + 1) * stride + col;
+                var remIdx = Math.Max(0, y - radius) * stride + col;
+                sumB += src[addIdx] - src[remIdx];
+                sumG += src[addIdx + 1] - src[remIdx + 1];
+                sumR += src[addIdx + 2] - src[remIdx + 2];
+                sumA += src[addIdx + 3] - src[remIdx + 3];
+            }
+        }
+    }
+
     internal static unsafe Bitmap? TryDecodeWithWic(string filePath, int maxDimension = 1920)
     {
         if (!TryDecodePixelsWithWic(filePath, maxDimension, out var width, out var height, out var pixels))

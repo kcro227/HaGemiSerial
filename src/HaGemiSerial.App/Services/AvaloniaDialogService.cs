@@ -15,7 +15,7 @@ public interface IDialogService
 {
     void AttachWindow(Window? window);
     Task<string?> PickOpenFileAsync(string title, IReadOnlyList<FileFilterOption>? filters = null);
-    Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension);
+    Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string? suggestedDirectory = null);
     Task<string?> PickFolderAsync(string title);
     Task<string?> GetClipboardTextAsync();
     Task SetClipboardTextAsync(string text);
@@ -58,7 +58,7 @@ public sealed class AvaloniaDialogService : IDialogService
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
-    public async Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension)
+    public async Task<string?> PickSaveFileAsync(string title, string suggestedFileName, string defaultExtension, string? suggestedDirectory = null)
     {
         var storage = _window?.StorageProvider;
         if (storage is null)
@@ -66,12 +66,38 @@ public sealed class AvaloniaDialogService : IDialogService
             return null;
         }
 
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        IStorageFolder? startFolder = null;
+        if (!string.IsNullOrWhiteSpace(suggestedDirectory) && Directory.Exists(suggestedDirectory))
+        {
+            try
+            {
+                startFolder = await storage.TryGetFolderFromPathAsync(suggestedDirectory);
+            }
+            catch
+            {
+                startFolder = null;
+            }
+        }
+
+        var ext = (defaultExtension ?? string.Empty).Trim().TrimStart('.');
+        var options = new FilePickerSaveOptions
         {
             Title = title,
             SuggestedFileName = suggestedFileName,
-            DefaultExtension = defaultExtension,
-        });
+            DefaultExtension = ext,
+            SuggestedStartLocation = startFolder,
+        };
+
+        if (!string.IsNullOrEmpty(ext))
+        {
+            options.FileTypeChoices =
+            [
+                new FilePickerFileType(ext.ToUpperInvariant()) { Patterns = [$"*.{ext}"] },
+                FilePickerFileTypes.All,
+            ];
+        }
+
+        var file = await storage.SaveFilePickerAsync(options);
         return file?.TryGetLocalPath();
     }
 

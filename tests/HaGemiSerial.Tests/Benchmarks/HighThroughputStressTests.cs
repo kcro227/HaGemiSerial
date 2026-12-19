@@ -156,19 +156,24 @@ public sealed class HighThroughputStressTests(ITestOutputHelper output)
             sw.Stop();
 
             var stats = session.SampleStats();
+            var droppedChunks = session.LoggedDroppedChunks;
             await session.StopDiskLoggingAsync();
 
             var mbps = stats.TotalRxBytes / (1024.0 * 1024.0) / sw.Elapsed.TotalSeconds;
-            output.WriteLine($"[2 MB/s + Disk Log] Elapsed={sw.Elapsed.TotalSeconds:F2}s, RxBytes={stats.TotalRxBytes:N0}, RxFrames={stats.TotalRxFrames:N0}, Throughput={mbps:F2} MB/s, DroppedFrames={stats.DroppedFrames}");
+            output.WriteLine($"[2 MB/s + Disk Log] Elapsed={sw.Elapsed.TotalSeconds:F2}s, RxBytes={stats.TotalRxBytes:N0}, RxFrames={stats.TotalRxFrames:N0}, Throughput={mbps:F2} MB/s, DroppedFrames={stats.DroppedFrames}, DroppedLogChunks={droppedChunks}");
 
             Assert.True(mbps >= 1.6, $"Expected >= 1.6 MB/s sustained throughput, actual {mbps:F2} MB/s");
             Assert.Equal(0, stats.DroppedBatches);
             Assert.Equal(0, stats.DroppedFrames);
+            Assert.Equal(0, droppedChunks);
+            Assert.Null(session.LogLastError);
 
             var files = Directory.GetFiles(logDir, "bench2m_*.bin");
             Assert.NotEmpty(files);
             var diskBytes = files.Sum(f => new FileInfo(f).Length);
-            Assert.True(diskBytes >= stats.TotalRxBytes * 0.95, $"Expected disk bytes ~RxBytes ({stats.TotalRxBytes}), actual {diskBytes}");
+            // Only the final incomplete ASCII telemetry line may remain in the newline framer.
+            output.WriteLine($"DiskBytes={diskBytes:N0}, PendingBytes={stats.TotalRxBytes - diskBytes}");
+            Assert.InRange(stats.TotalRxBytes - diskBytes, 0, 59);
         }
         finally
         {

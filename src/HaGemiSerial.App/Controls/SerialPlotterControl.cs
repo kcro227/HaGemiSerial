@@ -66,6 +66,8 @@ public sealed class SerialPlotterControl : Control
 
     public static readonly StyledProperty<string> EmptyHintProperty =
         AvaloniaProperty.Register<SerialPlotterControl, string>(nameof(EmptyHint), string.Empty);
+    public static readonly StyledProperty<string> XAxisModeProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, string>(nameof(XAxisMode), "Samples");
 
     private PlotDataBuffer? _buffer;
     private readonly List<ReusablePlotSeries> _seriesPool = [];
@@ -81,6 +83,7 @@ public sealed class SerialPlotterControl : Control
 
     // Viewport state (data coordinates)
     private bool _autoFitX = true;
+    private bool _showAllHistory;
     private bool _autoFollowX = true;
     private bool _autoFitY = true;
     private double _viewXStart;
@@ -89,6 +92,9 @@ public sealed class SerialPlotterControl : Control
     private double _viewYMax = 1.0;
     private double _renderedXStart;
     private double _renderedXEnd = 1.0;
+    private long _renderedTimestampStartTicks;
+    private long _renderedTimestampEndTicks;
+    private int _timeAxisChannelIndex;
     private double _renderedYMin;
     private double _renderedYSpan = 1.0;
 
@@ -105,6 +111,8 @@ public sealed class SerialPlotterControl : Control
     // Hover state
     private double? _hoverX;
     private double? _hoverY;
+    private double[] _hoverValues = [];
+    private bool[] _hoverValid = [];
 
     // Styling / cached text
     private bool _showPointMarkers;
@@ -113,6 +121,15 @@ public sealed class SerialPlotterControl : Control
     private PlotViewportState? _lastEmittedViewport;
     private PlotViewportState? _pendingViewport;
     private bool _viewportPosted;
+    private long _timestampOrigin;
+    private bool IsTimeAxis => XAxisMode is "RelativeTime" or "Timestamp";
+
+    public string XAxisMode
+    {
+        get => GetValue(XAxisModeProperty);
+        set => SetValue(XAxisModeProperty, value);
+    }
+
 
     public static readonly StyledProperty<PlotYRange?> FixedRangeProperty =
         AvaloniaProperty.Register<SerialPlotterControl, PlotYRange?>(nameof(FixedRange));
@@ -174,6 +191,16 @@ public sealed class SerialPlotterControl : Control
             InvalidateVisual();
         }
 
+        if (change.Property == XAxisModeProperty || change.Property == MaxPointsProperty)
+        {
+            _showAllHistory = false;
+            _autoFitX = true;
+            _autoFollowX = true;
+            _isDragging = false;
+            _viewportDirty = true;
+            InvalidateVisual();
+        }
+
         if (change.Property == ShowPointMarkersProperty && change.NewValue is bool showMarkers)
         {
             if (_showPointMarkers != showMarkers)
@@ -201,6 +228,7 @@ public sealed class SerialPlotterControl : Control
     public void Attach(PlotDataBuffer? buffer)
     {
         _buffer = buffer;
+        _timestampOrigin = 0;
         _lastVersion = -1;
         _cachedGeometryVersion = -1;
         _cachedChannelCount = 0;
@@ -211,6 +239,7 @@ public sealed class SerialPlotterControl : Control
         _hoverX = null;
         _hoverY = null;
         _autoFitX = true;
+        _showAllHistory = false;
         _autoFollowX = true;
         _autoFitY = true;
         _viewportDirty = true;
@@ -242,6 +271,7 @@ public sealed class SerialPlotterControl : Control
         _pendingViewport = null;
         _lastEmittedViewport = null;
         _autoFitX = true;
+        _showAllHistory = true;
         _autoFollowX = true;
         _autoFitY = true;
         _viewportDirty = true;
@@ -259,29 +289,15 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        var total = _buffer.MaxSampleCount;
-        if (_autoFitX || total <= 1)
-        {
-            _autoFitX = true;
-            _autoFollowX = true;
-        }
-        else
-        {
-            var span = Math.Max(1.0, _viewXEnd - _viewXStart);
-            var maxX = Math.Max(1.0, total - 1);
-            if (span >= maxX - 0.01)
-            {
-                _autoFitX = true;
-            }
-            else
-            {
-                _viewXEnd = maxX;
-                _viewXStart = Math.Max(0.0, maxX - span);
-            }
-
-            _autoFollowX = true;
-        }
-
+        var axis = _buffer.GetAxisRange(MaxPoints, IsTimeAxis);
+        var maxX = Math.Max(0.0, axis.End);
+        var windowSpan = Math.Max(1.0, axis.End - axis.WindowStart);
+        var span = _autoFitX ? windowSpan : Math.Max(1.0, _viewXEnd - _viewXStart);
+        _showAllHistory = false;
+        _autoFitX = false;
+        _viewXEnd = maxX;
+        _viewXStart = Math.Max(0.0, maxX - span);
+        _autoFollowX = true;
         _viewportDirty = true;
         InvalidateVisual();
     }
@@ -297,8 +313,8 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        var total = _buffer.MaxSampleCount;
-        if (total <= 0)
+        var axis = _buffer.GetAxisRange(MaxPoints, IsTimeAxis);
+        if (axis.Count == 0)
         {
             return;
         }
@@ -306,18 +322,19 @@ public sealed class SerialPlotterControl : Control
         normX = Math.Clamp(normX, 0.0, 1.0);
         normY = Math.Clamp(normY, 0.0, 1.0);
 
-        if (zoomX && total > 1)
+        if (zoomX && axis.End > 0)
         {
-            var maxX = (double)(total - 1);
-            var curStart = _autoFitX ? 0.0 : _renderedXStart;
-            var curEnd = _autoFitX ? maxX : _renderedXEnd;
+            var maxX = (double)axis.End;
+            var curStart = _autoFitX ? GetAutoFitStart(axis) : _viewXStart;
+            var curEnd = _autoFitX ? maxX : _viewXEnd;
             var curSpan = Math.Max(1.0, curEnd - curStart);
-            var minSpan = Math.Min(4.0, maxX);
+            var minSpan = Math.Min(IsTimeAxis ? TimeSpan.TicksPerMillisecond : 4.0, maxX);
             var newSpan = Math.Clamp(curSpan * factor, minSpan, maxX);
 
             if (newSpan >= maxX - 1e-4)
             {
-                _autoFitX = true;
+                _autoFitX = axis.WindowStart == 0;
+                _showAllHistory = _autoFitX;
                 _autoFollowX = true;
                 _viewXStart = 0.0;
                 _viewXEnd = maxX;
@@ -366,17 +383,17 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        var total = _buffer.MaxSampleCount;
-        if (total <= 0)
+        var axis = _buffer.GetAxisRange(MaxPoints, IsTimeAxis);
+        if (axis.Count == 0)
         {
             return;
         }
 
-        if (panX && total > 1)
+        if (panX && axis.End > 0)
         {
-            var maxX = (double)(total - 1);
-            var curStart = _autoFitX ? 0.0 : _renderedXStart;
-            var curEnd = _autoFitX ? maxX : _renderedXEnd;
+            var maxX = (double)axis.End;
+            var curStart = _autoFitX ? GetAutoFitStart(axis) : _viewXStart;
+            var curEnd = _autoFitX ? maxX : _viewXEnd;
             var span = Math.Max(1.0, curEnd - curStart);
             if (span < maxX - 1e-4)
             {
@@ -384,6 +401,7 @@ public sealed class SerialPlotterControl : Control
                 var nextEnd = nextStart + span;
                 ClampXRange(ref nextStart, ref nextEnd, maxX);
                 _autoFitX = false;
+                _showAllHistory = false;
                 _autoFollowX = false;
                 _viewXStart = nextStart;
                 _viewXEnd = nextEnd;
@@ -412,25 +430,25 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        var ver = _buffer.Version;
-        if (ver == _cachedGeometryVersion && _cachedChannelCount > 0)
+        var axis = _buffer.GetAxisRange(MaxPoints, IsTimeAxis);
+        if (axis.Count == 0)
         {
             return;
         }
 
-        var total = _buffer.MaxSampleCount;
-        if (total <= 0)
-        {
-            return;
-        }
-
-        var start = _autoFitX ? 0.0 : _viewXStart;
-        var end = _autoFitX ? Math.Max(0.0, total - 1) : _viewXEnd;
-        _buffer.SnapshotViewport(_seriesPool, start, end, 256, out _, out var minVal, out var maxVal);
+        var end = _autoFitX || _autoFollowX ? axis.End : _viewXEnd;
+        var start = _autoFitX
+            ? GetAutoFitStart(axis)
+            : _autoFollowX
+                ? Math.Max(0, end - Math.Max(1, _viewXEnd - _viewXStart))
+                : _viewXStart;
+        _buffer.SnapshotViewport(_seriesPool, start, end, 256, out _, out var minVal, out var maxVal, IsTimeAxis ? axis.Origin : null);
         var range = maxVal - minVal;
         _renderedYMin = minVal - range * 0.08;
         _renderedYSpan = Math.Max(1e-9, (maxVal + range * 0.08) - _renderedYMin);
     }
+
+    private double GetAutoFitStart(PlotAxisRange axis) => _showAllHistory ? 0 : axis.WindowStart;
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
@@ -516,16 +534,15 @@ public sealed class SerialPlotterControl : Control
         {
             var dx = pos.X - _dragStartPoint.X;
             var dy = pos.Y - _dragStartPoint.Y;
-            var total = _buffer.MaxSampleCount;
+            var maxX = (double)_buffer.GetAxisRange(MaxPoints, IsTimeAxis).End;
 
             if (!_dragPanYUnlocked && Math.Abs(dy) > 12.0 && Math.Abs(dy) > Math.Abs(dx) * 1.25)
             {
                 _dragPanYUnlocked = true;
             }
 
-            if (!_dragStartedOnYAxis && total > 1)
+            if (!_dragStartedOnYAxis && maxX > 0)
             {
-                var maxX = (double)(total - 1);
                 var spanX = Math.Max(1.0, _dragStartXEnd - _dragStartXStart);
                 if (spanX < maxX - 1e-4)
                 {
@@ -653,6 +670,7 @@ public sealed class SerialPlotterControl : Control
         }
 
         // Vertical gridlines & cached X sample-index labels
+        var nextLabelLeft = PadLeft;
         for (var g = 0; g <= 5; g++)
         {
             var x = PadLeft + (g / 5.0) * plotW;
@@ -660,6 +678,8 @@ public sealed class SerialPlotterControl : Control
             if (_cachedXLabels[g] is { } xLbl)
             {
                 var tx = Math.Clamp(x - xLbl.Width * 0.5, PadLeft, Math.Max(PadLeft, bounds.Width - xLbl.Width - 4));
+                if (tx < nextLabelLeft) continue;
+                nextLabelLeft = tx + xLbl.Width + 8;
                 context.DrawText(xLbl, new Point(tx, PadTop + plotH + 4));
             }
         }
@@ -674,10 +694,26 @@ public sealed class SerialPlotterControl : Control
             && _hoverX.Value >= PadLeft
             && _hoverX.Value <= PadLeft + plotW;
         var hoverSampleIdx = -1;
+        var hoverTicks = 0L;
         if (hoverInPlot)
         {
-            var hoverDataX = _renderedXStart + ((_hoverX!.Value - PadLeft) / plotW) * xSpan;
-            hoverSampleIdx = Math.Clamp((int)Math.Round(hoverDataX), 0, Math.Max(0, _cachedTotalSamples - 1));
+            if (XAxisMode == "Samples")
+            {
+                var hoverDataX = _renderedXStart + ((_hoverX!.Value - PadLeft) / plotW) * xSpan;
+                hoverSampleIdx = Math.Clamp((int)Math.Round(hoverDataX), 0, Math.Max(0, _cachedTotalSamples - 1));
+            }
+            else
+            {
+                var fraction = Math.Clamp((_hoverX!.Value - PadLeft) / plotW, 0, 1);
+                hoverTicks = _renderedTimestampStartTicks + (long)((_renderedTimestampEndTicks - _renderedTimestampStartTicks) * fraction);
+                hoverSampleIdx = _buffer.FindNearestSampleByTimestamp(_timeAxisChannelIndex, hoverTicks);
+            }
+        }
+
+        if (_hoverValues.Length < _cachedChannelCount)
+        {
+            _hoverValues = new double[_cachedChannelCount];
+            _hoverValid = new bool[_cachedChannelCount];
         }
 
         // Draw series clipped strictly inside plotRect
@@ -685,6 +721,7 @@ public sealed class SerialPlotterControl : Control
         {
             for (var s = 0; s < _cachedChannelCount; s++)
             {
+                _hoverValid[s] = false;
                 var series = _seriesPool[s];
                 var pen = PalettePens[s % PalettePens.Length];
                 var brush = PaletteBrushes[s % PaletteBrushes.Length];
@@ -697,11 +734,11 @@ public sealed class SerialPlotterControl : Control
                 if ((_showPointMarkers || series.Count == 1) && series.Count > 0 && !series.IsDecimated)
                 {
                     var r = _pointMarkerRadius;
-                    var pxPerSample = _cachedTotalSamples > 1 ? plotW / xSpan : plotW;
+                    var pxPerSample = IsTimeAxis ? plotW / series.Count : plotW / xSpan;
                     var stride = pxPerSample > 0.01 ? Math.Max(1, (int)Math.Ceiling((r * 2.2) / pxPerSample)) : 1;
                     for (var i = 0; i < series.Count; i += stride)
                     {
-                        var px = DataXToScreen(series.XBuffer[i], plotW, xSpan);
+                        var px = DataXToScreen(series.XBuffer[i], series.TimestampBuffer[i], plotW, xSpan);
                         var py = DataYToScreen(series.Buffer[i], plotH);
                         context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
                     }
@@ -709,22 +746,46 @@ public sealed class SerialPlotterControl : Control
                     if (series.Count > 1 && (series.Count - 1) % stride != 0)
                     {
                         var last = series.Count - 1;
-                        var px = DataXToScreen(series.XBuffer[last], plotW, xSpan);
+                        var px = DataXToScreen(series.XBuffer[last], series.TimestampBuffer[last], plotW, xSpan);
                         var py = DataYToScreen(series.Buffer[last], plotH);
                         context.DrawEllipse(brush, DotOutlinePen, new Point(px, py), r, r);
                     }
                 }
 
-                if (hoverSampleIdx >= 0 && hoverSampleIdx < series.TotalSampleCount)
+                if (hoverSampleIdx >= 0 && series.TotalSampleCount > 0)
                 {
-                    if (_buffer.TryGetSample(s, hoverSampleIdx, out var sampleVal))
+                    var hasHoverSample = false;
+                    var channelHoverIndex = 0;
+                    var sampleVal = 0.0;
+                    var channelHoverTicks = 0L;
+                    if (IsTimeAxis)
                     {
-                        var hx = DataXToScreen(hoverSampleIdx, plotW, xSpan);
-                        var hy = DataYToScreen(sampleVal, plotH);
-                        if (hx >= PadLeft - 4 && hx <= PadLeft + plotW + 4 && hy >= PadTop - 4 && hy <= PadTop + plotH + 4)
+                        hasHoverSample = _buffer!.TryGetNearestSampleByTimestamp(
+                            s,
+                            hoverTicks,
+                            out channelHoverIndex,
+                            out sampleVal,
+                            out channelHoverTicks);
+                    }
+                    else
+                    {
+                        channelHoverIndex = Math.Min(hoverSampleIdx, series.TotalSampleCount - 1);
+                        hasHoverSample = _buffer!.TryGetSample(s, channelHoverIndex, out sampleVal);
+                    }
+
+                    if (hasHoverSample)
+                    {
+                        _hoverValues[s] = sampleVal;
+                        _hoverValid[s] = true;
+                        if (IsTimeAxis || hoverSampleIdx < series.TotalSampleCount)
                         {
-                            var hr = Math.Max(3.2, _pointMarkerRadius + 1.0);
-                            context.DrawEllipse(brush, HoverRingPen, new Point(hx, hy), hr, hr);
+                            var hx = DataXToScreen(channelHoverIndex, channelHoverTicks, plotW, xSpan);
+                            var hy = DataYToScreen(sampleVal, plotH);
+                            if (hx >= PadLeft - 4 && hx <= PadLeft + plotW + 4 && hy >= PadTop - 4 && hy <= PadTop + plotH + 4)
+                            {
+                                var hr = Math.Max(3.2, _pointMarkerRadius + 1.0);
+                                context.DrawEllipse(brush, HoverRingPen, new Point(hx, hy), hr, hr);
+                            }
                         }
                     }
                 }
@@ -733,7 +794,9 @@ public sealed class SerialPlotterControl : Control
             if (hoverInPlot)
             {
                 var cx = _cachedTotalSamples > 1
-                    ? DataXToScreen(hoverSampleIdx, plotW, xSpan)
+                    ? XAxisMode == "Samples"
+                        ? DataXToScreen(hoverSampleIdx, 0, plotW, xSpan)
+                        : _hoverX!.Value
                     : _hoverX!.Value;
                 context.DrawLine(CrosshairPen, new Point(cx, PadTop), new Point(cx, PadTop + plotH));
             }
@@ -744,7 +807,7 @@ public sealed class SerialPlotterControl : Control
         if (hoverSampleIdx >= 0)
         {
             var idxFt = new FormattedText(
-                $"#{hoverSampleIdx:N0}",
+                IsTimeAxis ? FormatTimestampTick(hoverTicks) : $"#{hoverSampleIdx:N0}",
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 MonoTypeface,
@@ -760,15 +823,7 @@ public sealed class SerialPlotterControl : Control
         {
             var series = _seriesPool[s];
             var brush = PaletteBrushes[s % PaletteBrushes.Length];
-            var displayVal = series.LatestValue;
-            if (hoverSampleIdx >= 0 && series.TotalSampleCount > 0)
-            {
-                var clampedIdx = Math.Min(hoverSampleIdx, series.TotalSampleCount - 1);
-                if (_buffer.TryGetSample(s, clampedIdx, out var exactVal))
-                {
-                    displayVal = exactVal;
-                }
-            }
+            var displayVal = _hoverValid[s] ? _hoverValues[s] : series.LatestValue;
 
             var overflow = FixedRange is not { } limits ? string.Empty
                 : displayVal > limits.Maximum ? " ↑" : displayVal < limits.Minimum ? " ↓" : string.Empty;
@@ -818,7 +873,8 @@ public sealed class SerialPlotterControl : Control
         _cachedBoundsSize = size;
         _viewportDirty = false;
 
-        var totalSamples = _buffer!.MaxSampleCount;
+        var axis = _buffer!.GetAxisRange(MaxPoints, IsTimeAxis);
+        var totalSamples = axis.Count;
         _cachedTotalSamples = totalSamples;
         if (totalSamples == 0)
         {
@@ -826,12 +882,12 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        var maxX = Math.Max(0.0, totalSamples - 1);
+        var maxX = (double)axis.End;
         double reqStart;
         double reqEnd;
-        if (_autoFitX || totalSamples <= 1)
+        if (_autoFitX || maxX == 0)
         {
-            reqStart = 0.0;
+            reqStart = GetAutoFitStart(axis);
             reqEnd = maxX;
         }
         else if (_autoFollowX)
@@ -848,7 +904,7 @@ public sealed class SerialPlotterControl : Control
             reqEnd = _viewXEnd;
             if (reqEnd - reqStart >= maxX)
             {
-                reqStart = 0.0;
+                reqStart = _showAllHistory ? 0.0 : axis.WindowStart;
                 reqEnd = maxX;
             }
             else
@@ -867,7 +923,8 @@ public sealed class SerialPlotterControl : Control
             bucketBudget,
             out var latestTotal,
             out var minVal,
-            out var maxVal);
+            out var maxVal,
+            IsTimeAxis ? axis.Origin : null);
         _cachedTotalSamples = latestTotal;
 
         if (_cachedChannelCount == 0 || latestTotal == 0)
@@ -875,14 +932,12 @@ public sealed class SerialPlotterControl : Control
             return;
         }
 
-        if (_autoFitX)
-        {
-            reqStart = 0.0;
-            reqEnd = Math.Max(0.0, latestTotal - 1);
-        }
-
         _renderedXStart = reqStart;
-        _renderedXEnd = latestTotal > 1 ? Math.Max(reqStart + 1e-6, reqEnd) : 1.0;
+        _renderedXEnd = Math.Max(reqStart + 1, reqEnd);
+        _timeAxisChannelIndex = axis.PrimaryChannel;
+        _timestampOrigin = axis.Origin;
+        _renderedTimestampStartTicks = axis.Origin + (long)Math.Round(reqStart);
+        _renderedTimestampEndTicks = axis.Origin + (long)Math.Round(reqEnd);
 
         double yMin;
         double yMax;
@@ -926,7 +981,9 @@ public sealed class SerialPlotterControl : Control
                 ? _renderedXStart + (g / 5.0) * xSpan
                 : 0.0;
             _cachedXLabels[g] = new FormattedText(
-                FormatSampleTick(sampleVal),
+                XAxisMode == "Samples"
+                    ? FormatSampleTick(sampleVal)
+                    : FormatTimestampTick(_renderedTimestampStartTicks + (long)((_renderedTimestampEndTicks - _renderedTimestampStartTicks) * (g / 5.0))),
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 MonoTypeface,
@@ -946,12 +1003,12 @@ public sealed class SerialPlotterControl : Control
             var geom = new StreamGeometry();
             using (var ctx = geom.Open())
             {
-                var x0 = DataXToScreen(series.XBuffer[0], plotW, xSpan);
+                var x0 = DataXToScreen(series.XBuffer[0], series.TimestampBuffer[0], plotW, xSpan);
                 var y0 = DataYToScreen(series.Buffer[0], plotH);
                 ctx.BeginFigure(new Point(x0, y0), false);
                 for (var i = 1; i < series.Count; i++)
                 {
-                    var x = DataXToScreen(series.XBuffer[i], plotW, xSpan);
+                    var x = DataXToScreen(series.XBuffer[i], series.TimestampBuffer[i], plotW, xSpan);
                     var y = DataYToScreen(series.Buffer[i], plotH);
                     ctx.LineTo(new Point(x, y));
                 }
@@ -963,10 +1020,14 @@ public sealed class SerialPlotterControl : Control
         }
     }
 
-    private double DataXToScreen(double dataX, double plotW, double xSpan) =>
-        _cachedTotalSamples > 1
-            ? PadLeft + ((dataX - _renderedXStart) / xSpan) * plotW
-            : PadLeft + plotW * 0.5;
+    private double DataXToScreen(double dataX, long timestampTicks, double plotW, double xSpan)
+    {
+        if (IsTimeAxis ? _renderedTimestampEndTicks == _renderedTimestampStartTicks : _cachedTotalSamples <= 1) return PadLeft + plotW * 0.5;
+        var fraction = XAxisMode == "Samples"
+            ? (dataX - _renderedXStart) / xSpan
+            : (timestampTicks - _renderedTimestampStartTicks) / Math.Max(1.0, _renderedTimestampEndTicks - _renderedTimestampStartTicks);
+        return PadLeft + fraction * plotW;
+    }
 
     private double DataYToScreen(double dataY, double plotH)
     {
@@ -1013,10 +1074,29 @@ public sealed class SerialPlotterControl : Control
         return string.Create(CultureInfo.InvariantCulture, $"#{rounded}");
     }
 
+    internal string FormatTimestampTick(long utcTicks)
+    {
+        var timestamp = new DateTimeOffset(utcTicks, TimeSpan.Zero);
+        if (XAxisMode == "RelativeTime")
+        {
+            var elapsed = TimeSpan.FromTicks(Math.Max(0, utcTicks - _timestampOrigin));
+            return elapsed.TotalMinutes >= 1
+                ? $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}.{elapsed.Milliseconds:000}"
+                : $"{elapsed.TotalSeconds:0.######}s";
+        }
+
+        return timestamp.ToLocalTime().ToString("MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+    }
+
     private void EmitViewportState()
     {
         var visStart = _cachedTotalSamples > 0 ? Math.Clamp((int)Math.Floor(_renderedXStart), 0, _cachedTotalSamples - 1) : 0;
         var visEnd = _cachedTotalSamples > 0 ? Math.Clamp((int)Math.Ceiling(_renderedXEnd), 0, _cachedTotalSamples - 1) : 0;
+        if (IsTimeAxis && _buffer != null && _cachedTotalSamples > 0)
+        {
+            visStart = _buffer.FindNearestSampleByTimestamp(_timeAxisChannelIndex, _renderedTimestampStartTicks);
+            visEnd = _buffer.FindNearestSampleByTimestamp(_timeAxisChannelIndex, _renderedTimestampEndTicks);
+        }
         var state = new PlotViewportState(
             _cachedTotalSamples,
             _cachedChannelCount,

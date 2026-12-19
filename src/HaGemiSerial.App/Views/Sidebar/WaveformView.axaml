@@ -123,27 +123,18 @@
           <StackPanel Spacing="6" Margin="4,2" IsVisible="{Binding !HasWaveforms}">
             <TextBlock Text="{DynamicResource Loc.Plotter.OpenListEmpty}" FontSize="11"
                        Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
-            <Grid ColumnDefinitions="*,6,*">
-              <Button Grid.Column="0" Classes="accent" Height="26" HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center" FontSize="11.5"
-                      Content="{DynamicResource Loc.Plotter.SplitRight}"
-                      Command="{Binding SplitWaveformRightCommand}" />
-              <Button Grid.Column="2" Classes="compact" Height="26" HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center" FontSize="11.5"
-                      Content="{DynamicResource Loc.Plotter.SplitDown}"
-                      Command="{Binding SplitWaveformDownCommand}" />
-            </Grid>
+            <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Height="26" Content="{DynamicResource Loc.Plotter.NewWaveform}"
+                    Command="{Binding OpenWaveformInCurrentPaneCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>
 
       <!-- ==================== ACTIVE WAVEFORM CONFIG BODY ==================== -->
-      <StackPanel Margin="10,9,10,14" Spacing="8">
-        <!-- Data Source & Multi-Split Section -->
-        <TextBlock Text="{DynamicResource Loc.Plotter.DataSourceSection}" FontSize="11" FontWeight="SemiBold"
-                   Foreground="{DynamicResource Brush.TextMuted}" />
-
+      <StackPanel Margin="10,8,10,12" Spacing="7">
         <StackPanel Spacing="6" IsVisible="{Binding HasWaveforms}">
+          <TextBlock Text="{DynamicResource Loc.Plotter.DataSourceSection}" FontSize="11" FontWeight="SemiBold"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
           <Grid ColumnDefinitions="52,6,*">
             <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.DataSourceLabel}" FontSize="11.5"
                        Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
@@ -157,38 +148,8 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </Grid>
-
-          <Grid ColumnDefinitions="*,4,*" DataContext="{Binding ActiveWaveform}" x:DataType="vm:WaveformDocumentViewModel">
-            <Button Grid.Column="0" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Command="{Binding TogglePauseCommand}">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused}" FontSize="11" />
-                <TextBlock Text="{DynamicResource Loc.Plotter.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" FontSize="11" />
-              </StackPanel>
-            </Button>
-            <Button Grid.Column="2" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="{DynamicResource Loc.Plotter.ResetView}"
-                    Command="{Binding ResetViewCommand}" />
-          </Grid>
-
-          <Grid ColumnDefinitions="*,4,*" DataContext="{Binding ActiveWaveform}" x:DataType="vm:WaveformDocumentViewModel">
-            <Button Grid.Column="0" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="{DynamicResource Loc.Plotter.FollowLatest}"
-                    Command="{Binding FollowLatestCommand}" />
-            <Button Grid.Column="2" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="{DynamicResource Loc.Plotter.ClearWaveform}"
-                    Command="{Binding ClearPlotterCommand}" />
-          </Grid>
-
-          <Grid ColumnDefinitions="*,4,*">
-            <Button Grid.Column="0" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="{DynamicResource Loc.Plotter.SplitRight}" Command="{Binding SplitWaveformRightCommand}" />
-            <Button Grid.Column="2" Classes="compact" Height="24" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    FontSize="11" Content="{DynamicResource Loc.Plotter.SplitDown}" Command="{Binding SplitWaveformDownCommand}" />
-          </Grid>
+          <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
         </StackPanel>
-
-        <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
 
         <!-- Extraction Rules Section -->
         <StackPanel Spacing="7" DataContext="{Binding ActivePlotExtractor}" x:DataType="features:PlotExtractorViewModel">
@@ -216,11 +177,7 @@
             <WrapPanel Orientation="Horizontal">
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.Meter}" Command="{Binding ApplyPresetMeterCommand}" ToolTip.Tip="VOLT=3.301 CURR=0.125" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
               <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetDelimiter}" Command="{Binding ApplyPresetDelimiterCommand}" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetBinary}" Command="{Binding ApplyPresetBinaryCommand}" />
             </WrapPanel>
           </StackPanel>
 
@@ -239,6 +196,8 @@
             <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
             <TextBox Classes="compact" Text="{Binding ChannelNames}"
                      PlaceholderText="{DynamicResource Loc.Plotter.RegexChannelsPlaceholder}" />
+            <TextBlock Text="{DynamicResource Loc.Plotter.RegexMultiMatchHint}" FontSize="10.5"
+                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
           </StackPanel>
 
           <!-- Delimiter Mode Options -->
@@ -336,6 +295,20 @@
                        Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="6,0,0,0" />
           </Grid>
 
+          <Grid ColumnDefinitions="*,6,84">
+            <StackPanel Spacing="3">
+              <TextBlock Text="{DynamicResource Loc.Plotter.XAxis}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Classes="compact" HorizontalAlignment="Stretch" SelectedIndex="{Binding XAxisModeIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="{DynamicResource Loc.Plotter.Samples}" />
+                <ComboBoxItem Content="{DynamicResource Loc.Plotter.RelativeTime}" />
+                <ComboBoxItem Content="{DynamicResource Loc.Plotter.Timestamp}" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="3" ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}">
+              <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{Binding PointCountOptions}" SelectedItem="{Binding MaxPoints, Mode=TwoWay}" />
+            </StackPanel>
+          </Grid>
           <TextBlock Text="{DynamicResource Loc.Plotter.RetainAllHint}" FontSize="10.5"
                      Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
 

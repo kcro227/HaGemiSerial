@@ -36,7 +36,24 @@ public static class ThemeService
         string? SidebarOverrideHex = null,
         string? EditorOverrideHex = null,
         string? TitlebarOverrideHex = null,
-        string? CardOverrideHex = null);
+        string? CardOverrideHex = null)
+    {
+        public IBrush PreviewBackgroundBrush => BackdropMode != AppBackdropMode.LiquidGlass
+            ? new SolidColorBrush(TryParseColor(PreviewBgHex, Colors.Transparent))
+            : new LinearGradientBrush
+            {
+                StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
+                GradientStops =
+                {
+                    new GradientStop(Color.Parse(IsDark ? "#1957B1" : "#97E6FF"), 0),
+                    new GradientStop(Color.Parse(IsDark ? "#32B7E5" : "#CCFAFF"), .35),
+                    new GradientStop(Color.Parse(IsDark ? "#103065" : "#A5BEFF"), .41),
+                    new GradientStop(Color.Parse(IsDark ? "#734ACE" : "#F6CEFF"), 1),
+                },
+            };
+        public IBrush PreviewSidebarBrush => new SolidColorBrush(TryParseColor(PreviewSidebarHex, Colors.Transparent));
+        public IBrush PreviewAccentBrush => new SolidColorBrush(TryParseColor(PreviewAccentHex, Colors.Transparent));
+    }
 
     public static readonly IReadOnlyList<ThemePresetDefinition> ThemePresets =
     [
@@ -52,7 +69,59 @@ public static class ThemeService
             "#FFFFFF", "#F3F3F3", "#007ACC",
             DeepOverrideHex: "#F3F3F3", SidebarOverrideHex: "#F5F5F5", EditorOverrideHex: "#FFFFFF",
             TitlebarOverrideHex: "#E4E4E4", CardOverrideHex: "#FFFFFF"),
+        new("iOS Liquid Glass Dark", "液态玻璃 · 深色", true, "iOSBlue", AppBackdropMode.LiquidGlass, 0.68,
+            "#141C2B", "#192336", "#0A84FF",
+            DeepOverrideHex: "#0F1624", SidebarOverrideHex: "#192336", EditorOverrideHex: "#141C2B",
+            TitlebarOverrideHex: "#1E2B42", CardOverrideHex: "#162033"),
+        new("iOS Liquid Glass Light", "液态玻璃 · 浅色", false, "iOSBlue", AppBackdropMode.LiquidGlass, 0.72,
+            "#F8FBFF", "#EEF4FC", "#007AFF",
+            DeepOverrideHex: "#E8F0FC", SidebarOverrideHex: "#F2F7FF", EditorOverrideHex: "#F8FBFF",
+            TitlebarOverrideHex: "#E4EEFC", CardOverrideHex: "#F5F9FF"),
     ];
+
+    public static string? FindCounterpartPresetName(string? name, bool wantDark)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        if (string.Equals(name, "VS Code Dark+", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "VS Code Light+", StringComparison.OrdinalIgnoreCase))
+        {
+            return wantDark ? "VS Code Dark+" : "VS Code Light+";
+        }
+
+        if (string.Equals(name, "VS Code Dark+ Glass", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "VS Code Light+ Glass", StringComparison.OrdinalIgnoreCase))
+        {
+            return wantDark ? "VS Code Dark+ Glass" : "VS Code Light+ Glass";
+        }
+
+        if (string.Equals(name, "iOS Liquid Glass Dark", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "iOS Liquid Glass Light", StringComparison.OrdinalIgnoreCase))
+        {
+            return wantDark ? "iOS Liquid Glass Dark" : "iOS Liquid Glass Light";
+        }
+
+        return null;
+    }
+
+    public static bool IsLightColor(Color c) =>
+        (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 >= 0.55;
+
+    public static bool IsDarkColor(Color c) =>
+        (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 <= 0.45;
+
+    public static bool MatchesPolarity(string? hex, bool isDark)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || !Color.TryParse(hex.Trim(), out var parsed))
+        {
+            return false;
+        }
+
+        return isDark ? !IsLightColor(parsed) : !IsDarkColor(parsed);
+    }
 
     public static readonly string[] ThemePresetNames = [.. ThemePresets.Select(p => p.Name)];
 
@@ -135,13 +204,15 @@ public static class ThemeService
             return "#00000000";
         }
 
-        if (!string.IsNullOrWhiteSpace(settings.CustomEditorHex))
+        if (!string.IsNullOrWhiteSpace(settings.CustomEditorHex)
+            && MatchesPolarity(settings.CustomEditorHex, settings.IsDarkTheme))
         {
             return settings.CustomEditorHex;
         }
 
         var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
-        if (!string.IsNullOrWhiteSpace(preset?.EditorOverrideHex))
+        if (!string.IsNullOrWhiteSpace(preset?.EditorOverrideHex)
+            && MatchesPolarity(preset.EditorOverrideHex, settings.IsDarkTheme))
         {
             return preset.EditorOverrideHex;
         }
@@ -209,19 +280,41 @@ public static class ThemeService
         var accentSoft = Color.FromArgb(44, focus.R, focus.G, focus.B);
         var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
 
-        static string? FirstNonEmpty(string? a, string? b) =>
-            !string.IsNullOrWhiteSpace(a) ? a : (!string.IsNullOrWhiteSpace(b) ? b : null);
+        string? ResolveSurfaceHex(string? customHex, string? presetHex)
+        {
+            if (!string.IsNullOrWhiteSpace(customHex) && MatchesPolarity(customHex, settings.IsDarkTheme))
+            {
+                return customHex;
+            }
 
-        var deepHex = FirstNonEmpty(settings.CustomDeepHex, preset?.DeepOverrideHex);
-        var sidebarHex = FirstNonEmpty(settings.CustomSidebarHex, preset?.SidebarOverrideHex);
-        var editorHex = FirstNonEmpty(settings.CustomEditorHex, preset?.EditorOverrideHex);
-        var titlebarHex = FirstNonEmpty(settings.CustomTitlebarHex, preset?.TitlebarOverrideHex);
-        var cardHex = FirstNonEmpty(settings.CustomEditorHex, preset?.CardOverrideHex);
+            if (!string.IsNullOrWhiteSpace(presetHex) && MatchesPolarity(presetHex, settings.IsDarkTheme))
+            {
+                return presetHex;
+            }
+
+            return null;
+        }
+
+        var deepHex = ResolveSurfaceHex(settings.CustomDeepHex, preset?.DeepOverrideHex);
+        var sidebarHex = ResolveSurfaceHex(settings.CustomSidebarHex, preset?.SidebarOverrideHex);
+        var editorHex = ResolveSurfaceHex(settings.CustomEditorHex, preset?.EditorOverrideHex);
+        var titlebarHex = ResolveSurfaceHex(settings.CustomTitlebarHex, preset?.TitlebarOverrideHex);
+        var cardHex = ResolveSurfaceHex(settings.CustomEditorHex, preset?.CardOverrideHex);
 
         var hasBgImage = !string.IsNullOrWhiteSpace(settings.BackgroundImagePath)
                          && File.Exists(settings.BackgroundImagePath);
         var isTranslucent = settings.BackdropMode != AppBackdropMode.Solid;
+        var isLiquidGlass = settings.BackdropMode == AppBackdropMode.LiquidGlass;
         var clampedGlass = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0);
+        LinearGradientBrush GlassGradient(params (double Offset, Color Tint)[] stops)
+        {
+            var brush = new LinearGradientBrush { StartPoint = Avalonia.RelativePoint.TopLeft, EndPoint = Avalonia.RelativePoint.BottomRight };
+            foreach (var stop in stops)
+            {
+                brush.GradientStops.Add(new GradientStop(stop.Tint, stop.Offset));
+            }
+            return brush;
+        }
         var glassAlpha = (hasBgImage || isTranslucent)
             ? (byte)Math.Round(clampedGlass * 255)
             : (byte)255;
@@ -287,9 +380,9 @@ public static class ThemeService
             SetBrush(res, "Brush.ScrollThumbHover", Color.FromArgb(128, 255, 255, 255));
             SetBrush(res, "Brush.ScrollThumbPressed", WithAlpha(focus, 215));
             SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(16, 255, 255, 255));
-            SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(44, 255, 255, 255) : cBorderSubtle);
-            SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(72, 255, 255, 255) : cBorderStrong);
-            SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(48, 255, 255, 255) : cBorderSubtle);
+            SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)62 : (byte)44, 255, 255, 255) : cBorderSubtle);
+            SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)96 : (byte)72, 255, 255, 255) : cBorderStrong);
+            SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)96 : (byte)48, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.FrameTop", BlendToward(cTitlebar, Colors.White, 0.14));
             SetBrush(res, "Brush.FrameLeft", BlendToward(cDeep, Colors.White, 0.14));
             SetBrush(res, "Brush.FrameRight", BlendToward(cDeep, Colors.White, 0.08));
@@ -309,7 +402,7 @@ public static class ThemeService
             SetBrush(res, "MenuFlyoutPresenterBackground", cElevated);
             SetBrush(res, "CheckBoxForeground", Color.Parse("#D0D4DC"));
             res["Shadow.Sidebar"] = isTranslucent
-                ? BoxShadows.Parse("0 12 32 0 #52000000")
+                ? BoxShadows.Parse(isLiquidGlass ? "0 14 36 0 #68000000, 0 0 1 0 #66FFFFFF" : "0 12 32 0 #52000000")
                 : BoxShadows.Parse("0 8 24 0 #38000000");
         }
         else
@@ -355,9 +448,9 @@ public static class ThemeService
             SetBrush(res, "Brush.ScrollThumbHover", Color.FromArgb(120, 0, 0, 0));
             SetBrush(res, "Brush.ScrollThumbPressed", WithAlpha(focus, 210));
             SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(14, 0, 0, 0));
-            SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(28, 0, 0, 0) : cBorderSubtle);
-            SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(52, 0, 0, 0) : cBorderStrong);
-            SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(190, 255, 255, 255) : cBorderSubtle);
+            SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)44 : (byte)28, 0, 0, 0) : cBorderSubtle);
+            SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)76 : (byte)52, 0, 0, 0) : cBorderStrong);
+            SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)230 : (byte)190, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.FrameTop", BlendToward(cTitlebar, Colors.Black, 0.12));
             SetBrush(res, "Brush.FrameLeft", BlendToward(cDeep, Colors.Black, 0.12));
             SetBrush(res, "Brush.FrameRight", BlendToward(cDeep, Colors.Black, 0.08));
@@ -377,7 +470,7 @@ public static class ThemeService
             SetBrush(res, "MenuFlyoutPresenterBackground", cElevated);
             SetBrush(res, "CheckBoxForeground", Color.Parse("#1B1F24"));
             res["Shadow.Sidebar"] = isTranslucent
-                ? BoxShadows.Parse("0 12 32 0 #1A000000")
+                ? BoxShadows.Parse(isLiquidGlass ? "0 14 36 0 #28000000, 0 0 1 0 #A0FFFFFF" : "0 12 32 0 #1A000000")
                 : BoxShadows.Parse("0 8 24 0 #0D000000");
         }
 
@@ -423,6 +516,61 @@ public static class ThemeService
             ApplyBackdrop(mainWindow, settings, cDeepForBackdrop);
         }
 
+        res["Radius.Pane"] = new CornerRadius(isLiquidGlass ? 16 : 8);
+        res["Radius.Draft"] = new CornerRadius(isLiquidGlass ? 24 : 10);
+        res["Draft.BitsWidth"] = isLiquidGlass ? 64d : 44d;
+        res["Draft.BitsPadding"] = new Thickness(isLiquidGlass ? 9 : 2, 0, 0, 0);
+        res["Shadow.Draft"] = default(BoxShadows);
+        res["Brush.GlassAccent"] = res["Brush.Accent"];
+        if (isLiquidGlass)
+        {
+            var dark = settings.IsDarkTheme;
+            res["Brush.BgCanvasBase"] = Brushes.Transparent;
+            // User imagery keeps its stretch, opacity and pre-blur. The built-in scene
+            // is only used when the window would otherwise look out onto a flat color.
+            if (!hasBgImage && Application.Current is App app)
+            {
+                res["Brush.BgDeep"] = new ImageBrush(app.GlassArtwork.Get(dark))
+                {
+                    Stretch = Stretch.Fill,
+                    Opacity = 0.94,
+                };
+            }
+            res["Shadow.Draft"] = BoxShadows.Parse(dark
+                ? "0 20 44 0 #60020828, 0 4 10 0 #4400092B"
+                : "0 18 42 0 #423B518D, 0 4 12 0 #1C4D6094");
+            res["Brush.GlassRim"] = GlassGradient(
+                (0, WithAlpha(Colors.White, dark ? (byte)231 : (byte)255)),
+                (.15, WithAlpha(Colors.White, dark ? (byte)112 : (byte)206)),
+                (.34, WithAlpha(Colors.White, dark ? (byte)40 : (byte)98)),
+                (.53, WithAlpha(focus, 90)),
+                (.74, WithAlpha(Colors.White, 58)),
+                (.95, WithAlpha(Colors.White, 224)),
+                (1, Colors.White));
+            var sheen = BlendToward(accent, Colors.White, dark ? .23 : .14);
+            res["Brush.GlassAccent"] = GlassGradient((0, sheen), (.32, accent), (1, accentPressed));
+            res["Brush.BgActiveRow"] = GlassGradient(
+                (0, WithAlpha(sheen, 170)), (.58, WithAlpha(focus, 96)), (1, WithAlpha(Colors.White, 58)));
+            SetBrush(res, "Brush.TextMuted", Color.Parse(dark ? "#C3D5EF" : "#3D526C"));
+            SetBrush(res, "Brush.TextSecondary", Color.Parse(dark ? "#DAE9FF" : "#273E57"));
+            SetBrush(res, "Brush.BorderSubtle", dark ? Color.FromArgb(54, 223, 243, 255) : Color.FromArgb(58, 56, 88, 138));
+            foreach (var key in new[] { "Brush.BgSidebar", "Brush.BgPanel", "Brush.BgActivity", "Brush.BgCardDark", "Brush.BgTitlebar", "Brush.BgStatus", "Brush.BgEditor" })
+            {
+                if (res[key] is not ISolidColorBrush surface) continue;
+                var baseTint = surface.Color;
+                var editor = key == "Brush.BgEditor";
+                var alpha = editor ? Math.Max(baseTint.A, (byte)197)
+                    : key is "Brush.BgCardDark" or "Brush.BgSidebar" && !hasBgImage
+                        ? (byte)Math.Round(baseTint.A * .84) : baseTint.A;
+                Color Tint(Color target, double strength) => WithAlpha(BlendToward(baseTint, target, strength), alpha);
+                res[key] = GlassGradient(
+                    (0, Tint(Colors.White, editor ? .045 : .19)),
+                    (.18, Tint(focus, .05)),
+                    (.48, WithAlpha(baseTint, alpha)),
+                    (.78, Tint(focus, .04)),
+                    (1, Tint(Colors.White, editor ? .035 : .12)));
+            }
+        }
         ThemeUpdated?.Invoke(null, EventArgs.Empty);
     }
 

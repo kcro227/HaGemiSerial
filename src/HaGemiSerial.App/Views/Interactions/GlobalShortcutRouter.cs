@@ -127,7 +127,15 @@ internal static class GlobalShortcutRouter
                         saveActiveRx();
                         return true;
                     case Key.W:
-                        vm.ActiveSession?.CloseSessionCommand.Execute(null);
+                        var focusedGroup = vm.EditorGroups.FirstOrDefault(g => g.IsFocusedGroup);
+                        if (focusedGroup?.ActiveTab is { } activeTab)
+                        {
+                            focusedGroup.CloseTabCommand.Execute(activeTab);
+                        }
+                        else
+                        {
+                            vm.ActiveSession?.CloseSessionCommand.Execute(null);
+                        }
                         return true;
                 }
             }

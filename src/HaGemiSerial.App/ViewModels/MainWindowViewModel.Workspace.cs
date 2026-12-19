@@ -914,7 +914,8 @@ public sealed partial class MainWindowViewModel
             AvailablePorts,
             _frameProcessors,
             OnHistoryRecorded,
-            OnCloseSessionRequested);
+            OnCloseSessionRequested,
+            () => _services.ConfigStore.DataDirectoryPath);
 
         var profile = FindProfile(port);
         var defaults = settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings;
@@ -940,15 +941,17 @@ public sealed partial class MainWindowViewModel
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.IsTxHidden = IsTxPaneHidden;
         sessionVm.ImmediateRenderEnabled = Display.IsUnlimitedRefreshCap;
-        if (settingsSource is not null)
+        if (profile?.Recording is not null)
         {
-            sessionVm.LogFilePath = settingsSource.LogFilePath;
-            sessionVm.LogWriteRaw = settingsSource.LogWriteRaw;
-            sessionVm.LogWriteText = settingsSource.LogWriteText;
-            sessionVm.LogWriteDisplay = settingsSource.LogWriteDisplay;
-            sessionVm.LogAppendMode = settingsSource.LogAppendMode;
-            sessionVm.LogTextFormatIndex = settingsSource.LogTextFormatIndex;
-            sessionVm.LogMaxFileSizeMb = settingsSource.LogMaxFileSizeMb;
+            sessionVm.ApplyRecordingOptions(profile.Recording, _settings.Recording);
+        }
+        else if (settingsSource is not null)
+        {
+            sessionVm.ApplyRecordingOptions(settingsSource.BuildRecordingOptions(), _settings.Recording);
+        }
+        else
+        {
+            sessionVm.ApplyRecordingOptions(_settings.Recording);
         }
         sessionVm.FirstOpened += OnFirstOpened;
         sessionVm.SettingsModified += OnSessionSettingsModified;

@@ -4,7 +4,7 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.FilesView"
              x:DataType="vm:MainWindowViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="12,10" Spacing="7">
+    <StackPanel Margin="10,9" Spacing="6">
       <TextBlock Text="{DynamicResource Loc.Rec.Title}" FontSize="13.5" FontWeight="SemiBold"
                  Foreground="{DynamicResource Brush.TextPrimary}" />
 
@@ -21,8 +21,12 @@
                       BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,0,0,5">
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
                   <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding SelectedPort.PortName}" FontFamily="{DynamicResource Font.Terminal}"
-                               FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <Button Classes="ghost" Padding="2,0"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActivateSessionCommand}"
+                            CommandParameter="{Binding}" ToolTip.Tip="切换到该串口">
+                      <TextBlock Text="{Binding SelectedPort.PortName}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                    </Button>
                     <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,0">
                       <Panel>
                         <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" IsVisible="{Binding !IsLoggingToDisk}" />
@@ -51,7 +55,8 @@
                       </Panel>
                     </Button>
                     <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
-                            Content="{DynamicResource Loc.Rec.RevealText}" Command="{Binding RevealLogFileCommand}" CommandParameter="text" />
+                            IsEnabled="{Binding CanRevealAnyLog}"
+                            Content="{DynamicResource Loc.Rec.RevealText}" Command="{Binding RevealLogFileCommand}" CommandParameter="any" />
                   </WrapPanel>
                 </Grid>
               </Border>
@@ -76,8 +81,10 @@
         <TextBlock Text="{DynamicResource Loc.Rec.FilePath}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
         <Grid ColumnDefinitions="*,5,Auto">
           <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                   IsReadOnly="{Binding IsLogConfigurationLocked}"
                    Text="{Binding LogFilePath}" PlaceholderText="D:\logs\session.log" />
-          <Button Grid.Column="2" Classes="icon-btn" ToolTip.Tip="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseLogFileCommand}">
+          <Button Grid.Column="2" Classes="icon-btn" IsEnabled="{Binding !IsLogConfigurationLocked}"
+                  ToolTip.Tip="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseLogFileCommand}">
             <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
           </Button>
         </Grid>
@@ -86,14 +93,17 @@
 
         <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
 
-        <CheckBox IsChecked="{Binding LogWriteRaw}" Content="{DynamicResource Loc.Rec.WriteRaw}" />
-        <CheckBox IsChecked="{Binding LogWriteText}" Content="{DynamicResource Loc.Rec.WriteText}" />
-        <CheckBox IsChecked="{Binding LogWriteDisplay}" Content="{DynamicResource Loc.Rec.WriteDisplay}" />
-        <CheckBox IsChecked="{Binding LogAppendMode}" Content="{DynamicResource Loc.Rec.Append}" />
+        <UniformGrid Columns="2" IsEnabled="{Binding !IsLogConfigurationLocked}">
+          <CheckBox IsChecked="{Binding LogWriteRaw}" Content="{DynamicResource Loc.Rec.WriteRaw}" Margin="0,0,4,2" />
+          <CheckBox IsChecked="{Binding LogWriteText}" Content="{DynamicResource Loc.Rec.WriteText}" Margin="4,0,0,2" />
+          <CheckBox IsChecked="{Binding LogWriteDisplay}" Content="{DynamicResource Loc.Rec.WriteDisplay}" Margin="0,0,4,0" />
+          <CheckBox IsChecked="{Binding LogAppendMode}" Content="{DynamicResource Loc.Rec.Append}" Margin="4,0,0,0" />
+        </UniformGrid>
 
         <Grid ColumnDefinitions="64,8,*">
           <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rec.TextFormat}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
+                    IsEnabled="{Binding !IsLogConfigurationLocked}"
                     ItemsSource="{x:Static vm:SessionDocumentViewModel.LogTextFormatOptions}"
                     SelectedIndex="{Binding LogTextFormatIndex}" />
         </Grid>
@@ -101,6 +111,7 @@
         <Grid ColumnDefinitions="64,8,*,6,Auto">
           <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Rec.RotateCap}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
           <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                   IsEnabled="{Binding !IsLogConfigurationLocked}"
                    Text="{Binding LogMaxFileSizeMb}" PlaceholderText="0" />
           <TextBlock Grid.Column="4" Text="{DynamicResource Loc.Rec.RotateUnit}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
         </Grid>
@@ -129,46 +140,46 @@
           </Button>
         </Grid>
 
-        <!-- KV Status Card -->
+        <!-- Compact 2-Column KV Status Card -->
         <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                BorderThickness="1" CornerRadius="8" Padding="9,7">
-          <StackPanel Spacing="3">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.State}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
-              <Panel Grid.Column="1">
-                <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" IsVisible="{Binding !IsLoggingToDisk}" />
+                BorderThickness="1" CornerRadius="8" Padding="8,6">
+          <UniformGrid Columns="2">
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,6,3">
+              <TextBlock Text="{DynamicResource Loc.Rec.State}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              <Panel Grid.Column="1" HorizontalAlignment="Right">
+                <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" IsVisible="{Binding !IsLoggingToDisk}" />
                 <StackPanel Orientation="Horizontal" IsVisible="{Binding IsLoggingToDisk}">
-                  <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="11.5" FontWeight="SemiBold" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="11.5" FontWeight="SemiBold" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="11" FontWeight="SemiBold" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="11" FontWeight="SemiBold" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
                 </StackPanel>
               </Panel>
             </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.Written}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Grid ColumnDefinitions="Auto,*" Margin="6,0,0,3">
+              <TextBlock Text="{DynamicResource Loc.Rec.Written}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" HorizontalAlignment="Right" />
             </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.Dropped}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,6,3">
+              <TextBlock Text="{DynamicResource Loc.Rec.Dropped}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedDroppedChunks}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" HorizontalAlignment="Right" />
             </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.Skipped}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Grid ColumnDefinitions="Auto,*" Margin="6,0,0,3">
+              <TextBlock Text="{DynamicResource Loc.Rec.Skipped}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedSkippedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" HorizontalAlignment="Right" />
             </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.Duration}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,6,0">
+              <TextBlock Text="{DynamicResource Loc.Rec.Duration}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LogDurationText}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" HorizontalAlignment="Right" />
             </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Rec.DisplayLines}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Grid ColumnDefinitions="Auto,*" Margin="6,0,0,0">
+              <TextBlock Text="{DynamicResource Loc.Rec.DisplayLines}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <TextBlock Grid.Column="1" Text="{Binding LoggedDisplayLines}" FontFamily="{DynamicResource Font.Terminal}"
-                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" HorizontalAlignment="Right" />
             </Grid>
-          </StackPanel>
+          </UniformGrid>
         </Border>
 
         <!-- Current Output Files Box -->

@@ -51,12 +51,16 @@ public sealed class SerialSession : IAsyncDisposable
     private readonly Channel<PooledFrameBatch> _batchChannel;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _reconnectWakeSignal = new(0, 1);
-    private readonly Lock _logLock = new();
+    private readonly SemaphoreSlim _logLifecycle = new(1, 1);
     private readonly Lock _reconnectLock = new();
     private readonly Lock _statsLock = new();
 
     private ISerialTransport? _transport;
-    private AsyncLogWriter? _logWriter;
+    // Only start/stop take the gate. RX, TX and the UI can read the published writer
+    // without waiting for a slow disk. TryEnqueue handles a racing channel close.
+    private volatile AsyncLogWriter? _logWriter;
+    private sealed record ClosedLog(string RawPath, string TextPath, string DisplayPath, string? Error);
+    private volatile ClosedLog? _closedLog;
     private CancellationTokenSource? _sessionCts;
     private CancellationTokenSource? _readLoopCts;
     private CancellationTokenSource? _reconnectCts;
@@ -118,7 +122,12 @@ public sealed class SerialSession : IAsyncDisposable
     public bool TerminalScreenEnabled
     {
         get => Volatile.Read(ref _terminalScreenEnabled) != 0;
-        set => Volatile.Write(ref _terminalScreenEnabled, value ? 1 : 0);
+        set
+        {
+            // The skipped log-mode bytes may have completed a partial UTF-8 or CSI sequence.
+            if (value && !TerminalScreenEnabled) TerminalScreen.ResetInputStream();
+            Volatile.Write(ref _terminalScreenEnabled, value ? 1 : 0);
+        }
     }
     private int _terminalScreenEnabled;
     public FramingOptions FramingOptions => _pendingFramingOptions ?? _framer.Options;
@@ -126,6 +135,8 @@ public sealed class SerialSession : IAsyncDisposable
     public SerialPinStates PinStates => _pinStates;
     public SessionConnectionState State => (SessionConnectionState)Volatile.Read(ref _stateAsInt);
     public bool IsConnected => State == SessionConnectionState.Connected;
+    private long _connectionGeneration;
+    public long ConnectionGeneration => Volatile.Read(ref _connectionGeneration);
 
     private int _stateAsInt;
     private readonly Lock _framerLock = new();
@@ -250,7 +261,11 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
-    public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+        SendOnConnectionAsync(payload, ConnectionGeneration, cancellationToken);
+
+    public async ValueTask SendOnConnectionAsync(ReadOnlyMemory<byte> payload, long expectedConnection,
+        CancellationToken cancellationToken = default)
     {
         if (payload.IsEmpty)
         {
@@ -258,25 +273,28 @@ public sealed class SerialSession : IAsyncDisposable
         }
 
         var transport = _transport;
+        if (expectedConnection != ConnectionGeneration)
+        {
+            throw new OperationCanceledException("The serial connection changed before sending.");
+        }
         if (transport is null || !transport.IsOpen)
         {
             throw new InvalidOperationException("Serial session is not connected.");
         }
 
         await transport.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        if (expectedConnection != ConnectionGeneration)
+        {
+            // A late completion from an old handle must not enter the new session log.
+            throw new OperationCanceledException("The serial connection changed during sending.");
+        }
         var nowTicks = Stopwatch.GetTimestamp();
         Interlocked.Add(ref _totalTxBytes, payload.Length);
         Interlocked.Increment(ref _totalTxFrames);
 
         _ringBuffer.Append(payload.Span, FrameDirection.Tx, nowTicks);
 
-        AsyncLogWriter? writer;
-        using (_logLock.EnterScope())
-        {
-            writer = _logWriter;
-        }
-
-        writer?.TryEnqueue(payload.Span, FrameDirection.Tx);
+        _logWriter?.TryEnqueue(payload.Span, FrameDirection.Tx);
     }
 
     public void InsertBookmark(string? note = null)
@@ -321,126 +339,78 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
-    public void StartDiskLogging(LogWriterOptions options)
-    {
-        var newWriter = new AsyncLogWriter(options);
-        AsyncLogWriter? oldWriter;
-        using (_logLock.EnterScope())
-        {
-            oldWriter = _logWriter;
-            _logWriter = newWriter;
-        }
+    // Compatibility entry for synchronous callers. The desktop command awaits the async version.
+    public void StartDiskLogging(LogWriterOptions options) =>
+        StartDiskLoggingAsync(options).GetAwaiter().GetResult();
 
-        if (oldWriter is not null)
+    public async Task StartDiskLoggingAsync(LogWriterOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.DirectoryPath);
+        await _logLifecycle.WaitAsync().ConfigureAwait(false);
+        try
         {
-            _ = Task.Run(async () =>
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            await StopWriterAsync().ConfigureAwait(false);
+            _closedLog = null;
+            var writer = await AsyncLogWriter.OpenAsync(options, _settings.PortName).ConfigureAwait(false);
+            if (Volatile.Read(ref _disposed) != 0)
             {
-                try { await oldWriter.DisposeAsync().ConfigureAwait(false); } catch { /* best-effort close */ }
-            });
+                await writer.DisposeAsync().ConfigureAwait(false);
+                throw new ObjectDisposedException(nameof(SerialSession));
+            }
+            _logWriter = writer;
+        }
+        finally
+        {
+            _logLifecycle.Release();
         }
     }
 
-    public string? LogLastError
-    {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.LastError;
-            }
-        }
-    }
+    public string? LogLastError => _logWriter?.LastError ?? _closedLog?.Error;
+    public string CurrentLogRawPath => _logWriter?.CurrentRawPath ?? string.Empty;
+    public string CurrentLogTextPath => _logWriter?.CurrentTextPath ?? string.Empty;
+    public string CurrentLogDisplayPath => _logWriter?.CurrentDisplayPath ?? string.Empty;
 
-    public string CurrentLogRawPath
+    // The last queued chunk can rotate the file while StopDiskLoggingAsync drains the writer.
+    public (string RawPath, string TextPath, string DisplayPath) GetRecordingPaths()
     {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.CurrentRawPath ?? string.Empty;
-            }
-        }
-    }
-
-    public string CurrentLogTextPath
-    {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.CurrentTextPath ?? string.Empty;
-            }
-        }
-    }
-
-    public string CurrentLogDisplayPath
-    {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.CurrentDisplayPath ?? string.Empty;
-            }
-        }
+        if (_logWriter is { } writer)
+            return (writer.CurrentRawPath, writer.CurrentTextPath, writer.CurrentDisplayPath);
+        return _closedLog is { } log
+            ? (log.RawPath, log.TextPath, log.DisplayPath)
+            : (string.Empty, string.Empty, string.Empty);
     }
 
     public async Task StopDiskLoggingAsync()
     {
-        AsyncLogWriter? writer;
-        using (_logLock.EnterScope())
+        await _logLifecycle.WaitAsync().ConfigureAwait(false);
+        try
         {
-            writer = _logWriter;
-            _logWriter = null;
+            await StopWriterAsync().ConfigureAwait(false);
         }
-
-        if (writer is not null)
+        finally
         {
-            await writer.DisposeAsync().ConfigureAwait(false);
+            _logLifecycle.Release();
         }
     }
 
-    public bool IsLoggingPaused
+    private async Task StopWriterAsync()
     {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.IsPaused ?? false;
-            }
-        }
+        var writer = _logWriter;
+        if (writer is null) return;
+        _logWriter = null;
+        await writer.DisposeAsync().ConfigureAwait(false);
+        _closedLog = new ClosedLog(writer.CurrentRawPath, writer.CurrentTextPath, writer.CurrentDisplayPath, writer.LastError);
     }
 
-    public long LoggedSkippedBytes
-    {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.SkippedBytes ?? 0;
-            }
-        }
-    }
-
-    public long LoggedDroppedChunks
-    {
-        get
-        {
-            using (_logLock.EnterScope())
-            {
-                return _logWriter?.DroppedChunks ?? 0;
-            }
-        }
-    }
+    public bool IsLoggingPaused => _logWriter?.IsPaused ?? false;
+    public long LoggedSkippedBytes => _logWriter?.SkippedBytes ?? 0;
+    public long LoggedDroppedChunks => _logWriter?.DroppedChunks ?? 0;
 
     public void SetLoggingPaused(bool paused)
     {
-        using (_logLock.EnterScope())
-        {
-            if (_logWriter is not null)
-            {
-                _logWriter.IsPaused = paused;
-            }
-        }
+        if (_logWriter is { } writer) writer.IsPaused = paused;
     }
 
     public void ResetStats()
@@ -491,11 +461,7 @@ public sealed class SerialSession : IAsyncDisposable
             ? TimeSpan.FromSeconds((nowTicks - _connectedStartTimestamp) / (double)Stopwatch.Frequency)
             : TimeSpan.Zero;
 
-        AsyncLogWriter? writer;
-        using (_logLock.EnterScope())
-        {
-            writer = _logWriter;
-        }
+        var writer = _logWriter;
 
         return new SessionThroughputSnapshot(
             TotalRxBytes: rxBytes,
@@ -557,6 +523,7 @@ public sealed class SerialSession : IAsyncDisposable
             throw;
         }
 
+        if (Interlocked.Increment(ref _connectionGeneration) > 1) TerminalScreen.ResetDeviceState();
         _transport = transport;
         _pinStates = transport.PinStates;
         _connectedStartTimestamp = Stopwatch.GetTimestamp();
@@ -620,11 +587,6 @@ public sealed class SerialSession : IAsyncDisposable
             await _readLoopCts.CancelAsync().ConfigureAwait(false);
         }
 
-        if (_sessionCts is not null)
-        {
-            await _sessionCts.CancelAsync().ConfigureAwait(false);
-        }
-
         var transport = _transport;
         _transport = null;
         if (transport is not null)
@@ -654,6 +616,13 @@ public sealed class SerialSession : IAsyncDisposable
             }
 
             _readTask = null;
+        }
+
+        // A cancelled driver read can still complete with bytes. Keep the consumer alive
+        // until that last batch is queued, then drain it before the log writer is stopped.
+        if (_sessionCts is not null)
+        {
+            await _sessionCts.CancelAsync().ConfigureAwait(false);
         }
 
         if (_consumerTask is not null)
@@ -686,6 +655,7 @@ public sealed class SerialSession : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested && transport.IsOpen)
             {
+                var readStartTicks = Stopwatch.GetTimestamp();
                 int bytesRead;
                 try
                 {
@@ -702,6 +672,12 @@ public sealed class SerialSession : IAsyncDisposable
                 }
 
                 var nowTicks = Stopwatch.GetTimestamp();
+                // Guard against quirky USB-CDC drivers returning 0 bytes immediately without honoring ReadTotalTimeoutConstant.
+                if (bytesRead == 0 && (nowTicks - readStartTicks) * 1000.0 / Stopwatch.Frequency < 1.0)
+                {
+                    try { await Task.Delay(2, ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                    nowTicks = Stopwatch.GetTimestamp();
+                }
                 var payloadLen = 0;
                 var sliceCount = 0;
 
@@ -829,13 +805,7 @@ public sealed class SerialSession : IAsyncDisposable
                 _ringBuffer.AppendBatch(batchItems.AsSpan(0, batch.SliceCount));
                 Interlocked.Add(ref _totalRxFrames, batch.SliceCount);
 
-                AsyncLogWriter? writer;
-                using (_logLock.EnterScope())
-                {
-                    writer = _logWriter;
-                }
-
-                if (writer is not null && batch.PayloadLength > 0)
+                if (_logWriter is { } writer && batch.PayloadLength > 0)
                 {
                     writer.TryEnqueue(batch.PayloadBuffer.AsSpan(0, batch.PayloadLength), batch.Direction);
                 }
@@ -868,7 +838,8 @@ public sealed class SerialSession : IAsyncDisposable
             {
                 while (reader.TryRead(out var batch))
                 {
-                    ProcessBatch(batch, notifySubscribers: true);
+                    // Closing the transport must not schedule a new auto-reply during drain.
+                    ProcessBatch(batch, notifySubscribers: Volatile.Read(ref _transport) is not null);
                 }
             }
         }

@@ -5,7 +5,7 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.QuickCommandsView"
              x:DataType="features:QuickCommandsViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="8" Margin="12,10">
+    <StackPanel Spacing="7" Margin="10,9">
       <!-- Header: Title + New Command (+) -->
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}"
@@ -18,17 +18,24 @@
         </Button>
       </Grid>
 
-      <!-- Search + Import / Export JSON -->
-      <Grid ColumnDefinitions="*,5,Auto,4,Auto">
+      <!-- Search + Clear + Import / Export JSON -->
+      <Grid ColumnDefinitions="*,Auto,5,Auto,4,Auto">
         <TextBox Grid.Column="0" Classes="compact"
                  Text="{Binding SearchQuery}"
-                 PlaceholderText="{DynamicResource Loc.Quick.SearchPlaceholder}" />
-        <Button Grid.Column="2" Classes="icon-btn"
+                 PlaceholderText="{DynamicResource Loc.Quick.SearchPlaceholder}"
+                 KeyDown="OnSearchBoxKeyDown" />
+        <Button Grid.Column="1" Classes="icon-btn" Margin="4,0,0,0"
+                IsVisible="{Binding SearchQuery, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                Click="OnClearSearchClick"
+                ToolTip.Tip="清空搜索 (Esc)">
+          <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+        </Button>
+        <Button Grid.Column="3" Classes="icon-btn"
                 Command="{Binding ImportQuickCommandsCommand}"
                 ToolTip.Tip="{DynamicResource Loc.Quick.ImportJson}">
           <PathIcon Data="{StaticResource IconImport}" Width="12" Height="12" />
         </Button>
-        <Button Grid.Column="4" Classes="icon-btn"
+        <Button Grid.Column="5" Classes="icon-btn"
                 Command="{Binding ExportQuickCommandsCommand}"
                 ToolTip.Tip="{DynamicResource Loc.Quick.ExportJson}">
           <PathIcon Data="{StaticResource IconExport}" Width="12" Height="12" />
@@ -45,7 +52,8 @@
                        FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <TextBox Grid.Column="2" Classes="compact"
                      Text="{Binding NewCmdName}"
-                     PlaceholderText="{DynamicResource Loc.Quick.NamePlaceholder}" />
+                     PlaceholderText="{DynamicResource Loc.Quick.NamePlaceholder}"
+                     KeyDown="OnEditorPayloadKeyDown" />
           </Grid>
 
           <Grid ColumnDefinitions="34,6,*">
@@ -80,7 +88,8 @@
                        FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <TextBox Grid.Column="2" Classes="compact"
                      Text="{Binding NewCmdGroup}"
-                     PlaceholderText="{DynamicResource Loc.Quick.GroupPlaceholder}" />
+                     PlaceholderText="{DynamicResource Loc.Quick.GroupPlaceholder}"
+                     KeyDown="OnEditorPayloadKeyDown" />
           </Grid>
 
           <Grid ColumnDefinitions="34,6,*,5,54">
@@ -88,11 +97,13 @@
                        FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
             <TextBox Grid.Column="2" Classes="compact"
                      Text="{Binding NewCmdWaitKeyword}"
-                     PlaceholderText="{DynamicResource Loc.Quick.WaitPlaceholder}" />
+                     PlaceholderText="{DynamicResource Loc.Quick.WaitPlaceholder}"
+                     KeyDown="OnEditorPayloadKeyDown" />
             <TextBox Grid.Column="4" Classes="compact"
                      FontFamily="{DynamicResource Font.Terminal}"
                      Text="{Binding NewCmdWaitTimeoutMs}"
-                     ToolTip.Tip="等待超时 (ms)" />
+                     ToolTip.Tip="等待超时 (ms)"
+                     KeyDown="OnEditorPayloadKeyDown" />
           </Grid>
 
           <Grid ColumnDefinitions="*,6,*" Margin="0,2,0,0">
@@ -219,6 +230,7 @@
 
       <!-- Footer: Full-Width Send All + Hint -->
       <Button Classes="cmd-sendall"
+              IsEnabled="{Binding CanSendOrStopAll}"
               Command="{Binding SendAllFilteredQuickCommandsCommand}">
         <Panel>
           <TextBlock Text="{DynamicResource Loc.Quick.SendAll}" IsVisible="{Binding !IsSequenceRunning}" />

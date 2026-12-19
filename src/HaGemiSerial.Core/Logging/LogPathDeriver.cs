@@ -66,6 +66,13 @@ public static class LogPathDeriver
         return path;
     }
 
+    internal static string WithPortTag(string path, string portTag, int attempt)
+    {
+        var ext = Path.GetExtension(path);
+        var stem = path[..^ext.Length];
+        return attempt == 1 ? $"{stem}-{portTag}{ext}" : $"{stem}-{portTag}-{attempt}{ext}";
+    }
+
     public static string RotatedPath(string basePath, int part)
     {
         if (part <= 1 || string.IsNullOrWhiteSpace(basePath))
@@ -87,5 +94,46 @@ public static class LogPathDeriver
         }
 
         return $"{basePath}.{part:D3}";
+    }
+
+    /// <summary>
+    /// Chooses the default file extension for the save dialog and fallback path, matching FeiyuSerial's
+    /// <c>record-paths.js</c>: sole Raw -> "raw", sole Display -> "txt", Text or multi-stream -> "log".
+    /// </summary>
+    public static string PickSuggestedExtension(bool wantRaw, bool wantText, bool wantDisplay)
+    {
+        var count = (wantRaw ? 1 : 0) + (wantText ? 1 : 0) + (wantDisplay ? 1 : 0);
+        if (count == 1)
+        {
+            if (wantRaw) return "raw";
+            if (wantDisplay) return "txt";
+            return "log";
+        }
+
+        if (wantText) return "log";
+        if (wantDisplay) return "txt";
+        return "raw";
+    }
+
+    /// <summary>
+    /// Builds a safe timestamped fallback path under <paramref name="baseDirectory"/>\record\.
+    /// </summary>
+    public static string BuildFallbackPath(
+        string baseDirectory,
+        string? portName,
+        bool wantRaw,
+        bool wantText,
+        bool wantDisplay,
+        DateTime? timestamp = null)
+    {
+        var safePort = string.IsNullOrWhiteSpace(portName) ? "session" : portName.Trim().Replace(' ', '_');
+        foreach (var bad in Path.GetInvalidFileNameChars())
+        {
+            safePort = safePort.Replace(bad, '_');
+        }
+
+        var stamp = (timestamp ?? DateTime.Now).ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var ext = PickSuggestedExtension(wantRaw, wantText, wantDisplay);
+        return Path.Combine(baseDirectory, "record", $"{safePort}_{stamp}.{ext}");
     }
 }

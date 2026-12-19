@@ -6,6 +6,7 @@ using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core.Abstractions;
 using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Configuration;
+using HaGemiSerial.Core.Logging;
 using HaGemiSerial.Core.Mock;
 using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Sessions;
@@ -333,5 +334,143 @@ public sealed class ArchitectureRefactoringTests
         // Empty or incomplete hex input falls back cleanly to theme default
         Assert.Equal(Color.Parse("#6A9955"), VirtualTerminalControl.ResolveAdaptiveColor("", "#6A9955", isDark: true, darkDefaultHex: "#6A9955"));
         Assert.Equal(Color.Parse("#2D7A31"), VirtualTerminalControl.ResolveAdaptiveColor("#FF", "#2D7A31", isDark: false, darkDefaultHex: "#6A9955"));
+    }
+
+    [Fact]
+    public async Task LiquidGlassThemes_AreRegisteredAndDarkModePreventsLightThemeFlip()
+    {
+        Assert.Contains(ThemeService.ThemePresets, p => p.Name == "iOS Liquid Glass Dark" && p.IsDark && p.BackdropMode == AppBackdropMode.LiquidGlass);
+        Assert.Contains(ThemeService.ThemePresets, p => p.Name == "iOS Liquid Glass Light" && !p.IsDark && p.BackdropMode == AppBackdropMode.LiquidGlass);
+
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-theme-guard-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            await using var ws = new MainWindowViewModel(
+            [
+                new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true },
+            ]);
+
+            Assert.True(ws.Appearance.IsDarkTheme);
+
+            // Selecting a Light preset while Dark Mode is checked keeps Dark Mode and maps to dark counterpart
+            ws.Appearance.SelectThemePreset("iOS Liquid Glass Light");
+            Assert.True(ws.Appearance.IsDarkTheme);
+            Assert.Equal("iOS Liquid Glass Dark", ws.Appearance.SelectedThemePreset);
+            Assert.Equal(AppBackdropMode.LiquidGlass, ws.Appearance.SelectedBackdropMode);
+
+            ws.Appearance.SelectThemePreset("VS Code Light+ Glass");
+            Assert.True(ws.Appearance.IsDarkTheme);
+            Assert.Equal("VS Code Dark+ Glass", ws.Appearance.SelectedThemePreset);
+
+            // Unchecking Dark Mode switches cleanly to the paired Light preset
+            ws.Appearance.IsDarkTheme = false;
+            Assert.False(ws.Appearance.IsDarkTheme);
+            Assert.Equal("VS Code Light+ Glass", ws.Appearance.SelectedThemePreset);
+
+            // Now Light presets apply directly in Light Mode
+            ws.Appearance.SelectThemePreset("iOS Liquid Glass Light");
+            Assert.False(ws.Appearance.IsDarkTheme);
+            Assert.Equal("iOS Liquid Glass Light", ws.Appearance.SelectedThemePreset);
+
+            // Re-checking Dark Mode switches cleanly back to Dark Liquid Glass
+            ws.Appearance.IsDarkTheme = true;
+            Assert.True(ws.Appearance.IsDarkTheme);
+            Assert.Equal("iOS Liquid Glass Dark", ws.Appearance.SelectedThemePreset);
+
+            // ResolveEditorBackgroundHex ignores mismatched light surface hexes when IsDarkTheme is true
+            var mismatched = AppSettings.CreateDefault() with
+            {
+                IsDarkTheme = true,
+                BackdropMode = AppBackdropMode.Solid,
+                CustomEditorHex = "#FFFFFF",
+            };
+            Assert.Equal("#1E1E1E", ThemeService.ResolveEditorBackgroundHex(mismatched));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RecordingConfig_RemembersPathAndFormatsPerPortAndAcrossRestarts()
+    {
+        Assert.Equal("raw", LogPathDeriver.PickSuggestedExtension(wantRaw: true, wantText: false, wantDisplay: false));
+        Assert.Equal("txt", LogPathDeriver.PickSuggestedExtension(wantRaw: false, wantText: false, wantDisplay: true));
+        Assert.Equal("log", LogPathDeriver.PickSuggestedExtension(wantRaw: false, wantText: true, wantDisplay: false));
+        Assert.Equal("log", LogPathDeriver.PickSuggestedExtension(wantRaw: true, wantText: true, wantDisplay: false));
+
+        var saved = Environment.GetEnvironmentVariable("HAGEMISERIAL_DATA_DIR");
+        var profile = Directory.CreateTempSubdirectory("hagemi-rec-persist-");
+        Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", profile.FullName);
+        try
+        {
+            var portA = new SerialPortInfo { PortName = "COM11", FriendlyName = "MCU-A", DeviceInstanceId = "USB\\VID_1A86&PID_7523\\SN_A" };
+            var portB = new SerialPortInfo { PortName = "COM12", FriendlyName = "MCU-B", DeviceInstanceId = "USB\\VID_1A86&PID_7523\\SN_B" };
+
+            var pathA = Path.Combine(profile.FullName, "mcu_a.raw");
+            var pathB = Path.Combine(profile.FullName, "mcu_b.log");
+
+            await using (var ws = new MainWindowViewModel([portA, portB]))
+            {
+                ws.SidebarSelectedPort = portA;
+                ws.SidebarSession.LogFilePath = pathA;
+                ws.SidebarSession.LogWriteRaw = true;
+                ws.SidebarSession.LogWriteText = false;
+                ws.SidebarSession.LogWriteDisplay = false;
+                ws.SidebarSession.LogAppendMode = true;
+                ws.SidebarSession.LogTextFormatIndex = 1;
+                ws.SidebarSession.LogMaxFileSizeMb = 32;
+
+                ws.SidebarSelectedPort = portB;
+                ws.SidebarSession.LogFilePath = pathB;
+                ws.SidebarSession.LogWriteRaw = false;
+                ws.SidebarSession.LogWriteText = true;
+                ws.SidebarSession.LogWriteDisplay = true;
+                ws.SidebarSession.LogAppendMode = false;
+                ws.SidebarSession.LogTextFormatIndex = 0;
+                ws.SidebarSession.LogMaxFileSizeMb = 10;
+
+                // Switching back to port A immediately restores port A's saved path and format flags
+                ws.SidebarSelectedPort = portA;
+                Assert.Equal(pathA, ws.SidebarSession.LogFilePath);
+                Assert.True(ws.SidebarSession.LogWriteRaw);
+                Assert.False(ws.SidebarSession.LogWriteText);
+                Assert.True(ws.SidebarSession.LogAppendMode);
+                Assert.Equal(1, ws.SidebarSession.LogTextFormatIndex);
+                Assert.Equal(32, ws.SidebarSession.LogMaxFileSizeMb);
+
+                ws.SaveAllSettings();
+            }
+
+            // Reopen after restart (even with port A renamed to COM21 on USB replug)
+            var portARenamed = new SerialPortInfo { PortName = "COM21", FriendlyName = "MCU-A", DeviceInstanceId = "USB\\VID_1A86&PID_7523\\SN_A" };
+            await using var reloaded = new MainWindowViewModel([portARenamed, portB]);
+
+            reloaded.SidebarSelectedPort = portARenamed;
+            Assert.Equal(pathA, reloaded.SidebarSession.LogFilePath);
+            Assert.True(reloaded.SidebarSession.LogWriteRaw);
+            Assert.False(reloaded.SidebarSession.LogWriteText);
+            Assert.True(reloaded.SidebarSession.LogAppendMode);
+            Assert.Equal(1, reloaded.SidebarSession.LogTextFormatIndex);
+            Assert.Equal(32, reloaded.SidebarSession.LogMaxFileSizeMb);
+
+            reloaded.SidebarSelectedPort = portB;
+            Assert.Equal(pathB, reloaded.SidebarSession.LogFilePath);
+            Assert.False(reloaded.SidebarSession.LogWriteRaw);
+            Assert.True(reloaded.SidebarSession.LogWriteText);
+            Assert.True(reloaded.SidebarSession.LogWriteDisplay);
+            Assert.False(reloaded.SidebarSession.LogAppendMode);
+            Assert.Equal(0, reloaded.SidebarSession.LogTextFormatIndex);
+            Assert.Equal(10, reloaded.SidebarSession.LogMaxFileSizeMb);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAGEMISERIAL_DATA_DIR", saved);
+            profile.Delete(recursive: true);
+        }
     }
 }

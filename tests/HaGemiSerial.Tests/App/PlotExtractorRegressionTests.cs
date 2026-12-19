@@ -8,6 +8,56 @@ namespace HaGemiSerial.Tests.App;
 [Collection("Isolated app profile")]
 public sealed class PlotExtractorRegressionTests
 {
+    [Fact]
+    public void Regex_ExtractsEveryMatchAndRoutesNamedCapturesAcrossMatches()
+    {
+        var config = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Regex,
+            RegexPattern = @"V=(?<volt>[+-]?\d+(?:\.\d+)?)\s+I=(?<amp>[+-]?\d+(?:\.\d+)?)",
+        };
+        var (points, error) = PlotExtractorEngine.TestExtract(config,
+            "V=3.30 I=0.10; V=3.31 I=0.11; V=3.32 I=0.12");
+        Assert.Null(error);
+        Assert.Equal(6, points.Count);
+        Assert.Collection(points,
+            point => { Assert.Equal("volt", point.Name); Assert.Equal(3.30, point.Value, 3); },
+            point => { Assert.Equal("amp", point.Name); Assert.Equal(0.10, point.Value, 3); },
+            point => { Assert.Equal("volt", point.Name); Assert.Equal(3.31, point.Value, 3); },
+            point => { Assert.Equal("amp", point.Name); Assert.Equal(0.11, point.Value, 3); },
+            point => { Assert.Equal("volt", point.Name); Assert.Equal(3.32, point.Value, 3); },
+            point => { Assert.Equal("amp", point.Name); Assert.Equal(0.12, point.Value, 3); });
+    }
+
+    [Fact]
+    public void Regex_ExtractsEveryNumberedCaptureAndPreservesChannelNames()
+    {
+        var config = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Regex,
+            RegexPattern = @"V=(\d+(?:\.\d+)?)\s+I=(\d+(?:\.\d+)?)",
+            ChannelNames = "Volt,Current",
+        };
+        var (points, error) = PlotExtractorEngine.TestExtract(config, "V=3.1 I=0.2; V=3.2 I=0.3");
+        Assert.Null(error);
+        Assert.Equal(["Volt", "Current", "Volt", "Current"], points.Select(point => point.Name));
+        Assert.Equal([3.1, 0.2, 3.2, 0.3], points.Select(point => point.Value));
+    }
+
+    [Fact]
+    public void RegexWithoutCaptureGroupsExtractsEveryMatchToDistinctChannels()
+    {
+        var config = new PlotExtractorConfig
+        {
+            Mode = PlotExtractMode.Regex,
+            RegexPattern = @"\d+(?:\.\d+)?",
+        };
+        var (points, error) = PlotExtractorEngine.TestExtract(config, "3.1 0.2 3.2");
+        Assert.Null(error);
+        Assert.Equal(["CH1", "CH2", "CH3"], points.Select(point => point.Name));
+        Assert.Equal([3.1, 0.2, 3.2], points.Select(point => point.Value));
+    }
+
     private static double ScanfValue(string format, string sample)
     {
         var (points, error) = PlotExtractorEngine.TestExtract(

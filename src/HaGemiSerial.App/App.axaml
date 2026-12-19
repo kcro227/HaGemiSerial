@@ -32,6 +32,12 @@
       <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#2D2D2D" />
       <SolidColorBrush x:Key="Brush.BorderStrong" Color="#454545" />
       <SolidColorBrush x:Key="Brush.GlassRim" Color="#22FFFFFF" />
+      <CornerRadius x:Key="Radius.Pane">8</CornerRadius>
+      <CornerRadius x:Key="Radius.Draft">10</CornerRadius>
+      <x:Double x:Key="Draft.BitsWidth">44</x:Double>
+      <Thickness x:Key="Draft.BitsPadding">2,0,0,0</Thickness>
+      <BoxShadows x:Key="Shadow.Draft">0 0 0 0 Transparent</BoxShadows>
+      <SolidColorBrush x:Key="Brush.GlassAccent" Color="#0E639C" />
       <SolidColorBrush x:Key="Brush.FrameTop" Color="#4A4A4A" />
       <SolidColorBrush x:Key="Brush.FrameLeft" Color="#414141" />
       <SolidColorBrush x:Key="Brush.FrameRight" Color="#282828" />

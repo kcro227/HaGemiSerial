@@ -127,7 +127,7 @@
             </ContextMenu>
           </Expander.ContextMenu>
           <Expander.Header>
-            <Grid ColumnDefinitions="*,Auto,Auto">
+            <Grid ColumnDefinitions="*,Auto">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <Viewbox Width="13" Height="13">
                   <Canvas Width="16" Height="16">
@@ -141,18 +141,7 @@
               <TextBlock Grid.Column="1"
                          Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PhysicalPortCount}"
                          FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                         Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="8,0,6,0" />
-              <Button Grid.Column="2" Classes="icon-btn gact" Margin="0,0,-6,0"
-                      Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RefreshAvailablePortsCommand}"
-                      ToolTip.Tip="刷新端口列表">
-                <Viewbox Width="13" Height="13">
-                  <Canvas Width="16" Height="16">
-                    <Path Data="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" Fill="Transparent" Stretch="None"
-                          Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
-                          StrokeLineCap="Round" StrokeJoin="Round" />
-                  </Canvas>
-                </Viewbox>
-              </Button>
+                         Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
             </Grid>
           </Expander.Header>
           <StackPanel Spacing="0">
@@ -189,16 +178,17 @@
 
             <!-- Hardware details card -->
             <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="0,8,0,6">
+                    BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,6,0,5">
               <TextBlock Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarPortDetailsText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                         LineHeight="17.6" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+                         LineHeight="16.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
             </Border>
 
             <!-- Persistent Device Alias (remembered by VID:PID:SN) -->
-            <Grid ColumnDefinitions="*,5,Auto" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="*,5,Auto" Margin="0,0,0,6">
               <TextBox Grid.Column="0" Classes="compact"
                        Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarPortAliasInput}"
-                       PlaceholderText="设备备注（如：主控MCU）" />
+                       PlaceholderText="设备备注（回车保存）"
+                       KeyDown="OnPortAliasKeyDown" />
               <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="备注"
                       Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SavePortAliasCommand}" />
             </Grid>
@@ -207,15 +197,18 @@
                     Classes.danger="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCloseAction}"
                     Classes.success="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarSwitchAction}"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Height="26" Margin="0,2,0,7"
+                    Height="26" Margin="0,1,0,6"
                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarToggleConnectionCommand}"
                     Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarOpenCloseButtonLabel}" />
 
             <TextBlock Text="{Binding ConnectionErrorText}" FontSize="11" Foreground="#F14C4C" TextWrapping="Wrap"
+                       Margin="0,0,0,4"
                        IsVisible="{Binding ConnectionErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-            <CheckBox Classes="sidebar-option" IsChecked="{Binding AutoOpenOnStartup}" Content="{DynamicResource Loc.Connections.AutoOpen}" />
-            <CheckBox Classes="sidebar-option" IsChecked="{Binding AutoReconnect}" Content="{DynamicResource Loc.Connections.AutoReconnect}" />
+            <UniformGrid Columns="2">
+              <CheckBox Classes="sidebar-option" Margin="0,0,4,0" IsChecked="{Binding AutoOpenOnStartup}" Content="{DynamicResource Loc.Connections.AutoOpen}" />
+              <CheckBox Classes="sidebar-option" Margin="4,0,0,0" IsChecked="{Binding AutoReconnect}" Content="{DynamicResource Loc.Connections.AutoReconnect}" />
+            </UniformGrid>
           </StackPanel>
         </Expander>
 
@@ -232,36 +225,47 @@
               <TextBlock Grid.Column="1" Text="{Binding ParamsSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="8,0,0,0" />
             </Grid>
           </Expander.Header>
-          <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="72,*">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Connections.BaudRate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}" SelectedItem="{Binding SelectedBaudPreset}" />
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="64,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.BaudRate}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}" SelectedItem="{Binding SelectedBaudPreset}" />
+            </Grid>
 
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Draft.Custom}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}"
-                       IsVisible="{Binding IsCustomBaudSelected}" />
-            <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,2" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding CustomBaudText}" PlaceholderText="115200"
-                     IsVisible="{Binding IsCustomBaudSelected}" />
+            <Grid ColumnDefinitions="64,*" IsVisible="{Binding IsCustomBaudSelected}">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Draft.Custom}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                       Text="{Binding CustomBaudText}" PlaceholderText="115200" />
+            </Grid>
 
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Connections.DataBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <ComboBox Grid.Row="2" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemsSource="{x:Static vm:SessionDocumentViewModel.DataBitsOptions}" SelectedItem="{Binding DataBits}" />
+            <Grid ColumnDefinitions="*,6,*">
+              <Grid Grid.Column="0" ColumnDefinitions="46,*">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.DataBits}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+                <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Static vm:SessionDocumentViewModel.DataBitsOptions}" SelectedItem="{Binding DataBits}" />
+              </Grid>
+              <Grid Grid.Column="2" ColumnDefinitions="46,*">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.StopBits}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+                <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                          ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                          ItemsSource="{x:Static vm:SessionDocumentViewModel.StopBitsOptions}" SelectedItem="{Binding StopBits}" />
+              </Grid>
+            </Grid>
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Connections.Parity}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <ComboBox Grid.Row="3" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                      ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity}" />
+            <Grid ColumnDefinitions="64,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.Parity}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity}" />
+            </Grid>
 
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Connections.StopBits}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <ComboBox Grid.Row="4" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                      ItemsSource="{x:Static vm:SessionDocumentViewModel.StopBitsOptions}" SelectedItem="{Binding StopBits}" />
-
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource Loc.Connections.FlowControl}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-            <ComboBox Grid.Row="5" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,2"
-                      ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
-                      ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl}" />
-          </Grid>
+            <Grid ColumnDefinitions="64,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.FlowControl}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                        ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
+                        ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl}" />
+            </Grid>
+          </StackPanel>
         </Expander>
 
         <!-- Accordion 3: Independent Signal Lines (DTR/RTS Output Control + CTS/DSR/DCD/RI Status) -->
@@ -349,26 +353,36 @@
             </Grid>
           </Expander.Header>
           <StackPanel Spacing="4">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,*">
-              <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Loc.Connections.FramingMode}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Grid.Row="0" Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" Margin="0,3"
+            <Grid ColumnDefinitions="72,*">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.FramingMode}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
                         ItemTemplate="{StaticResource ChoiceText}" SelectionBoxItemTemplate="{StaticResource ChoiceText}"
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.FramingModes}" SelectedItem="{Binding FramingMode}" />
-
-              <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Loc.Connections.TimeoutMs}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Margin="0,3" Text="{Binding FramingTimeoutMs}" />
-
-              <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Loc.Connections.FixedLen}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Margin="0,3" Text="{Binding FramingFixedLength}" />
-
-              <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Loc.Connections.HeaderHex}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Margin="0,3" Text="{Binding FramingHeaderHex}" />
-
-              <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Loc.Connections.FooterHex}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" Margin="0,3" Text="{Binding FramingFooterHex}" />
             </Grid>
-            <TextBlock Text="{DynamicResource Loc.Framing.Hint}" FontSize="11" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Brush.TextMuted}" Margin="0,4,0,0" />
+
+            <Grid ColumnDefinitions="72,*" IsVisible="{Binding IsTimeoutFraming}">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.TimeoutMs}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding FramingTimeoutMs}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="72,*" IsVisible="{Binding IsFixedLengthFraming}">
+              <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Connections.FixedLen}" FontSize="11.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+              <TextBox Grid.Column="1" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding FramingFixedLength}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,6,*" IsVisible="{Binding IsDelimiterFraming}">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="{DynamicResource Loc.Connections.HeaderHex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding FramingHeaderHex}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Text="{DynamicResource Loc.Connections.FooterHex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding FramingFooterHex}" />
+              </StackPanel>
+            </Grid>
+
+            <TextBlock Text="{DynamicResource Loc.Framing.Hint}" FontSize="10.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextMuted}" Margin="0,2,0,0" />
           </StackPanel>
         </Expander>
       </StackPanel>

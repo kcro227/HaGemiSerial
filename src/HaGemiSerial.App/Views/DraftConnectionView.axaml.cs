@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Media;
+using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.Core.Framing;
 using HaGemiSerial.Core.Models;
 
@@ -44,6 +46,15 @@ public partial class DraftConnectionView : UserControl
         var top = paneHeight < 440 ? 12.0 : Math.Clamp(paneHeight * 0.08, 16.0, 64.0);
         var side = paneHeight < 440 ? 16.0 : 24.0;
         ViewportInset.Padding = new Thickness(side, top, side, 16);
+    }
+
+    private void OnDraftInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is SessionDocumentViewModel vm)
+        {
+            vm.ToggleConnectionCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 }
 

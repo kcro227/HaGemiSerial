@@ -232,6 +232,10 @@
   <sys:String x:Key="Loc.Settings.DeleteTheme">Delete current custom theme</sys:String>
   <sys:String x:Key="Loc.Settings.ResetCrop">Reset crop</sys:String>
   <sys:String x:Key="Loc.Settings.CropTip">Drag corners to resize, drag inside to move or outside to redraw. Double-click to reset.</sys:String>
+  <sys:String x:Key="Loc.Settings.CropAspect">Crop ratio</sys:String>
+  <sys:String x:Key="Loc.Settings.FreeCrop">Free</sys:String>
+  <sys:String x:Key="Loc.Settings.ColorPicker">Open color picker</sys:String>
+  <sys:String x:Key="Loc.Settings.ColorDefault">Default</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">Buffer Size (MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">Open Config Folder</sys:String>
   <!-- Waveform Plotter -->
@@ -244,6 +248,12 @@
   <sys:String x:Key="Loc.Plotter.Minimum">Lower limit</sys:String>
   <sys:String x:Key="Loc.Plotter.Maximum">Upper limit</sys:String>
   <sys:String x:Key="Loc.Plotter.RangeError">Range not applied. Enter numbers with a span between 1e-9 and 1e12.</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexMultiMatchHint">All matches on each line are extracted; named groups become channels and unnamed groups use CH1, CH2…</sys:String>
+  <sys:String x:Key="Loc.Plotter.XAxis">X axis</sys:String>
+  <sys:String x:Key="Loc.Plotter.Samples">Sample index</sys:String>
+  <sys:String x:Key="Loc.Plotter.RelativeTime">Elapsed time</sys:String>
+  <sys:String x:Key="Loc.Plotter.Timestamp">Local time</sys:String>
+  <sys:String x:Key="Loc.Plotter.SampleInterval">Sample interval (ms)</sys:String>
   <sys:String x:Key="Loc.Plotter.ConfigureTip">Configure source, extraction and range</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
@@ -275,8 +285,8 @@
   <sys:String x:Key="Loc.Plotter.JsonPlaceholder">Empty extracts up to 8 numeric fields automatically, or use dot paths like temp, imu.pitch, ch[0]</sys:String>
   <sys:String x:Key="Loc.Plotter.JsonTooltip">Property names containing . or [] are not supported yet; auto mode keeps channels stable by field name</sys:String>
   <sys:String x:Key="Loc.Plotter.JsonChannelsPlaceholder">Optional custom channel names</sys:String>
-  <sys:String x:Key="Loc.Plotter.MaxPoints">Display points</sys:String>
-  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">Number of most recent samples shown (20-4000)</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPoints">Window points</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">Recent samples in auto-follow; all history is retained (20-4000)</sys:String>
   <sys:String x:Key="Loc.Plotter.ShowMarkers">Show sample points</sys:String>
   <sys:String x:Key="Loc.Plotter.ShowMarkersTooltip">Mark sampled data points on the waveform</sys:String>
   <sys:String x:Key="Loc.Plotter.MarkerRadius">Sample point radius</sys:String>
@@ -298,7 +308,7 @@
   <sys:String x:Key="Loc.Plotter.DataSourceLabel">Source</sys:String>
   <sys:String x:Key="Loc.Plotter.RulesSection">EXTRACTION RULES</sys:String>
   <sys:String x:Key="Loc.Plotter.DisplaySection">DISPLAY &amp; INTERACTION</sys:String>
-  <sys:String x:Key="Loc.Plotter.RetainAllHint">Retains all received samples dynamically. Drag to pan, wheel to zoom X, Shift/Y-axis wheel to zoom Y, Ctrl+wheel for 2D zoom, double-click to reset.</sys:String>
+  <sys:String x:Key="Loc.Plotter.RetainAllHint">Retains all history. Drag to pan, wheel to zoom X, Shift+wheel to zoom Y, Ctrl+wheel for 2D zoom, double-click to reset.</sys:String>
   <sys:String x:Key="Loc.Plotter.ResetView">Fit All</sys:String>
   <sys:String x:Key="Loc.Plotter.FollowLatest">Follow</sys:String>
   <sys:String x:Key="Loc.Plotter.Configure">Configure</sys:String>

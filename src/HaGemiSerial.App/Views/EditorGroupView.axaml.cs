@@ -40,6 +40,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
         TerminalControl.TextCopied += OnTerminalTextCopied;
         TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
+        TerminalControl.TerminalPasteRequested += OnPasteRequested;
         TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
         PlotterControl.ViewportChanged += OnPlotterViewportChanged;
     }
@@ -129,9 +130,9 @@ public partial class EditorGroupView : UserControl
         }
 
         _activeSession = session;
-        TerminalControl.Attach(null, null);
         if (_activeSession is null)
         {
+            TerminalControl.Attach(null, null, interactive: false);
             return;
         }
 
@@ -144,11 +145,33 @@ public partial class EditorGroupView : UserControl
 
         if (_activeSession.HasTerminal)
         {
-            TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
+            AttachTerminal(_activeSession);
+        }
+        else
+        {
+            TerminalControl.Attach(null, null, interactive: false);
         }
 
         SyncTerminalFlags();
         ApplyTerminalTheme();
+        RequestTerminalFocus();
+    }
+
+    private void AttachTerminal(SessionDocumentViewModel session) =>
+        TerminalControl.Attach(session.RingBuffer, session.HighlightEngine, session.Session.TerminalScreen, session.IsTerminalMode);
+
+    private void RequestTerminalFocus()
+    {
+        if (_activeSession is not { IsTerminalMode: true } target) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_activeSession, target) && target.IsTerminalMode && !target.IsFindBarOpen
+                && _groupVm?.IsFocusedGroup == true && MainVm is { IsCommandPaletteOpen: false } vm
+                && ReferenceEquals(vm.ActiveSession, target) && TerminalControl.IsEffectivelyVisible)
+            {
+                TerminalControl.Focus();
+            }
+        }, DispatcherPriority.Input);
     }
 
     private void AttachActiveWaveform(WaveformDocumentViewModel? waveform)
@@ -273,7 +296,7 @@ public partial class EditorGroupView : UserControl
         switch (e.PropertyName)
         {
             case nameof(SessionDocumentViewModel.HasTerminal) when _activeSession.HasTerminal:
-                TerminalControl.Attach(_activeSession.RingBuffer, _activeSession.HighlightEngine, _activeSession.Session.TerminalScreen);
+                AttachTerminal(_activeSession);
                 break;
             case nameof(SessionDocumentViewModel.IsHexDisplay):
                 TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
@@ -286,16 +309,10 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsTerminalMode):
                 TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
-                if (_activeSession.IsTerminalMode)
-                {
-                    Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
-                }
+                RequestTerminalFocus();
                 break;
             case nameof(SessionDocumentViewModel.TerminalLocalEcho):
-                if (_activeSession.IsTerminalMode)
-                {
-                    Dispatcher.UIThread.Post(() => TerminalControl.Focus(), DispatcherPriority.Input);
-                }
+                RequestTerminalFocus();
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
@@ -403,9 +420,9 @@ public partial class EditorGroupView : UserControl
     {
         try
         {
-            if (_activeSession is not null)
+            if (_activeSession is { IsTerminalMode: true } target && ReferenceEquals(MainVm?.ActiveSession, target))
             {
-                await _activeSession.SendRawTerminalBytesAsync(bytes);
+                await target.SendRawTerminalBytesAsync(bytes);
             }
         }
         catch (Exception ex)
@@ -532,10 +549,17 @@ public partial class EditorGroupView : UserControl
                 text = await TerminalControl.ExportDisplayTextAsync(5000);
             }
 
-            if (MainVm is { } mainVm && !string.IsNullOrEmpty(text))
+            if (MainVm is { } mainVm)
             {
-                await mainVm.DialogService.SetClipboardTextAsync(text);
-                mainVm.ShowToast($"已复制 {text.Length} 个字符");
+                if (!string.IsNullOrEmpty(text))
+                {
+                    await mainVm.DialogService.SetClipboardTextAsync(text);
+                    mainVm.ShowToast($"已复制 {text.Length} 个字符");
+                }
+                else
+                {
+                    mainVm.ShowToast("接收区暂无可复制内容");
+                }
             }
         }
         catch (Exception ex)
@@ -544,22 +568,35 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    private async void OnPasteRxClick(object? sender, RoutedEventArgs e)
+    private void OnPasteRxClick(object? sender, RoutedEventArgs e) => OnPasteRequested(sender, e);
+
+    private async void OnPasteRequested(object? sender, EventArgs e)
     {
         try
         {
-            if (_activeSession is null || !_activeSession.IsConnected || MainVm is not { } mainVm)
+            if (_activeSession is not { } target || MainVm is not { } mainVm)
             {
                 return;
             }
 
-            var text = await mainVm.DialogService.GetClipboardTextAsync();
-            if (!string.IsNullOrEmpty(text))
+            if (!target.IsConnected)
             {
-                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-                await _activeSession.SendRawTerminalBytesAsync(bytes);
-                TerminalControl.Focus();
+                mainVm.ShowToast("串口未打开，无法粘贴发送", ToastKind.Warn);
+                return;
             }
+
+            var connection = target.Session.ConnectionGeneration;
+            var interactive = target.IsTerminalMode;
+            var text = await mainVm.DialogService.GetClipboardTextAsync();
+            if (string.IsNullOrEmpty(text) || !ReferenceEquals(_activeSession, target)
+                || !ReferenceEquals(MainVm?.ActiveSession, target) || target.IsTerminalMode != interactive
+                || !target.IsConnected || target.Session.ConnectionGeneration != connection)
+            {
+                return;
+            }
+            // A slow serial write must not steal focus back from a search box or another pane.
+            if (!target.IsFindBarOpen && !mainVm.IsCommandPaletteOpen) TerminalControl.Focus();
+            await target.SendRawTerminalBytesAsync(TerminalControl.PreparePaste(text), connection);
         }
         catch (Exception ex)
         {

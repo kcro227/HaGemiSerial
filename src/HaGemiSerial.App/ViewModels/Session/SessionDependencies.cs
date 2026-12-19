@@ -19,4 +19,5 @@ public sealed record SessionDependencies(
     ObservableCollection<SerialPortInfo> AvailablePorts,
     IReadOnlyList<ISessionFrameProcessor> FrameProcessors,
     Action<string> OnHistoryAdded,
-    Action<SessionDocumentViewModel> OnCloseRequested);
+    Action<SessionDocumentViewModel> OnCloseRequested,
+    Func<string>? GetDataDirectory = null);

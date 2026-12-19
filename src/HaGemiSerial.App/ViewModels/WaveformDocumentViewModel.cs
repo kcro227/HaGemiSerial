@@ -120,7 +120,7 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
         if (batch.Count == 0) return;
         lock (_ingress)
         {
-            if (generation == _generation) PlotData.FeedBatch(batch);
+            if (generation == _generation) PlotData.FeedBatch(batch, DateTimeOffset.UtcNow);
         }
     }
 

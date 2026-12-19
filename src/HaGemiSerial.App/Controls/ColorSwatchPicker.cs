@@ -46,7 +46,7 @@ public sealed class ColorSwatchPicker : UserControl
     private SpectrumPad? _spectrumPad;
     private HueBar? _hueBar;
     private Border? _previewChip;
-    private TextBlock? _hexReadout;
+    private TextBox? _hexInput;
     private bool _updatingFromPicker;
 
     private double _hue = 204.0;
@@ -83,7 +83,7 @@ public sealed class ColorSwatchPicker : UserControl
         Width = 22;
         Height = 22;
         _swatchButton.Classes.Add("icon-btn");
-        ToolTip.SetTip(_swatchButton, "点击打开调色板");
+        _swatchButton.Bind(ToolTip.TipProperty, _swatchButton.GetResourceObservable("Loc.Settings.ColorPicker"));
         _swatchButton.Click += (_, _) => OpenFlyout();
 
         Content = _swatchButton;
@@ -152,9 +152,13 @@ public sealed class ColorSwatchPicker : UserControl
             _previewChip.Background = new SolidColorBrush(c);
         }
 
-        if (_hexReadout is not null)
+        if (_hexInput is not null)
         {
-            _hexReadout.Text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            var formatted = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            if (!string.Equals(_hexInput.Text, formatted, StringComparison.OrdinalIgnoreCase))
+            {
+                _hexInput.Text = formatted;
+            }
         }
     }
 
@@ -229,28 +233,47 @@ public sealed class ColorSwatchPicker : UserControl
                 BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
             };
-            _hexReadout = new TextBlock
+            _hexInput = new TextBox
             {
                 FontSize = 11.5,
+                Height = 22,
+                MinHeight = 22,
+                Padding = new Thickness(6, 1),
                 VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 FontFamily = ThemeService.ResolveTerminalFontFamily("JetBrains Mono"),
             };
+            _hexInput.Classes.Add("compact");
+            _hexInput.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    CommitManualHexInput();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Escape)
+                {
+                    _flyout?.Hide();
+                    e.Handled = true;
+                }
+            };
+            _hexInput.LostFocus += (_, _) => CommitManualHexInput();
 
-            var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,Auto") };
+            var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,6,*,Auto") };
             Grid.SetColumn(_previewChip, 0);
-            Grid.SetColumn(_hexReadout, 2);
+            Grid.SetColumn(_hexInput, 2);
             footer.Children.Add(_previewChip);
-            footer.Children.Add(_hexReadout);
+            footer.Children.Add(_hexInput);
 
             if (AllowEmpty)
             {
                 var clearBtn = new Button
                 {
-                    Content = "默认",
                     Padding = new Thickness(7, 0),
                     Height = 22,
                     FontSize = 11,
                 };
+                clearBtn.Bind(ContentControl.ContentProperty, clearBtn.GetResourceObservable("Loc.Settings.ColorDefault"));
                 clearBtn.Classes.Add("compact");
                 clearBtn.Click += (_, _) =>
                 {
@@ -259,6 +282,7 @@ public sealed class ColorSwatchPicker : UserControl
                     _flyout?.Hide();
                 };
                 Grid.SetColumn(clearBtn, 3);
+                clearBtn.Margin = new Thickness(5, 0, 0, 0);
                 footer.Children.Add(clearBtn);
             }
 
@@ -286,6 +310,46 @@ public sealed class ColorSwatchPicker : UserControl
         RgbToHsv(current, out _hue, out _sat, out _val);
         SyncFlyoutControls(current);
         _flyout.ShowAt(_swatchButton);
+    }
+
+    private void CommitManualHexInput()
+    {
+        if (_hexInput is null || _updatingFromPicker)
+        {
+            return;
+        }
+
+        var raw = _hexInput.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(raw))
+        {
+            if (AllowEmpty)
+            {
+                HexColor = string.Empty;
+                SyncVisualFromHex();
+            }
+            else
+            {
+                SyncFlyoutControls(ResolveDisplayColor());
+            }
+
+            return;
+        }
+
+        if (!raw.StartsWith('#'))
+        {
+            raw = "#" + raw;
+        }
+
+        if (Color.TryParse(raw, out var parsed))
+        {
+            var normalized = $"#{parsed.R:X2}{parsed.G:X2}{parsed.B:X2}";
+            HexColor = normalized;
+            SyncVisualFromHex();
+        }
+        else
+        {
+            SyncFlyoutControls(ResolveDisplayColor());
+        }
     }
 
     private static Color HsvToRgb(double h, double s, double v)

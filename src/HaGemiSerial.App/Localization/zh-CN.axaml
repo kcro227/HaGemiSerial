@@ -231,7 +231,11 @@
   <sys:String x:Key="Loc.Settings.ResetColorsTip">清空自定义底色覆盖</sys:String>
   <sys:String x:Key="Loc.Settings.DeleteTheme">删除当前自定义主题</sys:String>
   <sys:String x:Key="Loc.Settings.ResetCrop">重置裁剪</sys:String>
-  <sys:String x:Key="Loc.Settings.CropTip">拖动四角缩放裁剪框，拖动框内平移，框外拖动可重绘，双击重置全图</sys:String>
+  <sys:String x:Key="Loc.Settings.CropTip">拖动四角缩放，框内拖动平移，框外拖动重绘，双击按当前比例居中重置。</sys:String>
+  <sys:String x:Key="Loc.Settings.FreeCrop">自由比例</sys:String>
+  <sys:String x:Key="Loc.Settings.ColorPicker">打开调色板</sys:String>
+  <sys:String x:Key="Loc.Settings.ColorDefault">默认</sys:String>
+  <sys:String x:Key="Loc.Settings.CropAspect">固定裁剪比例</sys:String>
   <sys:String x:Key="Loc.Settings.RingBuffer">缓存大小(MB)</sys:String>
   <sys:String x:Key="Loc.Settings.OpenConfigDir">打开配置目录</sys:String>
   <!-- Waveform Plotter -->
@@ -244,6 +248,12 @@
   <sys:String x:Key="Loc.Plotter.Minimum">下限</sys:String>
   <sys:String x:Key="Loc.Plotter.Maximum">上限</sys:String>
   <sys:String x:Key="Loc.Plotter.RangeError">量程未应用。请输入数字，上限减下限须在 1e-9 至 1e12 之间。</sys:String>
+  <sys:String x:Key="Loc.Plotter.RegexMultiMatchHint">每行会提取全部匹配；命名组作为通道，未命名组按 CH1、CH2… 生成。</sys:String>
+  <sys:String x:Key="Loc.Plotter.XAxis">X 轴</sys:String>
+  <sys:String x:Key="Loc.Plotter.Samples">样本序号</sys:String>
+  <sys:String x:Key="Loc.Plotter.RelativeTime">相对时间</sys:String>
+  <sys:String x:Key="Loc.Plotter.Timestamp">绝对时间戳</sys:String>
+  <sys:String x:Key="Loc.Plotter.SampleInterval">采样间隔（毫秒）</sys:String>
   <sys:String x:Key="Loc.Plotter.ConfigureTip">配置数据源、提取规则和量程</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetScanf">scanf</sys:String>
   <sys:String x:Key="Loc.Plotter.PresetJson">JSON</sys:String>
@@ -275,8 +285,8 @@
   <sys:String x:Key="Loc.Plotter.JsonPlaceholder">留空自动提取最多 8 个数值字段，或写点路径如 temp, imu.pitch, ch[0]</sys:String>
   <sys:String x:Key="Loc.Plotter.JsonTooltip">属性名包含 . 或 [] 时暂不支持；自动模式按字段名固定通道</sys:String>
   <sys:String x:Key="Loc.Plotter.JsonChannelsPlaceholder">可选，自定义通道显示名</sys:String>
-  <sys:String x:Key="Loc.Plotter.MaxPoints">显示点数</sys:String>
-  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">波形窗口显示的最近采样点数（20 ~ 4000）</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPoints">窗口点数</sys:String>
+  <sys:String x:Key="Loc.Plotter.MaxPointsTooltip">自动跟随时显示最近采样点；全部历史仍会保留（20 ~ 4000）</sys:String>
   <sys:String x:Key="Loc.Plotter.ShowMarkers">显示采样点</sys:String>
   <sys:String x:Key="Loc.Plotter.ShowMarkersTooltip">在波形曲线上标记采样数据点</sys:String>
   <sys:String x:Key="Loc.Plotter.MarkerRadius">采样点半径</sys:String>
@@ -298,7 +308,7 @@
   <sys:String x:Key="Loc.Plotter.DataSourceLabel">数据源</sys:String>
   <sys:String x:Key="Loc.Plotter.RulesSection">数据提取规则</sys:String>
   <sys:String x:Key="Loc.Plotter.DisplaySection">显示与交互</sys:String>
-  <sys:String x:Key="Loc.Plotter.RetainAllHint">按实际接收自动保留全部数据点；拖动平移，滚轮缩放 X 轴，Shift/Y 轴滚轮缩放 Y 轴，Ctrl+滚轮双向缩放，双击复位。</sys:String>
+  <sys:String x:Key="Loc.Plotter.RetainAllHint">全部历史持续保留；拖动可平移，滚轮缩放 X 轴，Shift+滚轮缩放 Y 轴，Ctrl+滚轮双向缩放，双击复位。</sys:String>
   <sys:String x:Key="Loc.Plotter.ResetView">显示全部</sys:String>
   <sys:String x:Key="Loc.Plotter.FollowLatest">跟随最新</sys:String>
   <sys:String x:Key="Loc.Plotter.Configure">配置</sys:String>

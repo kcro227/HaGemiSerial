@@ -10,6 +10,7 @@ namespace HaGemiSerial.App;
 public partial class App : Application
 {
     internal static VisualVerificationOptions? VisualVerification { get; set; }
+    internal LiquidGlassArtwork GlassArtwork { get; } = new();
 
     public override void Initialize()
     {
@@ -30,6 +31,7 @@ public partial class App : Application
             verification?.ConfigureWindow(window);
             mainVm.AttachHostWindow(window);
             desktop.MainWindow = window;
+            desktop.Exit += (_, _) => GlassArtwork.Dispose();
             desktop.ShutdownRequested += (_, _) =>
             {
                 // Run UI-affine teardown (timers, window events, bitmap, settings save) synchronously on UI thread

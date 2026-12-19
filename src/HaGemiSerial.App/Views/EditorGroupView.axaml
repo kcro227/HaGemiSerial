@@ -11,7 +11,7 @@
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
       <Setter Property="Height" Value="28" />
-      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="Margin" Value="0,0,0,3" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgSidebar}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     </Style>
@@ -165,8 +165,9 @@
       <Panel Grid.Row="1" IsVisible="{Binding IsActiveTabTerminal}" MinHeight="88">
         <!-- Layer 0: Clipped content surface (1px inset keeps opaque Skia/FindBar strictly inside border perimeter) -->
         <Border Background="{DynamicResource Brush.BgEditor}"
-                CornerRadius="10" Padding="1" ClipToBounds="True">
+                CornerRadius="{DynamicResource Radius.Pane}" Padding="1" ClipToBounds="True">
           <Grid RowDefinitions="Auto,*" DataContext="{Binding ActiveSessionTab}" x:DataType="vm:SessionDocumentViewModel">
+            <ctrl:LiquidGlassLens Grid.RowSpan="2" EdgeOnly="True" Tint="{DynamicResource Brush.BgEditor}" />
             <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
             <Border Grid.Row="0" Classes="anim-slide-down" IsVisible="{Binding IsFindBarOpen, FallbackValue=False}"
                     Background="{DynamicResource Brush.BgSidebar}"
@@ -238,35 +239,23 @@
             </Panel>
           </Grid>
         </Border>
-        <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the 10px corner arcs -->
+        <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the corner arcs -->
         <Border Classes="rx-terminal-card"
-                CornerRadius="10" BorderThickness="1"
+                CornerRadius="{DynamicResource Radius.Pane}" BorderThickness="1"
                 Background="Transparent" IsHitTestVisible="False" />
       </Panel>
 
       <!-- ==================== 2C. PEER INDEPENDENT WAVEFORM CARD ==================== -->
       <Panel Grid.Row="1" IsVisible="{Binding IsActiveTabWaveform}" MinHeight="88">
         <Border Background="{DynamicResource Brush.BgCardDark}"
-                CornerRadius="10" Padding="1" ClipToBounds="True">
+                CornerRadius="8" Padding="1" ClipToBounds="True">
           <Grid RowDefinitions="Auto,*" DataContext="{Binding ActiveWaveformTab}" x:DataType="vm:WaveformDocumentViewModel">
-            <!-- Waveform Card Header -->
+            <!-- Compact Single-Row Waveform Card Header (reclaims ~30px vertical canvas) -->
             <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                    Padding="8,4">
-              <StackPanel Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" ClipToBounds="True">
-                  <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding BaseTitle}" FontSize="12" FontWeight="SemiBold"
-                             Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                  <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding SourceLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}"
-                               MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                  </Border>
-                  <TextBlock Text="{Binding ViewportSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                </StackPanel>
-
-                <WrapPanel ItemSpacing="5" LineSpacing="3">
+                    MinHeight="30" Padding="8,3">
+              <DockPanel LastChildFill="True">
+                <WrapPanel DockPanel.Dock="Right" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center" Margin="6,0,0,0">
                   <Button Classes="compact plotter-tool" Focusable="False" Command="{Binding TogglePauseCommand}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Text="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused, FallbackValue=True}" VerticalAlignment="Center" />
@@ -293,15 +282,29 @@
                           Click="OnWaveformConfigureClick"
                           ToolTip.Tip="{DynamicResource Loc.Plotter.ConfigureTip}" />
                 </WrapPanel>
-              </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" ClipToBounds="True">
+                  <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding BaseTitle}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                  <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SourceLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}"
+                               MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding ViewportSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </StackPanel>
+              </DockPanel>
             </Border>
 
             <!-- Full-height interactive Skia Waveform Canvas -->
             <Panel Grid.Row="1">
               <ctrl:SerialPlotterControl Name="PlotterControl"
+                                         MaxPoints="{Binding Extractor.MaxPoints, FallbackValue=600}"
                                          FixedRange="{Binding Extractor.FixedRange}"
                                          ShowPointMarkers="{Binding Extractor.ShowPointMarkers, FallbackValue=False}"
                                          PointMarkerRadius="{Binding Extractor.PointMarkerRadius, FallbackValue=2.5}"
+                                         XAxisMode="{Binding Extractor.XAxisMode, FallbackValue=Samples}"
                                          EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}">
                 <ctrl:SerialPlotterControl.ContextMenu>
                   <ContextMenu>
@@ -320,7 +323,7 @@
         </Border>
         <!-- Layer 1: Crisp 1px rounded rim matching Serial Receive card -->
         <Border Classes="rx-terminal-card"
-                CornerRadius="10" BorderThickness="1"
+                CornerRadius="8" BorderThickness="1"
                 Background="Transparent" IsHitTestVisible="False" />
       </Panel>
     </Grid>

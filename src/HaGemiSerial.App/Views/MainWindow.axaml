@@ -2,11 +2,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:HaGemiSerial.App.ViewModels"
         xmlns:views="using:HaGemiSerial.App.Views"
+        xmlns:ctrl="using:HaGemiSerial.App.Controls"
         xmlns:shell="using:HaGemiSerial.App.Views.Shell"
         xmlns:sidebar="using:HaGemiSerial.App.Views.Sidebar"
         xmlns:models="using:HaGemiSerial.Core.Models"
         x:Class="HaGemiSerial.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
+        Classes.liquid="{Binding Appearance.IsLiquidGlass}"
         Title="{Binding ApplicationTitle}"
         Icon="/Assets/AppIcon.ico"
         Width="1280"
@@ -30,16 +32,12 @@
         <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
       </Transitions>
     </Panel.Transitions>
-    <!-- ==================== LAYER 0: OPTIONAL CUSTOM BACKGROUND IMAGE ==================== -->
+    <!-- ==================== LAYER 0: OPTIONAL CUSTOM BACKGROUND IMAGE (Pre-blurred offline for 0 per-frame shader overhead) ==================== -->
     <Border Background="{DynamicResource Brush.BgCanvasBase}" IsHitTestVisible="False">
       <Image Source="{Binding BackgroundImageBitmap}"
              Stretch="{Binding BackgroundImageStretchMode}"
              Opacity="{Binding BackgroundImageOpacity}"
-             IsVisible="{Binding HasBackgroundImage}">
-        <Image.Effect>
-          <BlurEffect Radius="{Binding BackgroundImageBlurRadius}" />
-        </Image.Effect>
-      </Image>
+             IsVisible="{Binding HasBackgroundImage}" />
     </Border>
 
     <Border Background="{DynamicResource Brush.BgDeep}"
@@ -279,11 +277,11 @@
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="Transparent">
           <!-- 1. Left VS Code Activity Bar (rounded floating rail, hidden in Focus Mode) -->
-          <shell:ActivityBarView Grid.Column="0" Width="46" IsVisible="{Binding !IsFocusMode}" />
+          <shell:ActivityBarView Grid.Column="0" Width="42" IsVisible="{Binding !IsFocusMode}" />
 
           <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow + fluid reveal) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"
-                  Margin="4,4,0,4" CornerRadius="10"
+                  Margin="3,3,0,3" CornerRadius="{DynamicResource Radius.Pane}"
                   IsVisible="{Binding ShowSidebar}"
                   Background="{DynamicResource Brush.BgSidebar}"
                   BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
@@ -302,6 +300,7 @@
                   <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
                 </Transitions>
               </Panel.Transitions>
+              <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgSidebar}" Margin="0,-1,0,0" />
               <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
               <Panel IsVisible="{Binding IsQuickCommandsTab}">
                 <sidebar:QuickCommandsView DataContext="{Binding QuickCommandsPanel}" />
@@ -312,15 +311,15 @@
               <sidebar:FilesView IsVisible="{Binding IsFilesTab}" />
               <sidebar:HighlightsView IsVisible="{Binding IsHighlightsTab}" />
               <sidebar:WaveformView IsVisible="{Binding IsWaveformTab}" />
-              <sidebar:SettingsView IsVisible="{Binding IsSettingsTab}" />
+              <sidebar:SettingsView x:Name="SettingsSidebarView" IsVisible="{Binding IsSettingsTab}" />
               <sidebar:PluginsView IsVisible="{Binding IsPluginsTab}" />
               <sidebar:ExtensionView IsVisible="{Binding IsExtensionTab}" />
               <sidebar:AboutView IsVisible="{Binding IsAboutTab}" />
             </Panel>
           </Border>
 
-          <!-- 3. VS Code 6px Sash Splitter (2px crisp line on hover; T-junction supports dual-axis resize) -->
-          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="6" Margin="0,4"
+          <!-- 3. VS Code 5px Sash Splitter (2px crisp line on hover; T-junction supports dual-axis resize) -->
+          <Border Name="SidebarDragSplitter" Grid.Column="2" Width="5" Margin="0,3"
                   Background="Transparent" Cursor="SizeWestEast"
                   IsVisible="{Binding !IsFocusMode}"
                   PointerPressed="OnSidebarSplitterPointerPressed"
@@ -342,7 +341,7 @@
           </Border>
 
           <!-- 4. Right Workspace Column: Multi-Pane Split RX Workspace + Single Focus-Following Bottom TX Pane -->
-          <Grid Name="WorkspaceColumnGrid" Grid.Column="3" RowDefinitions="*,Auto,Auto" Margin="0,4,4,4" ClipToBounds="False"
+          <Grid Name="WorkspaceColumnGrid" Grid.Column="3" RowDefinitions="*,Auto,Auto" Margin="0,3,3,3" ClipToBounds="False"
                 PointerMoved="OnWorkspaceTxPointerMoved"
                 PointerReleased="OnWorkspaceTxPointerReleased"
                 PointerCaptureLost="OnWorkspaceTxPointerCaptureLost">
@@ -362,9 +361,9 @@
                       ToolTip.Tip="从底部边缘向上拖动可重新拉出发送区（双击快速打开）" />
             </Panel>
 
-            <!-- Row 1: 6px Horizontal Sash (ONLY occupies layout space when TX card is visible -> 0px dead gap when hidden!) -->
+            <!-- Row 1: 5px Horizontal Sash (ONLY occupies layout space when TX card is visible -> 0px dead gap when hidden!) -->
             <Border Name="SharedTxDragSplitter" Grid.Row="1"
-                    Height="6" Margin="0"
+                    Height="5" Margin="0"
                     IsVisible="{Binding ShowSharedTxPane}"
                     Background="Transparent" Cursor="SizeNorthSouth" ClipToBounds="False"
                     PointerPressed="OnSharedTxSplitterPointerPressed"
@@ -375,27 +374,42 @@
                     ToolTip.Tip="拖动调整发送区高度（拖到底自动隐藏，从底部边缘向上拖可重新拉出；双击快速隐藏）">
               <Border Name="SharedTxSashLine" Height="2" CornerRadius="1"
                       HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                      Background="Transparent" />
+                      Background="Transparent">
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
             </Border>
 
             <!-- Row 2: Single Shared Focus-Following TX Send Card (targets focused pane's ToolbarSession) -->
             <Border Name="SharedTxCard" Grid.Row="2"
                     IsVisible="{Binding ShowSharedTxPane}"
                     Height="{Binding ToolbarSession.TxCardHeight}"
-                    CornerRadius="10" MinHeight="34">
+                    CornerRadius="{DynamicResource Radius.Pane}" MinHeight="32">
               <Panel>
                 <!-- Layer 0: Clipped content surface (1px inset keeps opaque TX header bar strictly inside rounded corners) -->
                 <Border Background="{DynamicResource Brush.BgEditor}"
-                        CornerRadius="10" Padding="1" ClipToBounds="True">
+                        CornerRadius="{DynamicResource Radius.Pane}" Padding="1" ClipToBounds="True">
                   <Grid RowDefinitions="Auto,*" DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel">
+                <ctrl:LiquidGlassLens Grid.RowSpan="2" EdgeOnly="True" Tint="{DynamicResource Brush.BgEditor}" />
                 <!-- TX Toolbar Header -->
                 <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                        MinHeight="32" Padding="8,4">
+                        MinHeight="30" Padding="7,3">
                   <DockPanel LastChildFill="True">
-                    <!-- Right-pinned: Compact Icon Send Button + Collapse Chevron + Hide Close -->
+                    <!-- Right-pinned: Clear + Send Button + Collapse Chevron + Hide Close -->
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="6,0,0,0">
+                      <Button Classes="icon-btn" Focusable="False"
+                              IsVisible="{Binding SendText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                              Command="{Binding ClearSendInputCommand}"
+                              ToolTip.Tip="清空发送输入">
+                        <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
+                      </Button>
+
                       <Button Classes="accent" Focusable="False" Height="24" Padding="8,0"
+                              IsEnabled="{Binding IsConnected}"
                               Command="{Binding SendPrimaryPayloadCommand}"
                               ToolTip.Tip="发送到当前焦点串口 (Ctrl+Enter)">
                         <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -468,12 +482,20 @@
 
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,6,0">
                         <CheckBox IsChecked="{Binding IsLoopSending}" Content="{DynamicResource Loc.Send.Loop}" FontSize="11.5" VerticalAlignment="Center" />
-                        <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="48" />
+                        <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="48" ToolTip.Tip="循环发送间隔 (ms，20 ~ 60000)" />
+                        <TextBlock Text="ms" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                   Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                       </StackPanel>
 
                       <Button Classes="icon-btn" Margin="0,0,6,0" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
                         <TextBlock Text="↺" FontSize="13" />
                       </Button>
+
+                      <Border IsVisible="{Binding !IsConnected}"
+                              Background="#26CCA700" BorderBrush="#59CCA700" BorderThickness="1"
+                              CornerRadius="4" Padding="6,1" Height="20" Margin="0,0,6,0" VerticalAlignment="Center">
+                        <TextBlock Text="未连接" FontSize="10.5" Foreground="#CCA700" VerticalAlignment="Center" />
+                      </Border>
 
                       <TextBox Name="SharedQuickSendBox" Classes="compact"
                                IsVisible="{Binding IsTxCollapsed}"
@@ -486,25 +508,24 @@
                       <TextBlock Text="{Binding TxPreviewText}" Foreground="{Binding TxPreviewBrush}"
                                  IsVisible="{Binding !IsTxCollapsed}"
                                  FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                                 MaxWidth="210" VerticalAlignment="Center"
-                                 TextTrimming="CharacterEllipsis" />
+                                 MaxWidth="220" VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding TxPreviewText}" />
                     </WrapPanel>
                   </DockPanel>
                 </Border>
 
                 <!-- Expanded TX Input Body -->
-                <Grid Name="SharedTxBodyGrid" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding !IsTxCollapsed}">
-                  <TextBlock Grid.Row="0" Text="未连接，无法发送。" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}"
-                             Margin="11,6,11,0" IsVisible="{Binding !IsConnected}" />
-                  <TextBox Name="SharedSendInputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                <Grid Name="SharedTxBodyGrid" Grid.Row="1" IsVisible="{Binding !IsTxCollapsed}">
+                  <TextBox Name="SharedSendInputBox" AcceptsReturn="True" TextWrapping="Wrap"
                            FontFamily="{DynamicResource Font.Terminal}" FontSize="13"
-                           Background="Transparent" BorderThickness="0" Padding="11,8"
+                           Background="Transparent" BorderThickness="0" Padding="10,6"
                            Text="{Binding SendText}"
                            PlaceholderText="{DynamicResource Loc.Send.InputPlaceholder}"
                            KeyDown="OnSharedSendInputKeyDown">
                     <TextBox.ContextMenu>
                       <ContextMenu>
-                        <MenuItem Header="发送 (Ctrl+Enter)" Command="{Binding SendCurrentPayloadCommand}" />
+                        <MenuItem Header="发送 (Ctrl+Enter)" Command="{Binding SendCurrentPayloadCommand}" IsEnabled="{Binding IsConnected}" />
                         <MenuItem Header="清空输入" Command="{Binding ClearSendInputCommand}" />
                         <Separator />
                         <MenuItem Header="复制" Click="OnSharedCopyTxClick" />
@@ -515,52 +536,66 @@
                 </Grid>
               </Grid>
                 </Border>
-                <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque TX header never erases the 10px corner arcs -->
-                <Border CornerRadius="10" BorderThickness="1"
+                <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque TX header never erases the corner arcs -->
+                <Border CornerRadius="{DynamicResource Radius.Pane}" BorderThickness="1"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}"
                         Background="Transparent" IsHitTestVisible="False" />
               </Panel>
             </Border>
+
+            <!-- Light-Dismiss Backdrop for Floating Send History Popover -->
+            <Border Grid.Row="0" Grid.RowSpan="3"
+                    DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
+                    IsVisible="{Binding IsHistoryPopoverOpen, FallbackValue=False}"
+                    Background="Transparent" ZIndex="69"
+                    PointerPressed="OnHistoryBackdropPointerPressed" />
 
             <!-- Floating Send History Popover (targets focused ToolbarSession) -->
             <Border Grid.Row="0" Grid.RowSpan="3"
                     DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
                     Classes="anim-pop-up"
                     IsVisible="{Binding IsHistoryPopoverOpen, FallbackValue=False}"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,46"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,44"
                     Width="330" MaxHeight="260" ZIndex="70"
                     Background="{DynamicResource Brush.BgPanelElevated}"
                     BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
-                    CornerRadius="10" ClipToBounds="True"
+                    CornerRadius="8" ClipToBounds="True"
                     BoxShadow="0 8 26 0 #88000000">
               <Grid RowDefinitions="Auto,*">
                 <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                         Padding="10,6">
                   <Grid ColumnDefinitions="*,Auto,Auto">
-                    <TextBlock Text="发送历史" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                    <TextBlock Text="发送历史" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
                     <Button Grid.Column="1" Classes="ghost" Padding="6,1" Margin="0,0,4,0"
+                            IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendHistory.Count}"
                             Click="OnSharedClearHistoryClick" ToolTip.Tip="清空历史">
                       <TextBlock Text="清空" FontSize="11" />
                     </Button>
-                    <Button Grid.Column="2" Classes="ghost" Padding="4,1" Command="{Binding CloseHistoryPopoverCommand}">
+                    <Button Grid.Column="2" Classes="ghost" Padding="4,1" Command="{Binding CloseHistoryPopoverCommand}" ToolTip.Tip="关闭 (Esc)">
                       <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
                     </Button>
                   </Grid>
                 </Border>
-                <ScrollViewer Grid.Row="1" Padding="4">
-                  <ItemsControl Name="SharedHistoryPopoverList">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                Padding="8,5" Click="OnSharedHistoryItemClick">
-                          <TextBlock Text="{Binding}" FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
-                                     Foreground="{DynamicResource Brush.TextNormal}" TextTrimming="CharacterEllipsis" />
-                        </Button>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
+                <Panel Grid.Row="1">
+                  <TextBlock Text="暂无发送历史" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,18"
+                             IsVisible="{Binding !$parent[Window].((vm:MainWindowViewModel)DataContext).SendHistory.Count}" />
+                  <ScrollViewer Padding="4"
+                                IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendHistory.Count}">
+                    <ItemsControl Name="SharedHistoryPopoverList">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                  Padding="8,5" Click="OnSharedHistoryItemClick">
+                            <TextBlock Text="{Binding}" FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextNormal}" TextTrimming="CharacterEllipsis" />
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Panel>
               </Grid>
             </Border>
           </Grid>

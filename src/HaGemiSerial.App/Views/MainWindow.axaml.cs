@@ -281,6 +281,14 @@ public partial class MainWindow : Window
     private void OnSharedClearHistoryClick(object? sender, RoutedEventArgs e) =>
         _boundVm?.ClearSendHistoryCommand.Execute(null);
 
+    private void OnHistoryBackdropPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_boundVm?.ToolbarSession is { IsHistoryPopoverOpen: true } session)
+        {
+            session.IsHistoryPopoverOpen = false;
+        }
+    }
+
     private async void OnSharedCopyTxClick(object? sender, RoutedEventArgs e)
     {
         try
@@ -307,7 +315,12 @@ public partial class MainWindow : Window
             var text = await mainVm.DialogService.GetClipboardTextAsync();
             if (!string.IsNullOrEmpty(text))
             {
-                active.SendText = (active.SendText ?? string.Empty) + text;
+                var current = active.SendText ?? string.Empty;
+                var start = Math.Clamp(Math.Min(SharedSendInputBox.SelectionStart, SharedSendInputBox.SelectionEnd), 0, current.Length);
+                var end = Math.Clamp(Math.Max(SharedSendInputBox.SelectionStart, SharedSendInputBox.SelectionEnd), 0, current.Length);
+                active.SendText = string.Concat(current.AsSpan(0, start), text, current.AsSpan(end));
+                SharedSendInputBox.CaretIndex = start + text.Length;
+                SharedSendInputBox.Focus();
             }
         }
         catch (Exception ex)

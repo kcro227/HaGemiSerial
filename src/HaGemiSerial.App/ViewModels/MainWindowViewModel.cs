@@ -1042,10 +1042,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         for (var i = 0; i < Sessions.Count; i++) Sessions[i].ImmediateRenderEnabled = immediate;
     }
 
+    private long _lastRenderActivityTicks;
+
+    private bool HasAnyDirtyRenderData()
+    {
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            if (Sessions[i].HasPendingRenderData()) return true;
+        }
+
+        for (var i = 0; i < Waveforms.Count; i++)
+        {
+            if (Waveforms[i].PlotData.Version != _lastWaveformRenderVersion) return true;
+        }
+
+        return false;
+    }
+
+    private long _lastWaveformRenderVersion = -1;
+
     private void StartRenderLoop()
     {
         if (_renderLoopRunning || _hostWindow is null) return;
         _renderLoopRunning = true;
+        _lastRenderActivityTicks = Stopwatch.GetTimestamp();
         _hostWindow.RequestAnimationFrame(OnAnimationFrame);
     }
 
@@ -1060,18 +1080,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             return;
         }
 
+        var now = Stopwatch.GetTimestamp();
+        var hasDirty = HasAnyDirtyRenderData();
+        if (hasDirty)
+        {
+            _lastRenderActivityTicks = now;
+        }
+        else if ((now - _lastRenderActivityTicks) * 1000.0 / Stopwatch.Frequency >= 120.0)
+        {
+            // No new serial/waveform data for 120ms -> sleep VSync loop so Acrylic/compositor uses ~0% idle CPU.
+            _renderLoopRunning = false;
+            return;
+        }
+
         var minIntervalMs = Display.GetRefreshMinIntervalMs();
         if (minIntervalMs is null)
         {
-            RefreshAllTerminals();
+            if (hasDirty) RefreshAllTerminals();
         }
         else
         {
-            var now = Stopwatch.GetTimestamp();
             var elapsedMs = _lastTerminalRenderTimestamp == 0
                 ? double.MaxValue
                 : (now - _lastTerminalRenderTimestamp) * 1000.0 / Stopwatch.Frequency;
-            if (elapsedMs >= minIntervalMs.Value)
+            if (hasDirty && elapsedMs >= minIntervalMs.Value)
             {
                 _lastTerminalRenderTimestamp = now;
                 RefreshAllTerminals();
@@ -1084,12 +1116,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private void RefreshAllTerminals()
     {
         for (var i = 0; i < Sessions.Count; i++) Sessions[i].RefreshTerminalFrame();
-        for (var i = 0; i < Waveforms.Count; i++) Waveforms[i].RefreshPlotFrame();
+        long wfVer = 0;
+        for (var i = 0; i < Waveforms.Count; i++)
+        {
+            Waveforms[i].RefreshPlotFrame();
+            wfVer ^= Waveforms[i].PlotData.Version;
+        }
+        _lastWaveformRenderVersion = wfVer;
     }
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
     {
-        if (OpenedSessions.Count > 0 && !_renderLoopRunning && _hostWindow is not null)
+        if (OpenedSessions.Count > 0 && !_renderLoopRunning && _hostWindow is not null && HasAnyDirtyRenderData())
         {
             StartRenderLoop();
         }
@@ -1270,6 +1308,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 IsFocusMode = IsFocusMode,
                 DefaultPortSettings = defaults?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
                 DefaultFramingOptions = defaults?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
+                Recording = defaults?.BuildRecordingOptions() ?? _settings.Recording,
                 HighlightRulesEnabled = Highlights.RulesEnabled,
                 HighlightRuleGroups = Highlights.ExportGroupModels(),
                 HighlightRules = Highlights.ExportFlatModels(),

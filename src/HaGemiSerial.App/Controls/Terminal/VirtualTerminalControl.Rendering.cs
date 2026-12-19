@@ -297,7 +297,9 @@ public sealed partial class VirtualTerminalControl
         var total = _terminalScreen.GetTotalLineCount();
         var (firstRow, lastRow, startY) = ComputeViewportRows(total, visibleLines, bounds.Height);
         var rowCount = Math.Max(1, lastRow - firstRow + 1);
-        _terminalScreen.SnapshotViewport(firstRow, rowCount, _vtSnapshot, out _, out var cursorAbsRow, out var cursorCol);
+        _terminalScreen.SnapshotViewport(firstRow, rowCount, _vtSnapshot, out _, out var cursorAbsRow, out var cursorCol,
+            reuseRows: true);
+        var (startRow, startCol, endRow, endCol) = NormalizeSelection();
 
         var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
         var activeSearchRow = _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
@@ -353,6 +355,17 @@ public sealed partial class VirtualTerminalControl
                 var bgBrush = !string.IsNullOrEmpty(bgHex) ? GetCachedBrush(bgHex, "#264F78") : null;
                 var tf = bold ? _cachedBoldTypeface : _cachedRegularTypeface;
                 cx = DrawTextRun(context, runText, cx, y, fgBrush, bgBrush, tf);
+            }
+
+            if (absRow >= startRow && absRow <= endRow)
+            {
+                var left = absRow == startRow ? startCol : 0;
+                var right = absRow == endRow ? Math.Min(endCol, lastNonSpace + 1) : cells.Length;
+                if (right > left)
+                {
+                    context.FillRectangle(_selectionBrush,
+                        new Rect(LeftPadding + left * _charWidth, y, (right - left) * _charWidth, _lineHeight));
+                }
             }
 
             if (absRow == cursorAbsRow)

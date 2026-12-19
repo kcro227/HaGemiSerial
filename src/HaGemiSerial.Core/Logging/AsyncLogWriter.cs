@@ -1,5 +1,8 @@
 using System.Buffers;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading.Channels;
 using HaGemiSerial.Core.Models;
@@ -29,6 +32,8 @@ public sealed record LogWriterOptions
     public string? DisplayFilePath { get; init; }
     public LogFileFormat TextFormat { get; init; } = LogFileFormat.FormattedText;
     public bool AppendMode { get; init; }
+    /// <summary>Reserve a fresh name even if an automatically suggested path already exists.</summary>
+    public bool CreateNew { get; init; }
 }
 
 /// <summary>
@@ -46,62 +51,56 @@ public sealed class AsyncLogWriter : IAsyncDisposable
 
     private sealed class RotatingTarget : IAsyncDisposable
     {
-        private readonly string? _explicitBasePath;
-        private readonly string _legacyDir;
-        private readonly string _legacyPrefix;
-        private readonly string _legacyStamp;
-        private readonly string _legacyExt;
-        private readonly int _bufferSize;
-        private readonly long _maxFileBytes;
-        private readonly bool _appendFirstPart;
+        // Keep FileShare.ReadWrite for live readers. Reserve names before opening, including
+        // concurrent starts in other sessions. No filesystem calls run under a shared lock.
+        private static readonly ConcurrentDictionary<string, byte> OpenPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly LogWriterOptions _options;
+        private readonly string _portTag;
+        private readonly string _requestedPath;
+        private readonly string? _legacyStem;
 
         private FileStream? _stream;
         private long _currentFileBytes;
         private int _part;
+        private bool _generatedName;
+        private string _firstPath = string.Empty;
         private string _currentPath = string.Empty;
 
-        public RotatingTarget(
-            string? explicitBasePath,
-            string legacyDir,
-            string legacyPrefix,
-            string legacyStamp,
-            string legacyExt,
-            int bufferSize,
-            long maxFileBytes,
-            bool appendFirstPart)
+        public RotatingTarget(LogWriterOptions options, string portTag, string? path, string stamp, string extension)
         {
-            _explicitBasePath = explicitBasePath;
-            _legacyDir = legacyDir;
-            _legacyPrefix = legacyPrefix;
-            _legacyStamp = legacyStamp;
-            _legacyExt = legacyExt;
-            _bufferSize = Math.Max(64 * 1024, bufferSize);
-            _maxFileBytes = maxFileBytes;
-            _appendFirstPart = appendFirstPart;
+            _options = options;
+            _portTag = portTag;
+            if (path is null)
+            {
+                _legacyStem = Path.Combine(options.DirectoryPath, $"{SanitizeFilePrefix(options.FilePrefix)}_{stamp}");
+                path = $"{_legacyStem}_001.{extension}";
+            }
+            _requestedPath = path;
         }
 
         public int RotatedCount => Volatile.Read(ref _part);
         public string CurrentPath => Volatile.Read(ref _currentPath);
 
-        public void EnsureOpen()
+        public void OpenFirst() => OpenNext();
+
+        public void BeginOverwrite()
         {
-            if (_stream is null)
+            // Only truncate after every enabled output has opened successfully.
+            if (!_options.AppendMode && _stream!.Length != 0)
             {
-                OpenNext();
+                _stream.SetLength(0);
             }
         }
 
         public async ValueTask WriteAsync(ReadOnlyMemory<byte> data)
         {
-            if (_stream is null)
+            if (_options.MaxFileSizeBytes > 0 && _currentFileBytes > 0 &&
+                _currentFileBytes + data.Length > _options.MaxFileSizeBytes)
             {
-                OpenNext();
-            }
-            else if (_maxFileBytes > 0 && _currentFileBytes > 0 && _currentFileBytes + data.Length > _maxFileBytes)
-            {
-                await _stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                await _stream!.FlushAsync(CancellationToken.None).ConfigureAwait(false);
                 await _stream.DisposeAsync().ConfigureAwait(false);
                 _stream = null;
+                if (_currentPath != _firstPath) OpenPaths.TryRemove(_currentPath, out _);
                 OpenNext();
             }
 
@@ -141,55 +140,79 @@ public sealed class AsyncLogWriter : IAsyncDisposable
                 finally
                 {
                     _stream = null;
+                    if (_currentPath != _firstPath) OpenPaths.TryRemove(_currentPath, out _);
                 }
             }
+
+            if (_firstPath.Length != 0) OpenPaths.TryRemove(_firstPath, out _);
         }
 
         private void OpenNext()
         {
-            var seq = Interlocked.Increment(ref _part);
-            string fullPath;
-            if (!string.IsNullOrWhiteSpace(_explicitBasePath))
-            {
-                fullPath = LogPathDeriver.RotatedPath(_explicitBasePath, seq);
-            }
-            else
-            {
-                var safePrefix = SanitizeFilePrefix(_legacyPrefix);
-                fullPath = Path.Combine(_legacyDir, $"{safePrefix}_{_legacyStamp}_{seq:D3}.{_legacyExt}");
-            }
-
-            var parentDir = Path.GetDirectoryName(fullPath);
+            var seq = _part + 1;
+            var requested = seq == 1 ? Path.GetFullPath(_requestedPath)
+                : _legacyStem is not null ? Path.GetFullPath($"{_legacyStem}_{seq:D3}{Path.GetExtension(_requestedPath)}")
+                : LogPathDeriver.RotatedPath(_firstPath, seq);
+            var parentDir = Path.GetDirectoryName(requested);
             if (!string.IsNullOrEmpty(parentDir))
             {
                 Directory.CreateDirectory(parentDir);
             }
 
-            var fileMode = _appendFirstPart && seq == 1 ? FileMode.Append : FileMode.Create;
-            _stream = new FileStream(
-                fullPath,
-                fileMode,
-                FileAccess.Write,
-                FileShare.ReadWrite,
-                bufferSize: _bufferSize,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            for (var attempt = 0; ; attempt++)
+            {
+                var path = attempt == 0 ? requested : LogPathDeriver.WithPortTag(requested, _portTag, attempt);
+                if (!OpenPaths.TryAdd(path, 0)) continue;
 
-            _currentFileBytes = fileMode == FileMode.Append ? _stream.Length : 0;
-            Volatile.Write(ref _currentPath, fullPath);
+                // A generated alternative must never overwrite an existing recording.
+                var mode = GetOpenMode(seq, attempt);
+                try
+                {
+                    _stream = new FileStream(path, mode, FileAccess.Write, FileShare.ReadWrite,
+                        Math.Max(64 * 1024, _options.StreamBufferBytes),
+                        FileOptions.Asynchronous | FileOptions.SequentialScan);
+                }
+                catch (IOException ex) when (mode == FileMode.CreateNew && (ex.HResult & 0xffff) is 80 or 183)
+                {
+                    OpenPaths.TryRemove(path, out _);
+                    continue;
+                }
+                catch
+                {
+                    OpenPaths.TryRemove(path, out _);
+                    throw;
+                }
+
+                if (seq == 1)
+                {
+                    _firstPath = path;
+                    _generatedName = attempt != 0;
+                }
+                Volatile.Write(ref _currentPath, path);
+                Volatile.Write(ref _part, seq);
+                _currentFileBytes = mode == FileMode.Append ? _stream.Length : 0;
+                return;
+            }
+        }
+
+        private FileMode GetOpenMode(int part, int attempt)
+        {
+            if (attempt > 0 || _generatedName || _options.CreateNew) return FileMode.CreateNew;
+            if (part > 1) return _options.AppendMode ? FileMode.CreateNew : FileMode.Create;
+            return _options.AppendMode ? FileMode.Append : FileMode.OpenOrCreate;
         }
     }
 
     private readonly LogWriterOptions _options;
     private readonly Channel<PooledLogChunk> _channel;
-    private readonly CancellationTokenSource _cts = new();
+    private readonly TaskCompletionSource<Exception?> _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _writerTask;
-    private readonly string _sessionStamp;
 
     private readonly RotatingTarget? _rawTarget;
     private readonly RotatingTarget? _textTarget;
     private readonly RotatingTarget? _displayTarget;
 
-    private readonly long _startedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+    private readonly long _startedTimestamp = Stopwatch.GetTimestamp();
 
     private long _totalBytesWritten;
     private long _payloadBytesWritten;
@@ -203,7 +226,9 @@ public sealed class AsyncLogWriter : IAsyncDisposable
 
     public event Action<Exception>? WriteFaulted;
 
-    public AsyncLogWriter(LogWriterOptions options)
+    public AsyncLogWriter(LogWriterOptions options) : this(options, null) { }
+
+    private AsyncLogWriter(LogWriterOptions options, string? portName)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrWhiteSpace(options.DirectoryPath))
@@ -212,8 +237,8 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         }
 
         _options = options;
-        Directory.CreateDirectory(options.DirectoryPath);
-        _sessionStamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+        var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+        var portTag = string.IsNullOrWhiteSpace(portName) ? "conn" : SanitizeFilePrefix(portName);
 
         var hasExplicit = !string.IsNullOrWhiteSpace(options.RawFilePath)
                           || !string.IsNullOrWhiteSpace(options.TextFilePath)
@@ -223,36 +248,26 @@ public sealed class AsyncLogWriter : IAsyncDisposable
         {
             if (!string.IsNullOrWhiteSpace(options.RawFilePath))
             {
-                _rawTarget = new RotatingTarget(
-                    options.RawFilePath, options.DirectoryPath, options.FilePrefix, _sessionStamp, "raw",
-                    options.StreamBufferBytes, options.MaxFileSizeBytes, options.AppendMode);
+                _rawTarget = new RotatingTarget(options, portTag, options.RawFilePath, stamp, "raw");
             }
 
             if (!string.IsNullOrWhiteSpace(options.TextFilePath))
             {
-                _textTarget = new RotatingTarget(
-                    options.TextFilePath, options.DirectoryPath, options.FilePrefix, _sessionStamp, "log",
-                    options.StreamBufferBytes, options.MaxFileSizeBytes, options.AppendMode);
+                _textTarget = new RotatingTarget(options, portTag, options.TextFilePath, stamp, "log");
             }
 
             if (!string.IsNullOrWhiteSpace(options.DisplayFilePath))
             {
-                _displayTarget = new RotatingTarget(
-                    options.DisplayFilePath, options.DirectoryPath, options.FilePrefix, _sessionStamp, "display.txt",
-                    options.StreamBufferBytes, options.MaxFileSizeBytes, options.AppendMode);
+                _displayTarget = new RotatingTarget(options, portTag, options.DisplayFilePath, stamp, "display.txt");
             }
         }
         else if (options.Format == LogFileFormat.RawBinary)
         {
-            _rawTarget = new RotatingTarget(
-                null, options.DirectoryPath, options.FilePrefix, _sessionStamp, "bin",
-                options.StreamBufferBytes, options.MaxFileSizeBytes, options.AppendMode);
+            _rawTarget = new RotatingTarget(options, portTag, null, stamp, "bin");
         }
         else
         {
-            _textTarget = new RotatingTarget(
-                null, options.DirectoryPath, options.FilePrefix, _sessionStamp, "log",
-                options.StreamBufferBytes, options.MaxFileSizeBytes, options.AppendMode);
+            _textTarget = new RotatingTarget(options, portTag, null, stamp, "log");
         }
 
         _channel = Channel.CreateBounded<PooledLogChunk>(new BoundedChannelOptions(Math.Max(64, options.ChannelCapacity))
@@ -263,11 +278,18 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             FullMode = BoundedChannelFullMode.Wait,
         });
 
-        _writerTask = Task.Factory.StartNew(
-            RunWriterLoopAsync,
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default).Unwrap();
+        _writerTask = Task.Run(RunWriterLoopAsync);
+    }
+
+    internal static async Task<AsyncLogWriter> OpenAsync(LogWriterOptions options, string? portName)
+    {
+        var writer = new AsyncLogWriter(options, portName);
+        if (await writer._opened.Task.ConfigureAwait(false) is { } error)
+        {
+            await writer.DisposeAsync().ConfigureAwait(false);
+            ExceptionDispatchInfo.Throw(error);
+        }
+        return writer;
     }
 
     /// <summary>Sum of bytes physically written across all enabled output files (raw + text + display).</summary>
@@ -280,7 +302,7 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     public long DisplayLinesWritten => Volatile.Read(ref _displayLinesWritten);
 
     /// <summary>Wall time since this recording started (keeps counting while paused).</summary>
-    public TimeSpan Elapsed => System.Diagnostics.Stopwatch.GetElapsedTime(_startedTimestamp);
+    public TimeSpan Elapsed => Stopwatch.GetElapsedTime(_startedTimestamp);
     public long TotalChunksWritten => Volatile.Read(ref _totalChunksWritten);
     public long DroppedChunks => Volatile.Read(ref _droppedChunks);
     public long SkippedBytes => Volatile.Read(ref _skippedBytes);
@@ -338,22 +360,12 @@ public sealed class AsyncLogWriter : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            return;
+            _channel.Writer.TryComplete();
         }
 
-        _channel.Writer.TryComplete();
-        try
-        {
-            await _writerTask.ConfigureAwait(false);
-        }
-        finally
-        {
-            DrainRemainingChunks();
-            await _cts.CancelAsync().ConfigureAwait(false);
-            _cts.Dispose();
-        }
+        await _writerTask.ConfigureAwait(false);
     }
 
     private void DrainRemainingChunks()
@@ -392,87 +404,32 @@ public sealed class AsyncLogWriter : IAsyncDisposable
     private async Task RunWriterLoopAsync()
     {
         var flushInterval = TimeSpan.FromMilliseconds(Math.Max(50, _options.FlushIntervalMs));
-        var lastFlushUtc = DateTime.UtcNow;
-        var formatBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        byte[] formatBuffer = [];
 
         try
         {
-            _rawTarget?.EnsureOpen();
-            _textTarget?.EnsureOpen();
-            _displayTarget?.EnsureOpen();
-
-            var reader = _channel.Reader;
-            var hasUnflushed = false;
-            while (true)
+            if (_textTarget is not null || _displayTarget is not null)
             {
-                // Fast-path: drain all immediately available chunks with zero CTS/timer allocations under high load
-                while (reader.TryRead(out var chunk))
-                {
-                    try
-                    {
-                        await WriteChunkAsync(chunk, formatBuffer).ConfigureAwait(false);
-                        Interlocked.Increment(ref _totalChunksWritten);
-                        hasUnflushed = true;
-                    }
-                    finally
-                    {
-                        ArrayPool<byte>.Shared.Return(chunk.Buffer);
-                    }
-
-                    var now = DateTime.UtcNow;
-                    if (now - lastFlushUtc >= flushInterval)
-                    {
-                        await FlushAllAsync().ConfigureAwait(false);
-                        lastFlushUtc = now;
-                        hasUnflushed = false;
-                    }
-                }
-
-                bool hasMore;
-                if (hasUnflushed)
-                {
-                    // Channel is genuinely empty with pending buffered bytes: wait up to remaining flushInterval
-                    var remaining = flushInterval - (DateTime.UtcNow - lastFlushUtc);
-                    if (remaining <= TimeSpan.Zero)
-                    {
-                        await FlushAllAsync().ConfigureAwait(false);
-                        lastFlushUtc = DateTime.UtcNow;
-                        hasUnflushed = false;
-                        continue;
-                    }
-
-                    using var idleFlushCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-                    idleFlushCts.CancelAfter(remaining);
-                    try
-                    {
-                        hasMore = await reader.WaitToReadAsync(idleFlushCts.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
-                    {
-                        await FlushAllAsync().ConfigureAwait(false);
-                        lastFlushUtc = DateTime.UtcNow;
-                        hasUnflushed = false;
-                        continue;
-                    }
-                }
-                else
-                {
-                    hasMore = await reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false);
-                }
-
-                if (!hasMore)
-                {
-                    break;
-                }
+                formatBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown
+            _rawTarget?.OpenFirst();
+            _textTarget?.OpenFirst();
+            _displayTarget?.OpenFirst();
+            _rawTarget?.BeginOverwrite();
+            _textTarget?.BeginOverwrite();
+            _displayTarget?.BeginOverwrite();
+            _opened.SetResult(null);
+
+            while (await _channel.Reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                await WriteUntilFlushAsync(formatBuffer, flushInterval).ConfigureAwait(false);
+                await FlushAllAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
             Volatile.Write(ref _lastError, ex.Message);
+            _opened.TrySetResult(ex);
             try { WriteFaulted?.Invoke(ex); } catch { /* isolate callback */ }
         }
         finally
@@ -480,10 +437,53 @@ public sealed class AsyncLogWriter : IAsyncDisposable
             // Complete channel & drain any queued pooled buffers immediately so disk faults never leak ArrayPool memory
             _channel.Writer.TryComplete();
             DrainRemainingChunks();
-            ArrayPool<byte>.Shared.Return(formatBuffer);
+            if (formatBuffer.Length != 0) ArrayPool<byte>.Shared.Return(formatBuffer);
             if (_rawTarget is not null) await _rawTarget.DisposeAsync().ConfigureAwait(false);
             if (_textTarget is not null) await _textTarget.DisposeAsync().ConfigureAwait(false);
             if (_displayTarget is not null) await _displayTarget.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask WriteUntilFlushAsync(byte[] formatBuffer, TimeSpan interval)
+    {
+        var reader = _channel.Reader;
+        var started = Stopwatch.GetTimestamp();
+        CancellationTokenSource? deadline = null;
+        try
+        {
+            while (true)
+            {
+                while (reader.TryRead(out var chunk))
+                {
+                    try
+                    {
+                        await WriteChunkAsync(chunk, formatBuffer).ConfigureAwait(false);
+                        Interlocked.Increment(ref _totalChunksWritten);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(chunk.Buffer);
+                    }
+                    if (Stopwatch.GetElapsedTime(started) >= interval) return;
+                }
+
+                // Reuse one deadline across bursts. A continuously busy queue needs no timer.
+                var remaining = interval - Stopwatch.GetElapsedTime(started);
+                if (remaining <= TimeSpan.Zero) return;
+                deadline ??= new CancellationTokenSource(remaining);
+                try
+                {
+                    if (!await reader.WaitToReadAsync(deadline.Token).ConfigureAwait(false)) return;
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                {
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            deadline?.Dispose();
         }
     }
 

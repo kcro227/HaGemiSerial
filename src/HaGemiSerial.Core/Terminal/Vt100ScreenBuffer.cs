@@ -47,18 +47,34 @@ public sealed class Vt100ScreenBuffer
     private string? _curFg;
     private string? _curBg;
     private bool _curBold;
+    private readonly record struct Cursor(int Row, int Col, string? Fg, string? Bg, bool Bold);
+    private sealed record SavedScreen(TerminalCell[][] Cells, Cursor Current, Cursor Saved, int Top, int Bottom);
+    private SavedScreen? _primary;
+    private int _scrollTop;
+    private int _scrollBottom;
+    private Cursor _savedCursor;
+    private bool _cursorVisible = true;
+    private bool _applicationCursorKeys;
+    private bool _bracketedPaste;
     private long _version;
+    private long _screenGeneration;
 
     public Vt100ScreenBuffer(int cols = 120, int rows = 32)
     {
         _cols = Math.Clamp(cols, 20, 400);
         _rows = Math.Clamp(rows, 5, 200);
+        _scrollBottom = _rows - 1;
         _screen = CreateEmptyGrid(_rows, _cols);
     }
 
     public long Version => Volatile.Read(ref _version);
+    // A full erase or buffer swap also invalidates selections and scroll positions.
+    public long ScreenGeneration => Volatile.Read(ref _screenGeneration);
     public int Cols { get { using (_sync.EnterScope()) return _cols; } }
     public int Rows { get { using (_sync.EnterScope()) return _rows; } }
+    public bool ApplicationCursorKeys { get { using (_sync.EnterScope()) return _applicationCursorKeys; } }
+    public bool BracketedPaste { get { using (_sync.EnterScope()) return _bracketedPaste; } }
+    private int VisibleHistoryCount => _primary is null ? _scrollbackCount : 0;
 
     public void Resize(int cols, int rows)
     {
@@ -71,21 +87,71 @@ public sealed class Vt100ScreenBuffer
                 return;
             }
 
-            var next = CreateEmptyGrid(newRows, newCols);
-            var copyRows = Math.Min(_rows, newRows);
-            var copyCols = Math.Min(_cols, newCols);
-            for (var r = 0; r < copyRows; r++)
-            {
-                Array.Copy(_screen[r], next[r], copyCols);
-            }
-
-            _screen = next;
-            _cols = newCols;
-            _rows = newRows;
-            _cursorRow = Math.Clamp(_cursorRow, 0, _rows - 1);
-            _cursorCol = Math.Clamp(_cursorCol, 0, _cols - 1);
+            ResizeLocked(newCols, newRows);
             Interlocked.Increment(ref _version);
         }
+    }
+
+    private void ResizeLocked(int cols, int rows)
+    {
+        var next = CreateEmptyGrid(rows, cols);
+        // Keep the prompt visible. Only rows above it can enter normal scrollback.
+        var shift = Math.Max(0, _cursorRow + 1 - rows);
+        if (_primary is null)
+        {
+            for (var r = 0; r < shift; r++) PushHistory(_screen[r]);
+        }
+        var copyRows = Math.Min(rows, _rows - shift);
+        for (var r = 0; r < copyRows; r++)
+        {
+            Array.Copy(_screen[r + shift], next[r], Math.Min(cols, _cols));
+        }
+        _screen = next;
+        _rows = rows;
+        _scrollTop = 0;
+        _scrollBottom = rows - 1;
+        _cursorRow -= shift;
+        _savedCursor = _savedCursor with { Row = Math.Clamp(_savedCursor.Row - shift, 0, rows - 1) };
+        if (_cols != cols) _cursorCol = Math.Min(_cursorCol, cols - 1);
+        _cols = cols;
+    }
+
+    private Cursor CurrentCursor() => new(_cursorRow, _cursorCol, _curFg, _curBg, _curBold);
+
+    private void RestoreCursor(Cursor cursor)
+    {
+        _cursorRow = Math.Min(cursor.Row, _rows - 1);
+        _cursorCol = Math.Min(cursor.Col, _cols);
+        _curFg = cursor.Fg;
+        _curBg = cursor.Bg;
+        _curBold = cursor.Bold;
+    }
+
+    private void SetAlternateScreen(bool enabled)
+    {
+        if (enabled == (_primary is not null)) return;
+        Interlocked.Increment(ref _screenGeneration);
+        if (enabled)
+        {
+            _primary = new SavedScreen(_screen, CurrentCursor(), _savedCursor, _scrollTop, _scrollBottom);
+            _screen = CreateEmptyGrid(_rows, _cols);
+            _scrollTop = 0;
+            _scrollBottom = _rows - 1;
+            _savedCursor = default;
+            RestoreCursor(default);
+            return;
+        }
+
+        var (cols, rows) = (_cols, _rows);
+        _screen = _primary!.Cells;
+        _rows = _screen.Length;
+        _cols = _screen[0].Length;
+        _savedCursor = _primary.Saved;
+        _scrollTop = _primary.Top;
+        _scrollBottom = _primary.Bottom;
+        RestoreCursor(_primary.Current);
+        _primary = null;
+        if (_cols != cols || _rows != rows) ResizeLocked(cols, rows);
     }
 
     public void Clear()
@@ -95,16 +161,47 @@ public sealed class Vt100ScreenBuffer
             Array.Clear(_scrollbackRing);
             _scrollbackHead = 0;
             _scrollbackCount = 0;
-            _escapeCarry.Clear();
-            _decoder.Reset();
+            _primary = null;
             _screen = CreateEmptyGrid(_rows, _cols);
+            Interlocked.Increment(ref _screenGeneration);
             _cursorRow = 0;
             _cursorCol = 0;
-            _curFg = null;
-            _curBg = null;
-            _curBold = false;
-            Interlocked.Increment(ref _version);
+            ResetDeviceStateLocked();
         }
+    }
+
+    internal void ResetInputStream()
+    {
+        using (_sync.EnterScope())
+        {
+            _decoder.Reset();
+            _escapeCarry.Clear();
+        }
+    }
+
+    internal void ResetDeviceState()
+    {
+        using (_sync.EnterScope())
+        {
+            SetAlternateScreen(false);
+            ResetDeviceStateLocked();
+        }
+    }
+
+    private void ResetDeviceStateLocked()
+    {
+        _decoder.Reset();
+        _escapeCarry.Clear();
+        _savedCursor = default;
+        _cursorVisible = true;
+        _applicationCursorKeys = false;
+        _bracketedPaste = false;
+        _scrollTop = 0;
+        _scrollBottom = _rows - 1;
+        _curFg = null;
+        _curBg = null;
+        _curBold = false;
+        Interlocked.Increment(ref _version);
     }
 
     public void Feed(ReadOnlySpan<byte> bytes, Encoding? encoding = null)
@@ -137,6 +234,49 @@ public sealed class Vt100ScreenBuffer
         finally
         {
             System.Buffers.ArrayPool<char>.Shared.Return(charBuf);
+        }
+    }
+
+    // Local keys are not a second RX stream. Never complete a partial device CSI or
+    // UTF-8 character with them, and don't execute navigation keys on the local grid.
+    public void EchoInput(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith("\u001b[200~"u8) && bytes.EndsWith("\u001b[201~"u8))
+            bytes = bytes[6..^6];
+        else if (bytes.StartsWith("\u001b"u8))
+            return;
+
+        var text = Encoding.UTF8.GetString(bytes);
+        using (_sync.EnterScope())
+        {
+            for (var i = 0; i < text.Length; i++)
+            {
+                var ch = text[i];
+                switch (ch)
+                {
+                    case '\r':
+                    case '\n':
+                        if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                        _cursorCol = 0;
+                        LineFeed();
+                        break;
+                    case '\b':
+                    case '\u007f':
+                        if (_cursorCol > 0) _screen[_cursorRow][--_cursorCol] = TerminalCell.Empty;
+                        break;
+                    case '\t':
+                        _cursorCol = Math.Min(_cols - 1, (_cursorCol / 8 + 1) * 8);
+                        break;
+                    case < ' ':
+                        WriteGlyph('^');
+                        WriteGlyph((char)('@' + ch));
+                        break;
+                    default:
+                        WriteGlyph(ch);
+                        break;
+                }
+            }
+            Interlocked.Increment(ref _version);
         }
     }
 
@@ -223,7 +363,14 @@ public sealed class Vt100ScreenBuffer
                         continue;
                     }
 
-                    // 2-byte ESC sequence
+                    switch (next)
+                    {
+                        case '7': _savedCursor = CurrentCursor(); break;
+                        case '8': RestoreCursor(_savedCursor); break;
+                        case 'D': LineFeed(); break;
+                        case 'E': _cursorCol = 0; LineFeed(); break;
+                        case 'M': ReverseIndex(); break;
+                    }
                     i += 2;
                     continue;
                 }
@@ -258,14 +405,7 @@ public sealed class Vt100ScreenBuffer
                     default:
                         if (ch >= ' ')
                         {
-                            if (_cursorCol >= _cols)
-                            {
-                                _cursorCol = 0;
-                                LineFeed();
-                            }
-
-                            _screen[_cursorRow][_cursorCol] = new TerminalCell(ch, _curFg, _curBg, _curBold);
-                            _cursorCol++;
+                            WriteGlyph(ch);
                         }
                         break;
                 }
@@ -276,11 +416,21 @@ public sealed class Vt100ScreenBuffer
             Interlocked.Increment(ref _version);
     }
 
+    private void WriteGlyph(char ch)
+    {
+        if (_cursorCol >= _cols)
+        {
+            _cursorCol = 0;
+            LineFeed();
+        }
+        _screen[_cursorRow][_cursorCol++] = new TerminalCell(ch, _curFg, _curBg, _curBold);
+    }
+
     public int GetTotalLineCount()
     {
         using (_sync.EnterScope())
         {
-            return _scrollbackCount + GetActiveScreenRowCount();
+            return VisibleHistoryCount + GetActiveScreenRowCount();
         }
     }
 
@@ -293,33 +443,59 @@ public sealed class Vt100ScreenBuffer
         List<TerminalCell[]> destination,
         out int totalLines,
         out int cursorAbsoluteRow,
-        out int cursorCol)
+        out int cursorCol,
+        bool reuseRows = false)
     {
-        destination.Clear();
+        if (!reuseRows) destination.Clear();
         using (_sync.EnterScope())
         {
             var activeRows = GetActiveScreenRowCount();
-            totalLines = _scrollbackCount + activeRows;
-            cursorAbsoluteRow = _scrollbackCount + _cursorRow;
+            var history = VisibleHistoryCount;
+            totalLines = history + activeRows;
+            cursorAbsoluteRow = _cursorVisible ? history + _cursorRow : -1;
             cursorCol = Math.Clamp(_cursorCol, 0, Math.Max(0, _cols - 1));
 
             if (totalLines == 0 || maxRows <= 0)
             {
+                destination.Clear();
                 return;
             }
 
             var start = Math.Clamp(firstRow, 0, Math.Max(0, totalLines - 1));
-            var end = Math.Min(totalLines - 1, start + maxRows - 1);
-            for (var r = start; r <= end; r++)
+            var count = Math.Min(totalLines - start, maxRows);
+            if (destination.Count > count) destination.RemoveRange(count, destination.Count - count);
+            for (var i = 0; i < count; i++)
             {
-                var src = r < _scrollbackCount
+                var r = start + i;
+                var src = r < history
                     ? GetScrollbackRow(r)
-                    : _screen[r - _scrollbackCount];
-                var copy = new TerminalCell[src.Length];
-                Array.Copy(src, copy, src.Length);
-                destination.Add(copy);
+                    : _screen[r - history];
+                if (i == destination.Count) destination.Add(new TerminalCell[src.Length]);
+                else if (destination[i].Length != src.Length) destination[i] = new TerminalCell[src.Length];
+                Array.Copy(src, destination[i], src.Length);
             }
         }
+    }
+
+    public string GetSelectedText(int startRow, int startCol, int endRow, int endCol)
+    {
+        // Read a single consistent selection without allocating a snapshot per row.
+        var result = new StringBuilder();
+        using (_sync.EnterScope())
+        {
+            var history = VisibleHistoryCount;
+            var last = Math.Min(endRow, history + GetActiveScreenRowCount() - 1);
+            for (var r = Math.Max(0, startRow); r <= last; r++)
+            {
+                var row = r < history ? GetScrollbackRow(r) : _screen[r - history];
+                var start = r == startRow ? Math.Max(0, startCol) : 0;
+                var end = r == endRow ? Math.Min(row.Length, endCol) : row.Length;
+                while (end > start && row[end - 1].Glyph == ' ') end--;
+                for (var i = start; i < end; i++) result.Append(row[i].Glyph);
+                if (r < last) result.AppendLine();
+            }
+        }
+        return result.ToString();
     }
 
     public string ExportPlainText(int maxLines = 10_000)
@@ -327,12 +503,13 @@ public sealed class Vt100ScreenBuffer
         using (_sync.EnterScope())
         {
             var activeRows = GetActiveScreenRowCount();
-            var total = _scrollbackCount + activeRows;
+            var history = VisibleHistoryCount;
+            var total = history + activeRows;
             var start = Math.Max(0, total - maxLines);
             var sb = new StringBuilder();
             for (var r = start; r < total; r++)
             {
-                var row = r < _scrollbackCount ? GetScrollbackRow(r) : _screen[r - _scrollbackCount];
+                var row = r < history ? GetScrollbackRow(r) : _screen[r - history];
                 sb.AppendLine(RowToTrimmedString(row));
             }
 
@@ -382,41 +559,56 @@ public sealed class Vt100ScreenBuffer
 
     private void LineFeed()
     {
-        if (_cursorRow + 1 < _rows)
+        if (_cursorRow != _scrollBottom)
         {
-            _cursorRow++;
+            _cursorRow = Math.Min(_rows - 1, _cursorRow + 1);
             return;
         }
 
-        // Scroll top screen row into O(1) circular scrollback ring and recycle evicted row if matching width
+        var fullScreen = _primary is null && _scrollTop == 0 && _scrollBottom == _rows - 1;
+        var recycled = fullScreen ? PushHistory(_screen[0]) : _screen[_scrollTop];
+        Array.Copy(_screen, _scrollTop + 1, _screen, _scrollTop, _scrollBottom - _scrollTop);
+        if (recycled is not null && recycled.Length == _cols)
+        {
+            Array.Fill(recycled, TerminalCell.Empty);
+            _screen[_scrollBottom] = recycled;
+        }
+        else
+        {
+            _screen[_scrollBottom] = CreateEmptyRow(_cols);
+        }
+    }
+
+    private void ReverseIndex()
+    {
+        if (_cursorRow != _scrollTop)
+        {
+            _cursorRow = Math.Max(0, _cursorRow - 1);
+            return;
+        }
+        var recycled = _screen[_scrollBottom];
+        Array.Copy(_screen, _scrollTop, _screen, _scrollTop + 1, _scrollBottom - _scrollTop);
+        Array.Fill(recycled, TerminalCell.Empty);
+        _screen[_scrollTop] = recycled;
+    }
+
+    private TerminalCell[]? PushHistory(TerminalCell[] row)
+    {
         TerminalCell[]? recycled = null;
         if (_scrollbackCount < MaxScrollbackLines)
         {
             var tail = (_scrollbackHead + _scrollbackCount) % MaxScrollbackLines;
-            _scrollbackRing[tail] = _screen[0];
+            _scrollbackRing[tail] = row;
             _scrollbackCount++;
         }
         else
         {
             recycled = _scrollbackRing[_scrollbackHead];
-            _scrollbackRing[_scrollbackHead] = _screen[0];
+            _scrollbackRing[_scrollbackHead] = row;
             _scrollbackHead = (_scrollbackHead + 1) % MaxScrollbackLines;
         }
 
-        for (var r = 0; r < _rows - 1; r++)
-        {
-            _screen[r] = _screen[r + 1];
-        }
-
-        if (recycled is not null && recycled.Length == _cols)
-        {
-            Array.Fill(recycled, TerminalCell.Empty);
-            _screen[_rows - 1] = recycled;
-        }
-        else
-        {
-            _screen[_rows - 1] = CreateEmptyRow(_cols);
-        }
+        return recycled;
     }
 
     private void HandleCsi(ReadOnlySpan<char> parameters, char cmd)
@@ -425,8 +617,41 @@ public sealed class Vt100ScreenBuffer
         var count = ParseParams(parameters, nums);
         static int Param(ReadOnlySpan<int> n, int c, int idx, int def) => idx < c && n[idx] > 0 ? n[idx] : def;
 
+        if (parameters.StartsWith("?"))
+        {
+            if (cmd is not ('h' or 'l')) return;
+            var enabled = cmd == 'h';
+            foreach (var mode in nums[..count])
+            {
+                switch (mode)
+                {
+                    case 1: _applicationCursorKeys = enabled; break;
+                    case 25: _cursorVisible = enabled; break;
+                    case 1049: SetAlternateScreen(enabled); break;
+                    case 2004: _bracketedPaste = enabled; break;
+                }
+            }
+            return;
+        }
+
         switch (cmd)
         {
+            case 'r':
+                var top = Param(nums, count, 0, 1) - 1;
+                var bottom = Param(nums, count, 1, _rows) - 1;
+                if (top < bottom && bottom < _rows)
+                {
+                    _scrollTop = top;
+                    _scrollBottom = bottom;
+                    _cursorRow = _cursorCol = 0;
+                }
+                break;
+            case 's':
+                _savedCursor = CurrentCursor();
+                break;
+            case 'u':
+                RestoreCursor(_savedCursor);
+                break;
             case 'm':
                 ApplySgr(nums[..Math.Max(1, count)], count == 0);
                 break;
@@ -454,8 +679,9 @@ public sealed class Vt100ScreenBuffer
                 var jMode = count > 0 ? nums[0] : 0;
                 if (jMode is 2 or 3)
                 {
-                    _screen = CreateEmptyGrid(_rows, _cols);
-                    if (jMode == 3)
+                    foreach (var row in _screen) Array.Fill(row, TerminalCell.Empty);
+                    Interlocked.Increment(ref _screenGeneration);
+                    if (jMode == 3 && _primary is null)
                     {
                         Array.Clear(_scrollbackRing);
                         _scrollbackHead = 0;

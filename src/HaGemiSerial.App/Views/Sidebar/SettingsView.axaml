@@ -6,11 +6,11 @@
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer IsVisible="True">
-    <StackPanel Spacing="7" Margin="12,10">
+  <ScrollViewer x:Name="SettingsScrollViewer" IsVisible="True">
+    <StackPanel Spacing="6" Margin="10,9">
       <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,7">
         <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -67,13 +67,13 @@
                         Command="{Binding #AppearanceRoot.((features:AppearanceSettingsViewModel)DataContext).SelectThemePresetCommand}"
                         CommandParameter="{Binding Name}">
                   <StackPanel Spacing="4">
-                    <Border Height="22" CornerRadius="5" Background="{Binding PreviewBgHex}"
+                    <Border Height="22" CornerRadius="5" Background="{Binding PreviewBackgroundBrush}"
                             BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" ClipToBounds="True">
                       <Grid ColumnDefinitions="26,*">
-                        <Border Grid.Column="0" Background="{Binding PreviewSidebarHex}" />
+                        <Border Grid.Column="0" Background="{Binding PreviewSidebarBrush}" />
                         <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                 Width="14" Height="8" CornerRadius="3" Margin="0,0,5,0"
-                                Background="{Binding PreviewAccentHex}" />
+                                Background="{Binding PreviewAccentBrush}" />
                       </Grid>
                     </Border>
                     <TextBlock Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold"
@@ -142,7 +142,7 @@
             <TextBox Grid.Column="0" Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
                      Text="{Binding BackgroundImagePath}" PlaceholderText="PNG / JPG / WebP / BMP / GIF / TIFF / HEIC / AVIF..." />
             <Button Grid.Column="2" Classes="compact" Padding="8,0" Content="{DynamicResource Loc.Settings.Browse}" Command="{Binding BrowseBackgroundImageCommand}" />
-            <Button Grid.Column="4" Classes="icon-btn" Command="{Binding ClearBackgroundImageCommand}">
+            <Button Grid.Column="4" Classes="icon-btn" Command="{Binding ClearBackgroundImageCommand}" ToolTip.Tip="清除背景图">
               <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
             </Button>
           </Grid>
@@ -165,8 +165,17 @@
 
           <!-- Interactive Background Crop Picker -->
           <StackPanel Spacing="4" IsVisible="{Binding HasBackgroundImage}">
+            <Grid ColumnDefinitions="*,120">
+              <TextBlock Text="{DynamicResource Loc.Settings.CropAspect}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch" SelectedIndex="{Binding CropAspectIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="{DynamicResource Loc.Settings.FreeCrop}" />
+                <ComboBoxItem Content="1:1" />
+                <ComboBoxItem Content="4:3" />
+                <ComboBoxItem Content="16:9" />
+              </ComboBox>
+            </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="{Binding BackgroundImageCropSummary, StringFormat='裁剪区域：{0}'}"
+              <TextBlock Grid.Column="0" Text="{Binding BackgroundImageCropSummary}"
                          FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
               <Button Grid.Column="1" Classes="compact" Height="20" Padding="7,0" FontSize="10.5"
                       Content="{DynamicResource Loc.Settings.ResetCrop}" Command="{Binding ResetBackgroundImageCropCommand}" />
@@ -175,10 +184,8 @@
                     BorderThickness="1" CornerRadius="6" ClipToBounds="True" Height="132"
                     ToolTip.Tip="{DynamicResource Loc.Settings.CropTip}">
               <ctrl:ImageCropPickerControl SourceImage="{Binding BackgroundImageSourceBitmap}"
-                                           CropX="{Binding BackgroundImageCropX}"
-                                           CropY="{Binding BackgroundImageCropY}"
-                                           CropW="{Binding BackgroundImageCropW}"
-                                           CropH="{Binding BackgroundImageCropH}" />
+                                           AspectRatio="{Binding BackgroundImageCropAspect}"
+                                           Crop="{Binding BackgroundCrop, Mode=TwoWay}" />
             </Border>
           </StackPanel>
         </StackPanel>
@@ -242,13 +249,11 @@
       </Border>
 
       <Grid ColumnDefinitions="*,6,*">
-        <Button Grid.Column="0" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="{DynamicResource Loc.Settings.Save}" Command="{Binding SaveAllSettingsCommand}" />
+        <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="{DynamicResource Loc.Settings.ImportSettings}" Command="{Binding Appearance.ImportAllConfigCommand}" />
         <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Content="{DynamicResource Loc.Settings.ExportSettings}" Command="{Binding Appearance.ExportAllConfigCommand}" />
       </Grid>
-      <Button Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-              Content="{DynamicResource Loc.Settings.ImportSettings}" Command="{Binding Appearance.ImportAllConfigCommand}" />
       <TextBlock Text="{Binding Appearance.SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
                  IsVisible="{Binding Appearance.SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>

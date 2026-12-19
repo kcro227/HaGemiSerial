@@ -65,11 +65,74 @@ git -C C:\DATA\Code\Rust\FeiyuSerial show 000f7f4d8c784bbcd6968aa0b461c8a9821718
 
 | 专项 | 参考输入与入口 | C# 修改起点与最小验收 |
 | --- | --- | --- |
-| 记录到文件 | `ui/core/record.js`、`record-rotate.js`、`src-tauri/src/recorder/`。对两个连接独立开始、暂停、停止 | C# `FilesView` 已有按活动会话启停、目录、格式、切片大小和写入字节控件；`SessionDocumentViewModel` 与 `SerialSession` 已支持开始/停止，没有单独的 `RecordingView` 或暂停记录操作。先对照参考端确认侧页归属，再验单会话文件字节、双会话隔离、暂停/恢复差异和轮转。 |
+| 记录到文件 | `ui/core/record.js`、`record-rotate.js`、`src-tauri/src/recorder/`。对两个连接独立开始、暂停、停止 | `FilesView` 顶部卡片绑定 `OpenedSessions` 中的各会话，配置区绑定 `SidebarSession`。启停、暂停、恢复、路径冲突及分卷见[记录到文件专项验证](#记录到文件专项验证)。 |
 | 接收区 | `ui/core/rx-render.js`、`rx-find.js`、`rx-scroll.js`、`rx-save.js`。同一批输入分别切 ASCII/HEX、查找和导出 | `App/Controls/VirtualTerminalControl.cs`、`App/Views/EditorGroupView.axaml.cs`。先做一个搜索词的命中与下一项，用给定输入核对选区与可见行。 |
-| 串口终端 | `ui/core/terminal.js`、`ui/core/send.js`。在 Mock 回环会话发送含 CR/LF、退格、光标移动、清屏、颜色和分屏控制序列的固定字节，另验证按键编码和发送归属 | 编辑组工具栏已有“终端”入口，但调用 `ShowTerminalModeUnavailableCommand` 后只显示未实现提示。当前 `VirtualTerminalControl` 按行绘制记录，`IsLineMode` 只控制行号栏/文本左边距。`Core/Formatting/AnsiParser.cs` 当前没有调用点，整个应用尚无 VT/ANSI 屏幕状态或终端输入路径。实现独立终端状态和 VT/ANSI 解析、键盘字节发送路径，并为控制序列提供测试后再接入入口。 |
+| 串口终端 | `ui/core/terminal.js`、`ui/core/send.js`。Mock 回环验证 CR/LF、退格、光标、清屏、颜色、分屏、按键及发送归属 | 工具栏 `ToggleTerminalModeCommand` 已接入会话独立屏幕和键盘输入。覆盖范围及待验项见[串口终端专项验证](#串口终端专项验证)。 |
 | 显示、语言 | `ui/core/display-helpers.js`、`i18n-bridge.js`、`ui/index.html`。以同一数据切换编码、关键词、语言 | C# 尚无单独的 `DisplayView`。ASCII/HEX 切换在编辑组接收工具栏，关键词规则在 `HighlightsView`，颜色和字体设置在 `SettingsView`。对照参考端确认侧页布局后，复用已有状态和绑定，补齐缺少的界面行为；分别验证 UI、接收显示效果和保存后回读。 |
 | 插件及其贡献项 | `ui/core/plugin-list.js`、`src-tauri/src/plugin/`、参考工程的内置插件。对一个已安装插件检查名称、版本、启用及贡献的侧页 | `App/Views/Sidebar/PluginsView.axaml`、`Views/Shell/ActivityBarView.axaml`。插件清单、嵌入的命令页、脚本运行时依次独立验收；现有 Protocols 中的编解码功能按真实插件输入另验。 |
+
+### 串口终端专项验证
+
+本专项在任务表中无独立编号。参考 FeiyuSerial 1.15.14 提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be` 的 `setTerminalMode`、`writeTerminalFrames`、`sendTerminalInput`、`localEchoText` 和 `sendTerminalBytes`。从 `MainWindow` 工具栏点击“终端”或“本地回显”，由 `SessionDocumentViewModel` 管理模式。键盘输入沿 `VirtualTerminalControl` → `EditorGroupView` → `SendRawTerminalBytesAsync` → `SerialSession` 发送。
+
+新增 [TerminalBehaviorTests.cs](../tests/HaGemiSerial.Tests/App/TerminalBehaviorTests.cs)。设备输入使用 `MOCK-LB` 和 `MOCK-B` 的纯回环，分帧模式为 `None`。指针和键盘走 Avalonia 无头窗口，解析器测试采用固定字节或字符串。
+
+| 输入 | 操作 | 期望 | 实际 |
+| --- | --- | --- | --- |
+| 普通日志 `old log`，终端 `prompt>` 和未完的 `ESC[2` | 退出终端，收普通数据，再进入并接收 `J` | 首次进入空屏，重入保留提示符，断开的序列不拼接 | 得到 `prompt>J`，无连接提示或历史 TX |
+| 拆包的中文与 `ESC[31m`，本地输入方向键、退格、Ctrl+C 和多行文本 | 在两次 RX 之间执行回显 | 本地退格擦字、方向键不移动光标、控制键可见，RX 保持完整 | 首行 `a中^CX`，X 为红色，第二行 `ab` |
+| `main>`、`?1049h`、清屏、页眉页脚、`2;4r`、CR/LF、退格和 ANSI 色 | 在第 2 至 4 行向上及反向滚动，然后 `?1049l` | 滚动局限于指定行，退出后恢复主屏 | 中间三行依次为 B、C、红色 D，反向滚动后页脚仍在，退出恢复 `main>` |
+| 7 行文本及两组光标保存和恢复序列，另在备用屏缩窗 | 缩至 5 行并继续输入 | 保留历史及底部命令行，主屏光标和颜色可恢复 | 末行 `cmd>abc`，备用屏退出后绿色 X 位于主屏第 7 行第 3 列 |
+| 暂停普通接收显示后进入终端，拖选 `ready` | Ctrl+C，切换到备用屏再返回，无选区再按 Ctrl+C | 复制时不写串口，换屏后清除选区，空选区发送中断 | 剪贴板为 `ready`，随后仅发 `03`。退出后恢复发送区及普通暂停状态 |
+| 上箭头、Ctrl+M/J、Shift+Tab、F1、中文及含 CRLF/LF 的粘贴 | 启用 `?1h`、`?2004h` 并比较 TX 字节 | 光标键随设备模式切换，粘贴统一回车且内容不能提前结束粘贴 | 上箭头分别为 `ESC[A`、`ESCOA`，中文 UTF-8，粘贴只有一对有效起止标记 |
+| 两个 Mock 标签和分栏，旧连接的粘贴请求 | 切回终端，分栏后右栏回车、左栏退格，另断开重连再提交旧请求 | 焦点对应接收目标，旧连接数据丢弃 | 右栏仅增加 `0D`，左栏仅增加 `08`。重连保留主屏，恢复可见光标和普通按键模式，未发送旧请求 |
+
+调试期间首次编译测试报 `CS0246`，补入 `FrameSlice` 所在的 `HaGemiSerial.Core.Sessions` 命名空间后复现三条失败用例。接入粘贴时 `EditorGroupView.axaml(207,55)` 报 `AVLN3000`，已恢复菜单的 `RoutedEventArgs` 入口。最终运行 `.\build\dev.ps1 -Action Build` 得到 0 警告、0 错误，`.\build\dev.ps1 -Action Test` 通过 142 项，失败 0 项，跳过 0 项。
+
+本卡为行为验证，未采集候选图和像素差异。未使用实体串口，未验收完整 xterm 指令集、宽字符列宽和缩窄时的长行重排。
+
+### 记录到文件专项验证
+
+2026-12-19 对照 FeiyuSerial 1.15.14 提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be` 的 `ui/core/record.js` 中的 `recStart`、`recStop`、`recordFallbackPath`，以及 `src-tauri/src/recorder/mod.rs` 中的 `Recorder::start`、`unique_record_path`、`set_paused` 和 `writer.rs` 中的 `derive_paths`、`writer_loop`。C# 入口为 `MainWindow` → `FilesView` → `ToggleDiskLoggingCommand` / `TogglePauseLoggingCommand` → `SerialSession` → `AsyncLogWriter`。全部使用隔离目录和 Mock，未连接实体设备。
+
+| 输入和操作 | 期望 | 实际 |
+| --- | --- | --- |
+| Avalonia 无头主窗口打开 MOCK-LB，点击记录卡片开始，回环发送 `UI`，用配置区的命令停止 | 同一会话启停，记录中锁定路径，停止解锁 | 路径编辑框依次可编辑、只读、可编辑，文本文件为 `UIUI`（TX 和 RX）。 |
+| MOCK-LB 与 MOCK-B 共用 `shared.log` 并勾选三种输出，分别发送 A1、B1，A 暂停时回环 SKIP，恢复后发 A2，停 A 后 B 发 B2 | 三种输出都隔离，暂停只跳过 A 的字节 | 修改前第二个会话仍指向原文件。修改后文本文件分别为 `shared.log` 和 `shared-MOCK-B.log`，文本与原始流分别为 `A1A1A2A2`、`B1B1B2B2`。A 跳过 8 字节，B 跳过 0 字节。 |
+| 保存已有原始流 `KEEP`，将同名文本目标设为目录，再用普通文件占用备用目录位置复试 | 全部目标打开后才报告成功，保留已有原始流，失败时可重试 | 修改前未触发备用路径。修改后第一次在当前数据目录的 `record` 子目录写入 `okok`，原文件仍为 `KEEP`。两处都失败时从未发布记录中状态，原始文件可独占打开并可重试。 |
+| 并发打开大小写及相对段不同的同名路径，预先保存同名候选文件。另设每卷 2 字节，让其他会话占用第二卷，连续发送 AB、CD 后立即停止 | 已使用的名称和自动派生时遇到的既有文件均受保护，停止后能定位末卷 | 同名候选仍为 `KEEP`，新文件增加 `-2`。首卷为 AB，末卷 `run.002-MOCK-LB.raw` 为 CD，其他会话未被停止。 |
+| Mock 驱动在关闭请求后延迟返回完整的 `LAST\n` | 已收到的末帧写入日志，关闭期间不触发自动应答 | 修改前收到 5 字节但文件为空，修改后文件包含全部 5 字节，订阅回调次数为 0。 |
+
+回归入口为 [RecordingSessionTests](../tests/HaGemiSerial.Tests/App/RecordingSessionTests.cs)、[AsyncLogWriterTests](../tests/HaGemiSerial.Tests/Logging/AsyncLogWriterTests.cs) 和 [HighThroughputStressTests](../tests/HaGemiSerial.Tests/Benchmarks/HighThroughputStressTests.cs)。`build/dev.ps1 -Action Build` 通过，0 警告、0 错误。`build/dev.ps1 -Action Test` 最终连续两次 135/135 通过。此前一次未开写盘的 10 MB/s 视口测试丢 15 批、20 帧，单独复测及最终两轮全量未再出现。写盘专项复测 1.99 MB/s，接收 3,161,576 字节，落盘 3,161,555 字节，接收丢帧、日志丢块均为 0。差额 21 字节在换行模式的一条未成帧末行范围内。
+
+边界包括同进程按规范化路径防冲突，跨进程或经硬链接访问同一文件时仍应选用独立路径。换行模式只记录已成帧数据，需要保留任意结尾字节时使用原始流分帧。实体 USB-CDC 设备、屏幕显示内容逐行对照和 HEX 排版仍待单独验证。本轮为行为验证，无候选图或像素差异判定。
+
+### G · 波形提取和外观设置
+
+| 卡号 | 入口、输入和操作 | 期望与实际 |
+| --- | --- | --- |
+| G1 | 参考提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be`；参考数字模板 `ui/lib/template.js` 的 `applyTemplate`，主题/表单 CSS 选择器 `:root`、`.field`、`select`（`ui/styles.css`）。C# 正常入口 `PlotExtractorViewModel` → `PlotExtractorEngine` → `PlotDataBuffer` → `SerialPlotterControl`；外观从 `AppearanceSettingsViewModel` 绑定设置页。输入为 `V=3.30 I=0.10; V=3.31 I=0.11; V=3.32 I=0.12`、不等间隔时间戳、1920×1080 裁剪几何测试、主题色 `#FFB347`。 | 命名/编号正则及无捕获组对一行内全部匹配逐项提取；样本序号/相对时间/本地绝对时间轴刻度、缩放和平移一致，时间轴抽稀按时间桶保留峰谷；自动跟随窗口限制最近点且不丢历史，“显示全部”覆盖完整历史，“跟随最新”维持当前窗口跨度，修改窗口点数会切回对应的最近点视图；同一输入行跨通道时间一致；稀疏时间窗仍将相邻折线纳入自动 Y 量程，拒绝第 9 个通道不触发无效重绘；固定比例裁剪锚点和边界正确；切换 X 视窗后立即操作 Y 轴采用当前 X 视窗量程；主题 HEX 色块与输入值一致。实现于 `PlotExtractorRegressionTests`、`WaveformWorkspaceTests`；构建及测试状态见 `.shots/continued-verification/optimization-report.md`。候选图 `.shots/continued-verification/settings-custom-colors.png`、`.shots/continued-verification/waveform-time-axis.png`。设置色块截图重复采集为 1280×800、1,024,000 像素 `IDENTICAL`；波形重复采集图 1280×800，比较为 `DIFFERENT` 677/1,024,000 像素（0.066113%），最大通道差值 124，边界 `(413, 77, 608, 107)`，差异位于活动 Mock 连接的动态时间显示。波形图使用 `MOCK-LB`，完整对照 FeiyuSerial 波形区域和真实设备行为仍待单独验收。 |
+| G2 | 设置侧栏“窗口材质”；沿 `AppearanceSettingsViewModel.SelectedBackdropMode` → `AppSettings.BackdropMode` → `ThemeService.ApplyTheme/ApplyBackdrop`。参考端无 LiquidGlass 等效控件；输入为隔离配置、固定端口枚举，设置深色主题并选择 `LiquidGlass`。 | Acrylic 系统背景回退上增加液态玻璃专属渐变反光、边缘高光和层次阴影；键盘切换材质循环包含 LiquidGlass，Mica/Acrylic/Solid 数值及旧配置语义保持不变。截图 `.shots/continued-verification/liquid-final.png`，1280×800、1 倍缩放；前后对照 `.shots/continued-verification/liquid-compare.txt`：981,720/1,024,000 像素不同，边界 `(1, 1, 1279, 799)`，作为设计效果不做参考端逐像素判定。构建 0 警告/错误；测试 125/125 通过。边界：Win32/Avalonia 无可用系统亚克力时按已有 backdrop 回退，仍渲染应用内渐变表面。 |
+
+### G2 液态玻璃效果优化
+
+参考 FeiyuSerial 1.15.14 提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be`，表单与主题参考 `ui/styles.css` 的 `:root`、`.field` 和 `select`。参考端没有同类液态玻璃材质。本次按用户要求设计，使用同一 C# 应用改动前后的整窗 RGBA 对照。仅普通深色对照场景要求像素一致。
+
+普通入口为设置 → 外观与材质 → 主题方案中的 `iOS Liquid Glass Dark` 或 `iOS Liquid Glass Light`，也可在窗口材质中选择 `LiquidGlass`。启用深色模式时选择浅色预设仍按既有规则转到深色。调用链为 `SettingsView` → `AppearanceSettingsViewModel` → `ThemeService.ApplyTheme` / `ApplyBackdrop` → `MainWindow` 及其子视图。改动涉及 `App.axaml` 和后台、`AppStyles.axaml`、上述视图模型与主题服务、`MainWindow.axaml`、`ActivityBarView.axaml`、`DraftConnectionView.axaml`、`EditorGroupView.axaml`、`LiquidGlassArtwork.cs`、`LiquidGlassLens.cs`、`VisualVerificationOptions.cs` 和 [LiquidGlassTests.cs](../tests/HaGemiSerial.Tests/App/LiquidGlassTests.cs)。
+
+使用独立配置、`docs/golden/ports.json`、简体中文、1280×800、缩放 1。截图参数为 `--capture-scene` 加下表场景名、`--capture-ports docs/golden/ports.json`、`--capture-output` 加候选图路径。原图、候选图、整图差异和比较器原始输出在 `.shots/g2-liquid-glass/`，文件名前缀分别为 `before-`、`after-`、`diff-` 和 `compare-`。
+
+| 输入及操作 | 期望 | 实际与整图比较输出 |
+| --- | --- | --- |
+| `liquid-dark-draft` 选择深色玻璃并打开草稿 | 玻璃面板透出冷色背景，控件边缘完整 | 深蓝和紫色曲面，背景在卡内柔化，两个短下拉框圆角完整。`DIFFERENT 1,017,718/1,024,000 pixels (99.386523%); max channel delta=247; bounds=(1, 1, 1279, 799)` |
+| `liquid-light-draft` 关闭深色模式，选浅色玻璃并打开草稿 | 浅色底、深色字，卡片边缘有层次 | 青蓝与淡紫背景，边缘高光和阴影可见。`DIFFERENT 1,017,968/1,024,000 pixels (99.410938%); max channel delta=255; bounds=(1, 1, 1279, 799)` |
+| `liquid-terminal` 深色玻璃连接 `MOCK-LB`，进入终端并回环发送带颜色的状态行 | 字符清晰，终端内高光限于边缘 | 绿色 OK、串口参数和提示符正常。`DIFFERENT 1,009,366/1,024,000 pixels (98.570898%); max channel delta=212; bounds=(1, 1, 1279, 799)` |
+| `liquid-glass-settings` 在普通深色预设下单独切换窗口材质 | 无需更换预设即可使用玻璃 | 材质生效，预设仍为 VS Code Dark+，玻璃预览色块已更新。`DIFFERENT 988,861/1,024,000 pixels (96.568457%); max channel delta=203; bounds=(1, 1, 1279, 799)` |
+| `dark-draft` 保留普通深色并打开草稿 | 普通主题外观保持原样 | 修复内边距样式优先级引起的 70 个差异像素后，`IDENTICAL 1280x800; 1,024,000 pixels compared` |
+
+首次 Debug 构建因已有进程锁定应用文件报 `MSB3027`，临时用独立输出目录验证。开发中 `CS1061` 指出 `Point` 无 `Length`，已改为比较两轴位移。最终仓库根目录 `.\build\dev.ps1 -Action Build` 0 警告、0 错误，`.\build\dev.ps1 -Action Test` 144 项全部通过。无头窗口实际点击草稿按钮连接 Mock，并验证切换材质及深浅主题、复用背景、恢复普通样式和配置读写。
+
+风险复查覆盖 Avalonia 12 的命中测试、指针路由、窗口尺寸事件及位图生命周期。装饰层不接收点击，移出视觉树时解除订阅。每套主题首次生成内置背景与低分辨率模糊缓存，窗口退出释放。自定义图片沿用原有裁剪、缩放和模糊，只有内置背景使用折射采样。未改变串口传输、USB-CDC、记录队列或日志写盘。尚未在实体设备、多种 DPI 与不同 GPU 上实测帧耗时。
 
 ## 交付记录
 

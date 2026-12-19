@@ -31,6 +31,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     private readonly SessionDependencies _deps;
     private readonly Lazy<SerialSession> _session;
     private int _disposed;
+    private bool _isConnectionTransitioning;
 
     public static string[] BaudRatePresets { get; } =
     [
@@ -218,11 +219,16 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     [ObservableProperty] private bool _riHigh;
 
     // Framing
-    [ObservableProperty] private FramingMode _framingMode;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTimeoutFraming), nameof(IsFixedLengthFraming), nameof(IsDelimiterFraming))]
+    private FramingMode _framingMode;
     [ObservableProperty] private int _framingTimeoutMs;
     [ObservableProperty] private int _framingFixedLength;
     [ObservableProperty] private string _framingHeaderHex;
     [ObservableProperty] private string _framingFooterHex;
+
+    public bool IsTimeoutFraming => FramingMode == FramingMode.Timeout;
+    public bool IsFixedLengthFraming => FramingMode == FramingMode.FixedLength;
+    public bool IsDelimiterFraming => FramingMode == FramingMode.Delimiter;
 
     // Accordion Right-Side Summaries
     [ObservableProperty] private string _portSummary = string.Empty;
@@ -337,6 +343,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         IsHexDisplay = profile.Hex;
         IsLineMode = profile.LineMode;
         if (IsMockPort && profile.MockPreset is { } preset) MockPreset = preset;
+        if (profile.Recording is not null) ApplyRecordingOptions(profile.Recording);
     }
 
     partial void OnTerminalFontSizeOverrideChanged(double? value) => SettingsModified?.Invoke(this, EventArgs.Empty);
@@ -441,26 +448,30 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         catch { /* ignore disconnect race during pin toggle */ }
     }
 
-    private bool CanToggleConnection() => IsConnected || ConnectionState == SessionConnectionState.Reconnecting
-        || (SelectedPort is not null && (!IsCustomBaudSelected ||
-            (int.TryParse(CustomBaudText, CultureInfo.InvariantCulture, out var baud) && baud >= 110)));
+    private bool CanToggleConnection() => !_isConnectionTransitioning
+        && ConnectionState != SessionConnectionState.Connecting
+        && (IsConnected || ConnectionState == SessionConnectionState.Reconnecting
+            || (SelectedPort is not null && (!IsCustomBaudSelected ||
+                (int.TryParse(CustomBaudText, CultureInfo.InvariantCulture, out var baud) && baud >= 110))));
 
     [RelayCommand(CanExecute = nameof(CanToggleConnection))]
     public async Task ToggleConnectionAsync()
     {
         if (!CanToggleConnection()) return;
+        _isConnectionTransitioning = true;
+        ToggleConnectionCommand.NotifyCanExecuteChanged();
         ConnectionErrorText = string.Empty;
-        if (IsConnected || ConnectionState == SessionConnectionState.Reconnecting)
-        {
-            StopLoopSend();
-            CancelFileTransfer();
-            await Session.DisconnectAsync();
-            UpdateConnectionState(Session.State);
-            return;
-        }
-
         try
         {
+            if (IsConnected || ConnectionState == SessionConnectionState.Reconnecting)
+            {
+                StopLoopSend();
+                CancelFileTransfer();
+                await Session.DisconnectAsync();
+                UpdateConnectionState(Session.State);
+                return;
+            }
+
             ApplyFramingLive();
             var settings = BuildCurrentSettings();
             await Session.ConnectAsync(settings);
@@ -475,6 +486,11 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         catch (Exception ex)
         {
             ConnectionErrorText = ex.Message;
+        }
+        finally
+        {
+            _isConnectionTransitioning = false;
+            ToggleConnectionCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -503,6 +519,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
         DroppedFrames = st.DroppedFrames;
         DurationText = IsConnected ? DisplayFormatters.FormatDuration(st.ConnectedDuration) : "—";
+        if (IsLogTransitioning) return;
         var wasLogging = IsLoggingToDisk;
         IsLoggingToDisk = st.IsLoggingToDisk;
         LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
@@ -510,6 +527,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         LogDurationText = DisplayFormatters.FormatDuration(st.LoggingDuration);
         if (st.IsLoggingToDisk)
         {
+            RefreshRecordingPaths();
             IsLoggingPaused = Session.IsLoggingPaused;
             LoggedSkippedBytesText = DisplayFormatters.FormatBytes(Session.LoggedSkippedBytes);
             LoggedDroppedChunks = Session.LoggedDroppedChunks;

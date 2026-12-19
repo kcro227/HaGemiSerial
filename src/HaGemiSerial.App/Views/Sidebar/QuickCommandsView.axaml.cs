@@ -54,6 +54,23 @@ public partial class QuickCommandsView : UserControl
         }
     }
 
+    private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && DataContext is QuickCommandsViewModel vm && !string.IsNullOrEmpty(vm.SearchQuery))
+        {
+            vm.SearchQuery = string.Empty;
+            e.Handled = true;
+        }
+    }
+
+    private void OnClearSearchClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is QuickCommandsViewModel vm)
+        {
+            vm.SearchQuery = string.Empty;
+        }
+    }
+
     private static bool IsInsideButton(Visual source, Visual stopAt)
     {
         for (Visual? cur = source; cur is not null && !ReferenceEquals(cur, stopAt); cur = cur.GetVisualParent())

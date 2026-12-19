@@ -21,4 +21,10 @@ internal static class HeadlessTest
         LazyThreadSafetyMode.ExecutionAndPublication);
 
     internal static void Run(Action test) => Session.Value.Dispatch(test, CancellationToken.None);
+
+    internal static Task RunAsync(Func<Task> test) => Session.Value.Dispatch<bool>(async () =>
+    {
+        await test();
+        return true;
+    }, CancellationToken.None);
 }

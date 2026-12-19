@@ -93,103 +93,109 @@ public sealed class Win32SerialTransport : ISerialTransport
                 }
             }
 
-            var devicePath = settings.PortName.StartsWith(@"\\.\", StringComparison.Ordinal)
-                ? settings.PortName
-                : $@"\\.\{settings.PortName}";
-
-            var handle = Kernel32Serial.CreateFile(
-                devicePath,
-                Kernel32Serial.GENERIC_READ | Kernel32Serial.GENERIC_WRITE,
-                0,
-                nint.Zero,
-                Kernel32Serial.OPEN_EXISTING,
-                Kernel32Serial.FILE_FLAG_OVERLAPPED,
-                nint.Zero);
-
-            if (handle == Kernel32Serial.INVALID_HANDLE_VALUE || handle == nint.Zero)
+            // Offload blocking Win32 kernel calls (CreateFile / SetCommState / PurgeComm / EscapeCommFunction)
+            // off the caller/UI thread so slow or stalled USB-CDC / Bluetooth / CH340 drivers never freeze the UI.
+            await Task.Run(() =>
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open serial port {settings.PortName}.");
-            }
+                cancellationToken.ThrowIfCancellationRequested();
 
-            nint readEv = nint.Zero;
-            nint writeEv = nint.Zero;
-            nint modemEv = nint.Zero;
-            nint stopEv = nint.Zero;
-            CancellationTokenSource? watchCts = null;
+                var devicePath = settings.PortName.StartsWith(@"\\.\", StringComparison.Ordinal)
+                    ? settings.PortName
+                    : $@"\\.\{settings.PortName}";
 
-            try
-            {
-                // Configure 256KB~1MB driver buffers for 2–12 Mbps burst stability
-                var rxBuf = (uint)Math.Clamp(settings.DriverReadBufferBytes, 256 * 1024, 4 * 1024 * 1024);
-                var txBuf = (uint)Math.Clamp(settings.DriverWriteBufferBytes, 64 * 1024, 2 * 1024 * 1024);
-                Kernel32Serial.SetupComm(handle, rxBuf, txBuf);
+                var handle = Kernel32Serial.CreateFile(
+                    devicePath,
+                    Kernel32Serial.GENERIC_READ | Kernel32Serial.GENERIC_WRITE,
+                    0,
+                    nint.Zero,
+                    Kernel32Serial.OPEN_EXISTING,
+                    Kernel32Serial.FILE_FLAG_OVERLAPPED,
+                    nint.Zero);
 
-                ConfigureDcb(handle, settings);
-                ConfigureTimeouts(handle);
-
-                Kernel32Serial.PurgeComm(
-                    handle,
-                    Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR |
-                    Kernel32Serial.PURGE_RXABORT | Kernel32Serial.PURGE_TXABORT);
-
-                readEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-                writeEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-                modemEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-                stopEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
-
-                if (readEv == nint.Zero || writeEv == nint.Zero || modemEv == nint.Zero || stopEv == nint.Zero)
+                if (handle == Kernel32Serial.INVALID_HANDLE_VALUE || handle == nint.Zero)
                 {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to allocate Win32 overlapped event handles.");
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open serial port {settings.PortName}.");
                 }
 
-                // Apply initial DTR/RTS before publishing handle
-                Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
-                if (settings.FlowControl != SerialFlowControl.RtsCts)
-                {
-                    Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
-                }
+                nint readEv = nint.Zero;
+                nint writeEv = nint.Zero;
+                nint modemEv = nint.Zero;
+                nint stopEv = nint.Zero;
+                CancellationTokenSource? watchCts = null;
 
-                watchCts = new CancellationTokenSource();
-                var watchCt = watchCts.Token;
-
-                using (_handleLock.EnterScope())
-                {
-                    _handle = handle;
-                    _readEvent = readEv;
-                    _writeEvent = writeEv;
-                    _modemEvent = modemEv;
-                    _stopEvent = stopEv;
-                    _currentSettings = settings;
-                    _disconnectRaised = 0;
-                    _isOpen = true;
-                    _modemWatchCts = watchCts;
-                    _modemWatchTask = Task.Factory.StartNew(
-                        () => RunModemWatchLoop(handle, modemEv, stopEv, watchCt),
-                        CancellationToken.None,
-                        TaskCreationOptions.LongRunning,
-                        TaskScheduler.Default);
-                }
-
-                // Sample initial modem lines after handle is live; isolate subscriber exceptions
                 try
                 {
-                    RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+                    // Configure 256KB~1MB driver buffers for 2–12 Mbps burst stability
+                    var rxBuf = (uint)Math.Clamp(settings.DriverReadBufferBytes, 256 * 1024, 4 * 1024 * 1024);
+                    var txBuf = (uint)Math.Clamp(settings.DriverWriteBufferBytes, 64 * 1024, 2 * 1024 * 1024);
+                    Kernel32Serial.SetupComm(handle, rxBuf, txBuf);
+
+                    ConfigureDcb(handle, settings);
+                    ConfigureTimeouts(handle);
+
+                    Kernel32Serial.PurgeComm(
+                        handle,
+                        Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR |
+                        Kernel32Serial.PURGE_RXABORT | Kernel32Serial.PURGE_TXABORT);
+
+                    readEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                    writeEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                    modemEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+                    stopEv = Kernel32Serial.CreateEvent(nint.Zero, true, false, null);
+
+                    if (readEv == nint.Zero || writeEv == nint.Zero || modemEv == nint.Zero || stopEv == nint.Zero)
+                    {
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to allocate Win32 overlapped event handles.");
+                    }
+
+                    // Apply initial DTR/RTS and sample initial modem status BEFORE starting WaitCommEvent loop
+                    Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
+                    if (settings.FlowControl != SerialFlowControl.RtsCts)
+                    {
+                        Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                    }
+
+                    try
+                    {
+                        RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+                    }
+                    catch
+                    {
+                        // Do not fail open due to modem status query or subscriber callback faults
+                    }
+
+                    watchCts = new CancellationTokenSource();
+                    var watchCt = watchCts.Token;
+
+                    using (_handleLock.EnterScope())
+                    {
+                        _handle = handle;
+                        _readEvent = readEv;
+                        _writeEvent = writeEv;
+                        _modemEvent = modemEv;
+                        _stopEvent = stopEv;
+                        _currentSettings = settings;
+                        _disconnectRaised = 0;
+                        _isOpen = true;
+                        _modemWatchCts = watchCts;
+                        _modemWatchTask = Task.Factory.StartNew(
+                            () => RunModemWatchLoop(handle, modemEv, stopEv, watchCt),
+                            CancellationToken.None,
+                            TaskCreationOptions.LongRunning,
+                            TaskScheduler.Default);
+                    }
                 }
                 catch
                 {
-                    // Do not tear down an already-published open handle due to subscriber callback faults
+                    watchCts?.Dispose();
+                    CloseHandleIfValid(readEv);
+                    CloseHandleIfValid(writeEv);
+                    CloseHandleIfValid(modemEv);
+                    CloseHandleIfValid(stopEv);
+                    CloseHandleIfValid(handle);
+                    throw;
                 }
-            }
-            catch
-            {
-                watchCts?.Dispose();
-                CloseHandleIfValid(readEv);
-                CloseHandleIfValid(writeEv);
-                CloseHandleIfValid(modemEv);
-                CloseHandleIfValid(stopEv);
-                CloseHandleIfValid(handle);
-                throw;
-            }
+            }, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -257,8 +263,12 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         if (handleToClose != Kernel32Serial.INVALID_HANDLE_VALUE && handleToClose != nint.Zero)
         {
-            Kernel32Serial.SetCommMask(handleToClose, 0);
-            CancelAllIo(handleToClose);
+            // Offload SetCommMask / CancelIoEx so a stalled USB-CDC driver never blocks the UI thread on close.
+            await Task.Run(() =>
+            {
+                Kernel32Serial.SetCommMask(handleToClose, 0);
+                CancelAllIo(handleToClose);
+            }, CancellationToken.None).ConfigureAwait(false);
         }
 
         var watchDrained = true;
@@ -442,101 +452,103 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
-    public Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
-    {
-        if (!TryEnterControlIo(out var handle))
+    public Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
         {
-            return Task.CompletedTask;
-        }
-
-        try
-        {
-            if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
+            if (!TryEnterControlIo(out var handle))
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set DTR line.");
+                return;
             }
 
-            RefreshModemStatus(handle, enabled, PinStates.Rts);
-            return Task.CompletedTask;
-        }
-        finally
-        {
-            ExitIo();
-        }
-    }
-
-    public Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default)
-    {
-        if (!TryEnterControlIo(out var handle))
-        {
-            return Task.CompletedTask;
-        }
-
-        try
-        {
-            // Windows serial.sys rejects manual EscapeCommFunction(SETRTS/CLRRTS) under RTS_CONTROL_HANDSHAKE
-            if (_currentSettings.FlowControl == SerialFlowControl.RtsCts)
+            try
             {
-                return Task.CompletedTask;
+                if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set DTR line.");
+                }
+
+                RefreshModemStatus(handle, enabled, PinStates.Rts);
+            }
+            finally
+            {
+                ExitIo();
+            }
+        }, CancellationToken.None);
+
+    public Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            if (!TryEnterControlIo(out var handle))
+            {
+                return;
             }
 
-            if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
+            try
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set RTS line.");
+                // Windows serial.sys rejects manual EscapeCommFunction(SETRTS/CLRRTS) under RTS_CONTROL_HANDSHAKE
+                if (_currentSettings.FlowControl == SerialFlowControl.RtsCts)
+                {
+                    return;
+                }
+
+                if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set RTS line.");
+                }
+
+                RefreshModemStatus(handle, PinStates.Dtr, enabled);
+            }
+            finally
+            {
+                ExitIo();
+            }
+        }, CancellationToken.None);
+
+    public Task PurgeAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            if (!TryEnterControlIo(out var handle))
+            {
+                return;
             }
 
-            RefreshModemStatus(handle, PinStates.Dtr, enabled);
-            return Task.CompletedTask;
-        }
-        finally
-        {
-            ExitIo();
-        }
-    }
-
-    public Task PurgeAsync(CancellationToken cancellationToken = default)
-    {
-        if (!TryEnterControlIo(out var handle))
-        {
-            return Task.CompletedTask;
-        }
-
-        try
-        {
-            Kernel32Serial.PurgeComm(handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
-            return Task.CompletedTask;
-        }
-        finally
-        {
-            ExitIo();
-        }
-    }
+            try
+            {
+                Kernel32Serial.PurgeComm(handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
+            }
+            finally
+            {
+                ExitIo();
+            }
+        }, CancellationToken.None);
 
     public Task ReconfigureAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (!TryEnterControlIo(out var handle))
+        return Task.Run(() =>
         {
-            return Task.CompletedTask;
-        }
-
-        try
-        {
-            ConfigureDcb(handle, settings);
-            Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
-            if (settings.FlowControl != SerialFlowControl.RtsCts)
+            if (!TryEnterControlIo(out var handle))
             {
-                Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                return;
             }
 
-            _currentSettings = settings;
-            RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
-            return Task.CompletedTask;
-        }
-        finally
-        {
-            ExitIo();
-        }
+            try
+            {
+                ConfigureDcb(handle, settings);
+                Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
+                if (settings.FlowControl != SerialFlowControl.RtsCts)
+                {
+                    Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                }
+
+                _currentSettings = settings;
+                RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+            }
+            finally
+            {
+                ExitIo();
+            }
+        }, CancellationToken.None);
     }
 
     public async ValueTask DisposeAsync()

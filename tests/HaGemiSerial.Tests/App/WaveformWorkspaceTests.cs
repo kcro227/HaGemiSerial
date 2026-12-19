@@ -1,6 +1,8 @@
 using System.Text;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Media;
 using Avalonia.Threading;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
@@ -121,6 +123,293 @@ public sealed class WaveformWorkspaceTests
         Assert.Equal(1, waveform.PlotData.MaxSampleCount);
         Assert.True(waveform.PlotData.TryGetSample(0, 0, out var current));
         Assert.Equal(15, current);
+    }
+
+    [Fact]
+    public void PlotDataBuffer_PreservesActualReceiveTimePerChannelSample()
+    {
+        var buffer = new PlotDataBuffer();
+        var first = DateTimeOffset.UtcNow.AddSeconds(-2);
+        var second = first.AddMilliseconds(125);
+        buffer.FeedBatch([("V", 3.3), ("A", 0.1)], first);
+        buffer.FeedBatch([("V", 3.4), ("A", 0.2)], second);
+        Assert.True(buffer.TryGetTimestamp(0, 0, out var firstVoltageTime));
+        Assert.True(buffer.TryGetTimestamp(1, 1, out var secondCurrentTime));
+        Assert.Equal(first, firstVoltageTime);
+        Assert.Equal(second, secondCurrentTime);
+    }
+
+    [Fact]
+    public void TimestampAxis_UsesElapsedTimeInsteadOfUniformSampleSpacing()
+    {
+        var buffer = new PlotDataBuffer();
+        var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+        buffer.FeedBatch([("V", 1.0)], start);
+        buffer.FeedBatch([("V", 2.0)], start.AddSeconds(1));
+        buffer.FeedBatch([("V", 3.0)], start.AddSeconds(9));
+
+        var series = new List<ReusablePlotSeries>();
+        buffer.SnapshotViewport(series, 0, 2, 64, out _, out _, out _);
+        Assert.Equal(3, series[0].Count);
+        Assert.Equal(start.UtcTicks, series[0].TimestampBuffer[0]);
+        Assert.Equal(start.AddSeconds(1).UtcTicks, series[0].TimestampBuffer[1]);
+        Assert.Equal(start.AddSeconds(9).UtcTicks, series[0].TimestampBuffer[2]);
+        Assert.Equal(2, buffer.FindNearestSampleByTimestamp(0, start.AddSeconds(8).UtcTicks));
+        Assert.Equal(1, buffer.FindNearestSampleByTimestamp(0, start.AddSeconds(0.6).UtcTicks));
+    }
+
+    [Fact]
+    public void TimestampViewportBetweenSparseSamplesRetainsLineAndAutoRangeValues()
+    {
+        var buffer = new PlotDataBuffer();
+        var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+        buffer.FeedBatch([("V", 10)], start);
+        buffer.FeedBatch([("V", 20)], start.AddSeconds(10));
+
+        var series = new List<ReusablePlotSeries>();
+        var channels = buffer.SnapshotViewport(series,
+            TimeSpan.TicksPerSecond * 4,
+            TimeSpan.TicksPerSecond * 6,
+            64,
+            out _, out var min, out var max,
+            start.UtcTicks);
+
+        Assert.Equal(1, channels);
+        Assert.Equal(2, series[0].Count);
+        Assert.Equal(10, min);
+        Assert.Equal(20, max);
+    }
+
+    [Fact]
+    public void TimestampViewportDecimationDistributesBucketsByElapsedTime()
+    {
+        var buffer = new PlotDataBuffer();
+        var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+        for (var index = 0; index < 1000; index++)
+        {
+            buffer.FeedBatch([("V", Math.Sin(index * 0.1))], start.AddMilliseconds(index));
+        }
+        for (var index = 0; index < 200; index++)
+        {
+            buffer.FeedBatch([("V", index)], start.AddMilliseconds(1000 + index * 10_000));
+        }
+
+        var axis = buffer.GetAxisRange(0, timeAxis: true);
+        var series = new List<ReusablePlotSeries>();
+        buffer.SnapshotViewport(series, 0, axis.End, 64, out _, out _, out _, axis.Origin);
+
+        Assert.True(series[0].IsDecimated);
+        var clusteredSamples = Enumerable.Range(0, series[0].Count)
+            .Count(index => series[0].TimestampBuffer[index] < start.AddSeconds(1).UtcTicks);
+        Assert.InRange(clusteredSamples, 1, 2);
+    }
+
+    [Fact]
+    public void RejectedOverLimitChannelDoesNotInvalidateWaveformSnapshot()
+    {
+        var buffer = new PlotDataBuffer();
+        var points = Enumerable.Range(1, PlotDataBuffer.MaxChannels)
+            .Select(index => ($"CH{index}", (double)index))
+            .ToArray();
+        buffer.FeedBatch(points);
+        var version = buffer.Version;
+
+        buffer.FeedNamedValue("CH9", 9);
+
+        Assert.Equal(PlotDataBuffer.MaxChannels, buffer.ChannelCount);
+        Assert.Equal(version, buffer.Version);
+    }
+
+    [Fact]
+    public void TimestampAxisFormatsLocalAbsoluteAndRelativeTicks()
+    {
+        HeadlessTest.Run(() =>
+        {
+            var buffer = new PlotDataBuffer();
+            var origin = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+            buffer.FeedBatch([("V", 3.3)], origin);
+            buffer.FeedBatch([("V", 3.4)], origin.AddMilliseconds(1500));
+
+            var plotter = new SerialPlotterControl { XAxisMode = "Timestamp" };
+            plotter.Attach(buffer);
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(origin.ToLocalTime().ToString("MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture),
+                plotter.FormatTimestampTick(origin.UtcTicks));
+
+            plotter.XAxisMode = "RelativeTime";
+            RenderControl(plotter, 600, 300);
+            Assert.Equal("1.5s", plotter.FormatTimestampTick(origin.AddMilliseconds(1500).UtcTicks));
+        });
+    }
+
+    [Fact]
+    public void TextLineChannelsShareOneMonotonicTimestamp()
+    {
+        var buffer = new PlotDataBuffer();
+        Assert.Equal(2, buffer.FeedTextLine("VOLT=3.3 CURR=0.25"));
+        Assert.True(buffer.TryGetTimestamp(0, 0, out var voltageTime));
+        Assert.True(buffer.TryGetTimestamp(1, 0, out var currentTime));
+        Assert.Equal(voltageTime, currentTime);
+
+        buffer.FeedBatch([("VOLT", 3.4)], voltageTime.AddSeconds(-1));
+        var updatedAxis = buffer.GetAxisRange(600, true);
+        Assert.Equal(voltageTime.UtcTicks, updatedAxis.End + updatedAxis.Origin);
+    }
+
+    [Fact]
+    public void MaxPointsLimitsLiveWindowAndTimeAxisZoomUsesElapsedTicks()
+    {
+        HeadlessTest.Run(() =>
+        {
+            var buffer = new PlotDataBuffer();
+            var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+            buffer.FeedBatch([("V", 1.0)], start);
+            buffer.FeedBatch([("V", 2.0)], start.AddSeconds(1));
+            buffer.FeedBatch([("V", 3.0)], start.AddSeconds(9));
+
+            var plotter = new SerialPlotterControl { MaxPoints = 2, XAxisMode = "RelativeTime" };
+            plotter.Attach(buffer);
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(TimeSpan.TicksPerSecond, plotter.ViewXStart, 0);
+            Assert.Equal(9 * TimeSpan.TicksPerSecond, plotter.ViewXEnd, 0);
+
+            plotter.ZoomAt(0.5, 0.5, 0.5, zoomX: true, zoomY: false);
+            RenderControl(plotter, 600, 300);
+            var zoomedSpan = plotter.ViewXEnd - plotter.ViewXStart;
+            Assert.InRange(zoomedSpan, 4 * TimeSpan.TicksPerSecond - 1, 4 * TimeSpan.TicksPerSecond + 1);
+
+            var beforePan = plotter.ViewXStart;
+            plotter.PanBy(0.25, 0, panX: true, panY: false);
+            RenderControl(plotter, 600, 300);
+            Assert.True(plotter.ViewXStart < beforePan);
+        });
+    }
+
+    [Fact]
+    public void FitAllShowsHistoryAndFollowLatestPreservesZoomSpan()
+    {
+        HeadlessTest.Run(() =>
+        {
+            var buffer = new PlotDataBuffer();
+            var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+            for (var index = 0; index < 120; index++)
+                buffer.FeedBatch([("V", index)], start.AddMilliseconds(index * 100));
+
+            var plotter = new SerialPlotterControl { MaxPoints = 20, XAxisMode = "Samples" };
+            plotter.Attach(buffer);
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(100, plotter.ViewXStart, 6);
+            Assert.Equal(119, plotter.ViewXEnd, 6);
+
+            plotter.ResetView();
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(0, plotter.ViewXStart, 6);
+            Assert.Equal(119, plotter.ViewXEnd, 6);
+
+            plotter.MaxPoints = 10;
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(110, plotter.ViewXStart, 6);
+            Assert.Equal(119, plotter.ViewXEnd, 6);
+
+            plotter.MaxPoints = 20;
+            RenderControl(plotter, 600, 300);
+
+            plotter.ZoomAt(0.5, 0.5, 0.5, zoomX: true, zoomY: false);
+            RenderControl(plotter, 600, 300);
+            var span = plotter.ViewXEnd - plotter.ViewXStart;
+            plotter.FollowLatest();
+            buffer.FeedBatch([("V", 120)], start.AddMilliseconds(12_000));
+            plotter.Refresh(force: true);
+            RenderControl(plotter, 600, 300);
+            Assert.Equal(span, plotter.ViewXEnd - plotter.ViewXStart, 6);
+            Assert.Equal(120, plotter.ViewXEnd, 6);
+        });
+    }
+
+    [Fact]
+    public void YAxisGestureUsesPendingXViewportBeforeNextRender()
+    {
+        HeadlessTest.Run(() =>
+        {
+            var buffer = new PlotDataBuffer();
+            var start = new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
+            for (var index = 0; index < 100; index++)
+                buffer.FeedBatch([("V", index < 50 ? 0 : 100)], start.AddMilliseconds(index * 10));
+
+            var plotter = new SerialPlotterControl { MaxPoints = 100, XAxisMode = "Samples" };
+            plotter.Attach(buffer);
+            RenderControl(plotter, 600, 300);
+            plotter.ZoomAt(1, 0.5, 0.25, zoomX: true, zoomY: false);
+            plotter.ZoomAt(0.5, 0.5, 0.5, zoomX: false, zoomY: true);
+            RenderControl(plotter, 600, 300);
+            Assert.InRange(plotter.ViewYMin, 99, 100);
+            Assert.InRange(plotter.ViewYMax, 100, 101);
+        });
+    }
+
+    [Fact]
+    public void FixedAspectCropFitsBoundsAndKeepsOppositeCornerAnchored()
+    {
+        var imageSize = new PixelSize(1920, 1080);
+        var centered = CropGeometry.Centered("16:9", imageSize);
+        Assert.Equal(1, centered.Height, 6);
+        Assert.InRange(centered.X, 0, 1);
+        Assert.Equal(0, centered.Y, 6);
+        Assert.Equal(16.0 / 9, centered.Width * imageSize.Width / (centered.Height * imageSize.Height), 6);
+
+        var resized = CropGeometry.Resize(new Point(0.8, 0.75), left: true, top: true,
+            width: 0.45, height: 0.3, "16:9", imageSize);
+        Assert.Equal(0.8, resized.Right, 6);
+        Assert.Equal(0.75, resized.Bottom, 6);
+        Assert.Equal(16.0 / 9, resized.Width * imageSize.Width / (resized.Height * imageSize.Height), 6);
+
+        var anchoredCases = new[]
+        {
+            (new Point(0.2, 0.3), false, false, new Rect(0.2, 0.3, 0.35, 0.2)),
+            (new Point(0.8, 0.3), true, false, new Rect(0.45, 0.3, 0.35, 0.2)),
+            (new Point(0.2, 0.8), false, true, new Rect(0.2, 0.6, 0.35, 0.2)),
+            (new Point(0.8, 0.8), true, true, new Rect(0.45, 0.6, 0.35, 0.2)),
+        };
+        foreach (var (anchor, left, top, expected) in anchoredCases)
+        {
+            var crop = CropGeometry.Resize(anchor, left, top, expected.Width, expected.Height, "Free", imageSize);
+            Assert.Equal(expected.X, crop.X, 6);
+            Assert.Equal(expected.Y, crop.Y, 6);
+            Assert.Equal(expected.Width, crop.Width, 6);
+            Assert.Equal(expected.Height, crop.Height, 6);
+        }
+
+        var atEdges = CropGeometry.Resize(new Point(1, 1), left: true, top: true,
+            width: 0.5, height: 0.4, "16:9", imageSize);
+        Assert.Equal(1, atEdges.Right, 6);
+        Assert.Equal(1, atEdges.Bottom, 6);
+    }
+
+    [Fact]
+    public void CustomThemePreviewBrush_ReflectsConfiguredHexColors()
+    {
+        var preset = ThemeService.FromCustomTheme(new HaGemiSerial.Core.Configuration.CustomThemeDefinition
+        {
+            Name = "PreviewTest",
+            EditorHex = "#123456",
+            SidebarHex = "#234567",
+            AccentHex = "#345678",
+        });
+
+        Assert.Equal(Color.Parse("#123456"), Assert.IsType<SolidColorBrush>(preset.PreviewBackgroundBrush).Color);
+        Assert.Equal(Color.Parse("#234567"), Assert.IsType<SolidColorBrush>(preset.PreviewSidebarBrush).Color);
+        Assert.Equal(Color.Parse("#345678"), Assert.IsType<SolidColorBrush>(preset.PreviewAccentBrush).Color);
+    }
+
+    [Fact]
+    public void XAxisMode_IsPersistedWithExtractorSettings()
+    {
+        using var waveform = new WaveformDocumentViewModel(1, new() { XAxisMode = "Timestamp" },
+            static () => { }, static _ => { }, static source => source, "mock-a");
+        Assert.Equal("Timestamp", waveform.Extractor.XAxisMode);
+        var serialized = System.Text.Json.JsonSerializer.Serialize(waveform.Extractor.BuildConfig());
+        var restored = System.Text.Json.JsonSerializer.Deserialize<PlotExtractorConfig>(serialized);
+        Assert.Equal("Timestamp", restored?.XAxisMode);
     }
 
     [Fact]

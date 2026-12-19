@@ -16,17 +16,11 @@ public sealed class ImageCropPickerControl : Control
     public static readonly StyledProperty<Bitmap?> SourceImageProperty =
         AvaloniaProperty.Register<ImageCropPickerControl, Bitmap?>(nameof(SourceImage));
 
-    public static readonly StyledProperty<double> CropXProperty =
-        AvaloniaProperty.Register<ImageCropPickerControl, double>(nameof(CropX), 0.0, defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
+    public static readonly StyledProperty<Rect> CropProperty =
+        AvaloniaProperty.Register<ImageCropPickerControl, Rect>(nameof(Crop), new Rect(0, 0, 1, 1), defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
 
-    public static readonly StyledProperty<double> CropYProperty =
-        AvaloniaProperty.Register<ImageCropPickerControl, double>(nameof(CropY), 0.0, defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
-
-    public static readonly StyledProperty<double> CropWProperty =
-        AvaloniaProperty.Register<ImageCropPickerControl, double>(nameof(CropW), 1.0, defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
-
-    public static readonly StyledProperty<double> CropHProperty =
-        AvaloniaProperty.Register<ImageCropPickerControl, double>(nameof(CropH), 1.0, defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
+    public static readonly StyledProperty<string> AspectRatioProperty =
+        AvaloniaProperty.Register<ImageCropPickerControl, string>(nameof(AspectRatio), "Free");
 
     private static readonly IBrush ScrimBrush = new SolidColorBrush(Color.FromArgb(148, 0, 0, 0));
     private static readonly IBrush HandleFillBrush = Brushes.White;
@@ -38,19 +32,19 @@ public sealed class ImageCropPickerControl : Control
     private static readonly Cursor CursorNwSe = new(StandardCursorType.TopLeftCorner);
     private static readonly Cursor CursorNeSw = new(StandardCursorType.TopRightCorner);
 
-    private const double MinNormSize = 0.08;
     private const double HandleHitRadius = 9.0;
 
     private enum DragMode { None, Move, ResizeNW, ResizeNE, ResizeSW, ResizeSE, DrawNew }
 
     private DragMode _dragMode;
     private Point _dragStartNorm;
-    private double _origX, _origY, _origW, _origH;
+    private Rect _original;
+    private Rect _preview;
 
     static ImageCropPickerControl()
     {
         AffectsRender<ImageCropPickerControl>(
-            SourceImageProperty, CropXProperty, CropYProperty, CropWProperty, CropHProperty);
+            SourceImageProperty, CropProperty, AspectRatioProperty);
     }
 
     public ImageCropPickerControl()
@@ -64,28 +58,16 @@ public sealed class ImageCropPickerControl : Control
         set => SetValue(SourceImageProperty, value);
     }
 
-    public double CropX
+    public Rect Crop
     {
-        get => GetValue(CropXProperty);
-        set => SetValue(CropXProperty, value);
+        get => GetValue(CropProperty);
+        set => SetValue(CropProperty, value);
     }
 
-    public double CropY
+    public string AspectRatio
     {
-        get => GetValue(CropYProperty);
-        set => SetValue(CropYProperty, value);
-    }
-
-    public double CropW
-    {
-        get => GetValue(CropWProperty);
-        set => SetValue(CropWProperty, value);
-    }
-
-    public double CropH
-    {
-        get => GetValue(CropHProperty);
-        set => SetValue(CropHProperty, value);
+        get => GetValue(AspectRatioProperty);
+        set => SetValue(AspectRatioProperty, value);
     }
 
     private Rect ComputeImageRect()
@@ -109,15 +91,9 @@ public sealed class ImageCropPickerControl : Control
 
     private Rect ComputeCropRectInControl(Rect imgRect)
     {
-        var cx = Math.Clamp(CropX, 0.0, 0.95);
-        var cy = Math.Clamp(CropY, 0.0, 0.95);
-        var cw = Math.Clamp(CropW <= 0 ? 1.0 : CropW, MinNormSize, 1.0 - cx);
-        var ch = Math.Clamp(CropH <= 0 ? 1.0 : CropH, MinNormSize, 1.0 - cy);
-        return new Rect(
-            imgRect.X + cx * imgRect.Width,
-            imgRect.Y + cy * imgRect.Height,
-            cw * imgRect.Width,
-            ch * imgRect.Height);
+        var region = _dragMode == DragMode.None ? Crop : _preview;
+        return new Rect(imgRect.X + region.X * imgRect.Width, imgRect.Y + region.Y * imgRect.Height,
+            region.Width * imgRect.Width, region.Height * imgRect.Height);
     }
 
     public override void Render(DrawingContext context)
@@ -192,7 +168,7 @@ public sealed class ImageCropPickerControl : Control
 
         if (e.ClickCount >= 2)
         {
-            SetCrop(0.0, 0.0, 1.0, 1.0);
+            SetCurrentValue(CropProperty, CropGeometry.Centered(AspectRatio, SourceImage?.PixelSize ?? default));
             e.Handled = true;
             return;
         }
@@ -201,12 +177,11 @@ public sealed class ImageCropPickerControl : Control
         if (imgRect.Width <= 1 || imgRect.Height <= 1) return;
 
         var pos = e.GetPosition(this);
-        _dragMode = HitTestDragMode(pos, imgRect);
+        var mode = HitTestDragMode(pos, imgRect);
+        if (mode == DragMode.DrawNew && !imgRect.Contains(pos)) return;
+        _dragMode = mode;
         _dragStartNorm = ToNorm(pos, imgRect);
-        _origX = Math.Clamp(CropX, 0.0, 0.95);
-        _origY = Math.Clamp(CropY, 0.0, 0.95);
-        _origW = Math.Clamp(CropW <= 0 ? 1.0 : CropW, MinNormSize, 1.0 - _origX);
-        _origH = Math.Clamp(CropH <= 0 ? 1.0 : CropH, MinNormSize, 1.0 - _origY);
+        _preview = _original = Crop;
         e.Pointer.Capture(this);
         e.Handled = true;
     }
@@ -233,58 +208,22 @@ public sealed class ImageCropPickerControl : Control
         var cur = ToNorm(pos, imgRect);
         var dx = cur.X - _dragStartNorm.X;
         var dy = cur.Y - _dragStartNorm.Y;
-        var origRight = _origX + _origW;
-        var origBottom = _origY + _origH;
-
-        switch (_dragMode)
+        if (_dragMode == DragMode.Move)
         {
-            case DragMode.Move:
-            {
-                var nx = Math.Clamp(_origX + dx, 0.0, 1.0 - _origW);
-                var ny = Math.Clamp(_origY + dy, 0.0, 1.0 - _origH);
-                SetCrop(nx, ny, _origW, _origH);
-                break;
-            }
-            case DragMode.ResizeNW:
-            {
-                var nx = Math.Clamp(_origX + dx, 0.0, origRight - MinNormSize);
-                var ny = Math.Clamp(_origY + dy, 0.0, origBottom - MinNormSize);
-                SetCrop(nx, ny, origRight - nx, origBottom - ny);
-                break;
-            }
-            case DragMode.ResizeNE:
-            {
-                var right = Math.Clamp(origRight + dx, _origX + MinNormSize, 1.0);
-                var ny = Math.Clamp(_origY + dy, 0.0, origBottom - MinNormSize);
-                SetCrop(_origX, ny, right - _origX, origBottom - ny);
-                break;
-            }
-            case DragMode.ResizeSW:
-            {
-                var nx = Math.Clamp(_origX + dx, 0.0, origRight - MinNormSize);
-                var bottom = Math.Clamp(origBottom + dy, _origY + MinNormSize, 1.0);
-                SetCrop(nx, _origY, origRight - nx, bottom - _origY);
-                break;
-            }
-            case DragMode.ResizeSE:
-            {
-                var right = Math.Clamp(origRight + dx, _origX + MinNormSize, 1.0);
-                var bottom = Math.Clamp(origBottom + dy, _origY + MinNormSize, 1.0);
-                SetCrop(_origX, _origY, right - _origX, bottom - _origY);
-                break;
-            }
-            case DragMode.DrawNew:
-            {
-                var left = Math.Min(_dragStartNorm.X, cur.X);
-                var top = Math.Min(_dragStartNorm.Y, cur.Y);
-                var w = Math.Max(MinNormSize, Math.Abs(cur.X - _dragStartNorm.X));
-                var h = Math.Max(MinNormSize, Math.Abs(cur.Y - _dragStartNorm.Y));
-                if (left + w > 1.0) left = 1.0 - w;
-                if (top + h > 1.0) top = 1.0 - h;
-                SetCrop(Math.Max(0.0, left), Math.Max(0.0, top), w, h);
-                break;
-            }
+            _preview = new Rect(Math.Clamp(_original.X + dx, 0, 1 - _original.Width),
+                Math.Clamp(_original.Y + dy, 0, 1 - _original.Height), _original.Width, _original.Height);
         }
+        else
+        {
+            var drawing = _dragMode == DragMode.DrawNew;
+            var left = drawing ? dx < 0 : _dragMode is DragMode.ResizeNW or DragMode.ResizeSW;
+            var top = drawing ? dy < 0 : _dragMode is DragMode.ResizeNW or DragMode.ResizeNE;
+            var anchor = drawing ? _dragStartNorm : new Point(left ? _original.Right : _original.Left, top ? _original.Bottom : _original.Top);
+            var width = (drawing ? 0 : _original.Width) + (left ? -dx : dx);
+            var height = (drawing ? 0 : _original.Height) + (top ? -dy : dy);
+            _preview = CropGeometry.Resize(anchor, left, top, width, height, AspectRatio, SourceImage?.PixelSize ?? default);
+        }
+        InvalidateVisual();
 
         e.Handled = true;
     }
@@ -295,6 +234,8 @@ public sealed class ImageCropPickerControl : Control
         if (_dragMode != DragMode.None)
         {
             _dragMode = DragMode.None;
+            SetCurrentValue(CropProperty, _preview);
+            InvalidateVisual();
             if (Equals(e.Pointer.Captured, this)) e.Pointer.Capture(null);
             e.Handled = true;
         }
@@ -304,13 +245,49 @@ public sealed class ImageCropPickerControl : Control
     {
         base.OnPointerCaptureLost(e);
         _dragMode = DragMode.None;
+        InvalidateVisual();
     }
 
-    private void SetCrop(double x, double y, double w, double h)
+}
+
+internal static class CropGeometry
+{
+    private static double Slope(string aspect, PixelSize size)
     {
-        CropX = Math.Round(Math.Clamp(x, 0.0, 0.95), 4);
-        CropY = Math.Round(Math.Clamp(y, 0.0, 0.95), 4);
-        CropW = Math.Round(Math.Clamp(w, MinNormSize, 1.0 - CropX), 4);
-        CropH = Math.Round(Math.Clamp(h, MinNormSize, 1.0 - CropY), 4);
+        var ratio = aspect switch { "1:1" => 1.0, "4:3" => 4.0 / 3, "16:9" => 16.0 / 9, _ => 0 };
+        return ratio > 0 && size.Width > 0 && size.Height > 0 ? size.Width / (size.Height * ratio) : 0;
+    }
+
+    internal static Rect Centered(string aspect, PixelSize size, Rect? within = null)
+    {
+        var region = within ?? new Rect(0, 0, 1, 1);
+        var slope = Slope(aspect, size);
+        if (slope == 0) return region;
+        var width = Math.Min(region.Width, region.Height / slope);
+        var height = Math.Min(region.Height, width * slope);
+        return new Rect(region.X + (region.Width - width) / 2, region.Y + (region.Height - height) / 2, width, height);
+    }
+
+    internal static Rect Resize(Point anchor, bool left, bool top, double width, double height, string aspect, PixelSize size)
+    {
+        var slope = Slope(aspect, size);
+        var availableWidth = left ? anchor.X : 1 - anchor.X;
+        var availableHeight = top ? anchor.Y : 1 - anchor.Y;
+        if (slope > 0)
+        {
+            var limit = Math.Min(availableWidth, availableHeight / slope);
+            var minimum = Math.Min(Math.Min(0.05, 0.05 / slope), limit);
+            var weight = slope * size.Height / size.Width;
+            var projected = (width + height / slope * weight * weight) / (1 + weight * weight);
+            width = Math.Clamp(projected, minimum, Math.Max(minimum, limit));
+            height = width * slope;
+        }
+        else
+        {
+            width = Math.Clamp(width, Math.Min(0.05, availableWidth), availableWidth);
+            height = Math.Clamp(height, Math.Min(0.05, availableHeight), availableHeight);
+        }
+        return new Rect(Math.Clamp(left ? anchor.X - width : anchor.X, 0, Math.Max(0, 1 - width)),
+            Math.Clamp(top ? anchor.Y - height : anchor.Y, 0, Math.Max(0, 1 - height)), width, Math.Min(1, height));
     }
 }

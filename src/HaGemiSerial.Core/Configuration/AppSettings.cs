@@ -7,6 +7,18 @@ using HaGemiSerial.Core.Plotting;
 
 namespace HaGemiSerial.Core.Configuration;
 
+public sealed record RecordingOptions
+{
+    public string LastPath { get; init; } = string.Empty;
+    public string LastDirectory { get; init; } = string.Empty;
+    public bool WriteRaw { get; init; } = true;
+    public bool WriteText { get; init; } = true;
+    public bool WriteDisplay { get; init; }
+    public bool AppendMode { get; init; }
+    public int TextFormatIndex { get; init; }
+    public int RotateMaxMb { get; init; }
+}
+
 public sealed record PortProfile
 {
     public SerialPortSettings Port { get; init; } = new();
@@ -15,6 +27,7 @@ public sealed record PortProfile
     public bool Hex { get; init; }
     public bool LineMode { get; init; } = true;
     public Mock.MockThroughputPreset? MockPreset { get; init; }
+    public RecordingOptions? Recording { get; init; }
 }
 
 public sealed record SavedTab
@@ -40,6 +53,7 @@ public enum AppBackdropMode
     Mica = 0,
     Acrylic = 1,
     Solid = 2,
+    LiquidGlass = 3,
 }
 
 public sealed record QuickCommandItem
@@ -135,6 +149,7 @@ public sealed record AppSettings
     public double BackgroundImageCropY { get; init; }
     public double BackgroundImageCropW { get; init; } = 1.0;
     public double BackgroundImageCropH { get; init; } = 1.0;
+    public string BackgroundImageCropAspect { get; init; } = "Free";
     public double PanelGlassOpacity { get; init; } = 0.84;
     public string UiFontFamily { get; init; } = "Segoe UI, Microsoft YaHei UI, Inter";
     public string TerminalFontFamily { get; init; } = "JetBrains Mono";
@@ -177,6 +192,7 @@ public sealed record AppSettings
     public string? PreferredPortKey { get; init; }
     public bool RestoreWorkspace { get; init; } = true;
     public FramingOptions DefaultFramingOptions { get; init; } = new();
+    public RecordingOptions Recording { get; init; } = new();
     public bool HighlightRulesEnabled { get; init; } = true;
     public List<HighlightRuleGroup> HighlightRuleGroups { get; init; } = [];
     public List<HighlightRule> HighlightRules { get; init; } = [];
@@ -517,6 +533,18 @@ public sealed class AppConfigStore
         return parsed?.Rules?.Where(r => r is not null).ToList() ?? [];
     }
 
+    private static RecordingOptions SanitizeRecording(RecordingOptions? recording)
+    {
+        if (recording is null) return new RecordingOptions();
+        return recording with
+        {
+            LastPath = recording.LastPath?.Trim() ?? string.Empty,
+            LastDirectory = recording.LastDirectory?.Trim() ?? string.Empty,
+            TextFormatIndex = Math.Clamp(recording.TextFormatIndex, 0, 1),
+            RotateMaxMb = Math.Clamp(recording.RotateMaxMb, 0, 10240),
+        };
+    }
+
     private static Dictionary<string, PortProfile> SanitizeProfiles(Dictionary<string, PortProfile>? profiles)
     {
         var result = new Dictionary<string, PortProfile>(StringComparer.OrdinalIgnoreCase);
@@ -531,6 +559,7 @@ public sealed class AppConfigStore
             {
                 FontSize = profile.FontSize is >= 8 and <= 32 ? profile.FontSize : null,
                 MockPreset = profile.MockPreset is { } preset && Enum.IsDefined(preset) ? preset : null,
+                Recording = profile.Recording is not null ? SanitizeRecording(profile.Recording) : null,
                 Framing = framing with
                 {
                     Mode = Enum.IsDefined(framing.Mode) ? framing.Mode : FramingMode.NewLine,
@@ -608,6 +637,7 @@ public sealed class AppConfigStore
             BackgroundImageCropY = Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95),
             BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95)),
             BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95)),
+            BackgroundImageCropAspect = settings.BackgroundImageCropAspect is "1:1" or "4:3" or "16:9" ? settings.BackgroundImageCropAspect : "Free",
             PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
             TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 8.0, 32.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
@@ -624,6 +654,7 @@ public sealed class AppConfigStore
             DefaultPortSettings = settings.DefaultPortSettings ?? new SerialPortSettings(),
             PortProfiles = SanitizeProfiles(settings.PortProfiles),
             DefaultFramingOptions = framing,
+            Recording = SanitizeRecording(settings.Recording),
             HighlightRuleGroups = groups,
             HighlightRules = (settings.HighlightRules ?? []).Where(r => r is not null).ToList(),
             QuickCommands = (settings.QuickCommands ?? []).Where(q => q is not null).ToList(),

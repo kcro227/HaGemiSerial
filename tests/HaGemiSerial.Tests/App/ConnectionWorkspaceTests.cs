@@ -85,6 +85,32 @@ public sealed class ConnectionWorkspaceTests
     }
 
     [Fact]
+    public async Task MainWindow_OpenMockPort_DoesNotFreeze()
+    {
+        using var profile = new IsolatedAppProfile();
+        var mock = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
+        await using var workspace = new MainWindowViewModel([mock]);
+        HeadlessTest.Run(() =>
+        {
+            var window = new MainWindow { DataContext = workspace };
+            workspace.AttachHostWindow(window);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                workspace.SidebarToggleConnectionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                window.UpdateLayout();
+                Assert.True(workspace.ActiveSession?.IsConnected);
+            }
+            finally
+            {
+                workspace.ShutdownUiOnMainThread();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task ImportWhileConnected_PreservesLiveSessionAndUsesImportedSettingsAfterRestart()
     {
         using var profile = new IsolatedAppProfile();

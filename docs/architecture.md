@@ -56,7 +56,9 @@ ISerialTransport.ReadAsync
 
 窗口通过 `DispatcherTimer` 批量调用各会话的 `RefreshUiTick`，当前实现间隔 33 ms，刷新节拍可按设置中的刷新上限调整。处理布局差异时，直接检查控件使用的缓存快照；逐帧向 UI 集合追加对象会改变高吞吐路径。
 
-`Controls/VirtualTerminalControl.cs` 按行绘制串口收发记录。`IsLineMode` 控制行号栏和文本左边距，不提供终端仿真。终端仿真模式与键盘输入管线目前尚未接入；相关验收项见[行为对照与验收清单](parity-tasks.md#其余模块验收项)。
+[`VirtualTerminalControl`](../src/HaGemiSerial.App/Controls/Terminal/VirtualTerminalControl.cs) 在普通模式下按行绘制收发记录，`IsLineMode` 控制行号栏和左边距。工具栏的 `ToggleTerminalModeCommand` 切换会话的 `IsTerminalMode`。启用后，`SerialSession` 在分帧前把原始 RX 送入本会话的 [`Vt100ScreenBuffer`](../src/HaGemiSerial.Core/Terminal/Vt100ScreenBuffer.cs)。该缓冲区维护主屏、备用屏、光标、颜色、滚动区域和最多 10,000 行主屏历史。控件只复制可见行，切换屏幕时清除旧选区和搜索位置。
+
+终端键盘和粘贴通过 `EditorGroupView` 交给当前编辑组的会话，`SendRawTerminalBytesAsync` 按连接代次校验目标并沿用串口写入接口。交互文本使用 UTF-8，普通收发记录的显示编码独立。可选的本地回显默认关闭，开启时与 RX 解码器分开处理。详见[串口终端专项验证](parity-tasks.md#串口终端专项验证)。
 
 发送从当前会话命令进入，对照协议层已有的 `PayloadCodec` 等生成字节，然后调用 `SerialSession` 写入对应传输。记录与收发计数按会话读取。验证分栏时给两个会话发送不同标志串，查收发目标、记录文件和状态栏的归属。真实串口测试需要实际设备；本地回环可复用 `Core/Mock/MockSerialTransport.cs`，在验收记录中注明输入来源。
 

@@ -45,6 +45,7 @@ public sealed partial class VirtualTerminalControl : Control
     private HighlightEngine? _highlightEngine;
     private Vt100ScreenBuffer? _terminalScreen;
     private long _lastVtVersion = -1;
+    private long _vtScreenGeneration;
     private long _lastRenderedVersion = -1;
     private TerminalViewportMetrics? _lastEmittedViewport;
     private int _frozenLineCount;
@@ -110,6 +111,7 @@ public sealed partial class VirtualTerminalControl : Control
     public event EventHandler<double>? FontSizeZoomed;
     public event EventHandler<int>? TextCopied;
     public event EventHandler<byte[]>? TerminalInputBytes;
+    public event EventHandler? TerminalPasteRequested;
     public event EventHandler<string?>? SelectionSummaryChanged;
 
     public bool IsInteractiveTerminalMode
@@ -120,12 +122,7 @@ public sealed partial class VirtualTerminalControl : Control
             if (_isInteractiveTerminalMode != value)
             {
                 _isInteractiveTerminalMode = value;
-                _isSelecting = false;
-                _selAnchor = (-1, -1);
-                _selActive = (-1, -1);
-                SelectionSummaryChanged?.Invoke(this, null);
-                SyncVtScreenSize();
-                RefreshFromBuffer(force: true);
+                ResetViewport();
             }
         }
     }
@@ -213,15 +210,31 @@ public sealed partial class VirtualTerminalControl : Control
         InvalidateVisual();
     }
 
-    public void Attach(SlabRingBuffer? ringBuffer, HighlightEngine? highlightEngine, Vt100ScreenBuffer? terminalScreen = null)
+    public void Attach(SlabRingBuffer? ringBuffer, HighlightEngine? highlightEngine, Vt100ScreenBuffer? terminalScreen = null,
+        bool? interactive = null)
     {
-        CancelAndDisposeSearchCts();
         _ringBuffer = ringBuffer;
         _highlightEngine = highlightEngine;
         _terminalScreen = terminalScreen;
+        if (interactive.HasValue) _isInteractiveTerminalMode = interactive.Value;
+        ResetViewport();
+    }
+
+    private void ResetViewport()
+    {
         _lastRenderedVersion = -1;
         _lastVtVersion = -1;
+        _vtScreenGeneration = _terminalScreen?.ScreenGeneration ?? 0;
         _lastEmittedViewport = null;
+        _vtSnapshot.Clear();
+        ClearViewportState();
+        SyncVtScreenSize();
+        RefreshFromBuffer(force: true);
+    }
+
+    private void ClearViewportState()
+    {
+        CancelAndDisposeSearchCts();
         _autoScroll = true;
         _scrollOffsetRow = 0;
         _renderedRows.Clear();
@@ -229,8 +242,6 @@ public sealed partial class VirtualTerminalControl : Control
         _searchQuery = string.Empty;
         _currentSearchMatchIdx = -1;
         ClearSelection();
-        SyncVtScreenSize();
-        RefreshFromBuffer(force: true);
     }
 
     public void ApplyStyle(
@@ -262,19 +273,26 @@ public sealed partial class VirtualTerminalControl : Control
         _rxMarkBrush = GetAdaptiveBrush(rxMarkHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
         _txMarkBrush = GetAdaptiveBrush(txMarkHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
 
+        SyncVtScreenSize();
         InvalidateVisual();
     }
 
     public void RefreshFromBuffer(bool force = false)
     {
         if (_ringBuffer is null && _terminalScreen is null) return;
-        if (_isPaused && !force) return;
+        if (_isPaused && !_isInteractiveTerminalMode && !force) return;
 
         if (_isInteractiveTerminalMode && _terminalScreen is not null)
         {
             var vtVer = _terminalScreen.Version;
             if (!force && vtVer == _lastVtVersion) return;
             _lastVtVersion = vtVer;
+            var generation = _terminalScreen.ScreenGeneration;
+            if (_vtScreenGeneration != generation)
+            {
+                _vtScreenGeneration = generation;
+                ClearViewportState();
+            }
         }
         else if (_ringBuffer is not null)
         {
@@ -321,6 +339,7 @@ public sealed partial class VirtualTerminalControl : Control
     {
         _terminalFontSize = defaultSize;
         _metricsDirty = true;
+        SyncVtScreenSize();
         InvalidateVisual();
         RaiseViewportChanged();
         FontSizeZoomed?.Invoke(this, defaultSize);
@@ -371,7 +390,7 @@ public sealed partial class VirtualTerminalControl : Control
 
     private void SyncVtScreenSize()
     {
-        if (_terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40) return;
+        if (!_isInteractiveTerminalMode || _terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40) return;
 
         EnsureFontMetrics();
         var cols = Math.Max(20, (int)Math.Floor((Bounds.Width - LeftPadding * 2) / Math.Max(5.0, _charWidth)));
@@ -399,6 +418,11 @@ public sealed partial class VirtualTerminalControl : Control
     private (int FirstRow, int LastRow, double StartY) ComputeViewportRows(int totalLines, int visibleLines, double viewportHeight)
     {
         var maxOffset = Math.Max(0, totalLines - visibleLines);
+        if (_isInteractiveTerminalMode)
+        {
+            var first = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
+            return (first, Math.Min(totalLines - 1, first + visibleLines - 1), TopPadding);
+        }
         if (totalLines > visibleLines && (_autoScroll || _scrollOffsetRow >= maxOffset))
         {
             var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, viewportHeight - BottomPadding) / _lineHeight);

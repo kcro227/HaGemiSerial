@@ -24,16 +24,22 @@ internal enum VisualVerificationScene
     MultiSplit3Pane,
     FilesEmpty,
     SettingsTheme,
+    SettingsCustomColors,
     OceanGlassSettings,
+    LiquidGlassSettings,
     VsCodeDarkGlass,
     RoseQuartzGlass,
     PlotterShowcase,
+    PlotterAbsoluteTimestamp,
     SplitDropPreview,
     QuickCommands,
     QuickCommandsEditor,
     SplitVerticalTxVisible,
     SplitVerticalTxHidden,
     MeterLoopback,
+    LiquidDarkDraft,
+    LiquidLightDraft,
+    LiquidTerminal,
 }
 
 internal sealed class VisualVerificationOptions
@@ -134,9 +140,13 @@ internal sealed class VisualVerificationOptions
         var settings = AppSettings.CreateDefault() with
         {
             Language = "zh-CN",
-            IsDarkTheme = Scene != VisualVerificationScene.LightDraft,
+            IsDarkTheme = Scene is not (VisualVerificationScene.LightDraft or VisualVerificationScene.LiquidLightDraft),
             BackdropMode = AppBackdropMode.Solid,
             SidebarWidthUser = false,
+            BackgroundImagePath = Scene == VisualVerificationScene.SettingsCustomColors
+                ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Assets", "AppIcon.png"))
+                : string.Empty,
+            BackgroundImageCropAspect = Scene == VisualVerificationScene.SettingsCustomColors ? "16:9" : "Free",
         };
         new AppConfigStore(_dataDirectory).Save(settings);
     }
@@ -154,12 +164,18 @@ internal sealed class VisualVerificationOptions
         MainWindowViewModel viewModel,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme or VisualVerificationScene.OceanGlassSettings or VisualVerificationScene.VsCodeDarkGlass or VisualVerificationScene.RoseQuartzGlass))
+        if (Scene is not (VisualVerificationScene.DarkEmpty or VisualVerificationScene.FilesEmpty or VisualVerificationScene.SettingsTheme or VisualVerificationScene.SettingsCustomColors or VisualVerificationScene.OceanGlassSettings or VisualVerificationScene.LiquidGlassSettings or VisualVerificationScene.VsCodeDarkGlass or VisualVerificationScene.RoseQuartzGlass))
         {
             viewModel.AddNewSession();
         }
 
-        if (Scene == VisualVerificationScene.FilesEmpty)
+        if (Scene is VisualVerificationScene.LiquidDarkDraft or VisualVerificationScene.LiquidLightDraft
+            or VisualVerificationScene.LiquidTerminal)
+        {
+            viewModel.SelectThemePreset(Scene == VisualVerificationScene.LiquidLightDraft
+                ? "iOS Liquid Glass Light" : "iOS Liquid Glass Dark");
+        }
+        else if (Scene == VisualVerificationScene.FilesEmpty)
         {
             viewModel.SelectActivityCommand.Execute("3");
         }
@@ -175,10 +191,25 @@ internal sealed class VisualVerificationOptions
         {
             viewModel.SelectActivityCommand.Execute("5");
         }
+        else if (Scene == VisualVerificationScene.SettingsCustomColors)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
+            viewModel.Appearance.CustomDeepHex = "#171A21";
+            viewModel.Appearance.CustomSidebarHex = "#273142";
+            viewModel.Appearance.CustomEditorHex = "#202B39";
+            viewModel.Appearance.CustomTitlebarHex = "#33445B";
+            viewModel.Appearance.SelectAccentPreset("Custom");
+            viewModel.Appearance.CustomAccentHex = "#FFB347";
+        }
         else if (Scene == VisualVerificationScene.OceanGlassSettings)
         {
             viewModel.SelectActivityCommand.Execute("5");
             viewModel.SelectThemePreset("VS Code Dark+ Glass");
+        }
+        else if (Scene == VisualVerificationScene.LiquidGlassSettings)
+        {
+            viewModel.SelectActivityCommand.Execute("5");
+            viewModel.Appearance.SelectedBackdropMode = AppBackdropMode.LiquidGlass;
         }
         else if (Scene == VisualVerificationScene.VsCodeDarkGlass)
         {
@@ -190,7 +221,7 @@ internal sealed class VisualVerificationOptions
             viewModel.SelectActivityCommand.Execute("5");
             viewModel.SelectThemePreset("VS Code Light+ Glass");
         }
-        else if (Scene is VisualVerificationScene.PlotterShowcase or VisualVerificationScene.MeterLoopback)
+        else if (Scene is VisualVerificationScene.PlotterShowcase or VisualVerificationScene.PlotterAbsoluteTimestamp or VisualVerificationScene.MeterLoopback)
         {
             viewModel.SelectThemePreset("VS Code Dark+ Glass");
             var mock = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback", IsMock = true };
@@ -271,6 +302,22 @@ internal sealed class VisualVerificationOptions
                     window.UpdateLayout();
                 }
 
+                if (Scene == VisualVerificationScene.LiquidTerminal)
+                {
+                    var session = viewModel.ActiveSession ?? throw new InvalidOperationException("Missing draft");
+                    var loopback = new SerialPortInfo { PortName = "MOCK-LB", IsMock = true };
+                    viewModel.AvailablePorts.Add(loopback);
+                    session.SelectedPort = loopback;
+                    session.MockPreset = Core.Mock.MockThroughputPreset.LoopbackOnly;
+                    await session.ToggleConnectionCommand.ExecuteAsync(null);
+                    if (!session.IsConnected) throw new InvalidOperationException(session.ConnectionErrorText);
+                    session.ToggleTerminalMode();
+                    await session.SendRawTerminalBytesAsync("HaGemiSerial / MOCK-LB\r\n\u001b[32mOK\u001b[0m  115200 8N1\r\n> "u8.ToArray());
+                    await Task.Delay(300);
+                    session.RefreshTerminalFrame();
+                    window.UpdateLayout();
+                }
+
                 if (Scene == VisualVerificationScene.MeterLoopback)
                 {
                     var meter = viewModel.ActiveWaveform ?? viewModel.Waveforms.Single();
@@ -290,15 +337,18 @@ internal sealed class VisualVerificationOptions
                         throw new InvalidOperationException($"Unexpected meter data: {meter.PlotData.ChannelCount} channels, {meter.PlotData.MaxSampleCount} samples");
                 }
 
-                if (Scene == VisualVerificationScene.PlotterShowcase && viewModel.ActiveSession is { } active)
+                if (Scene is VisualVerificationScene.PlotterShowcase or VisualVerificationScene.PlotterAbsoluteTimestamp
+                    && viewModel.ActiveSession is { } active)
                 {
                     var wf = viewModel.ActiveWaveform ?? viewModel.Waveforms.FirstOrDefault() ?? viewModel.AddWaveformSplitRight();
+                    wf.Extractor.XAxisMode = Scene == VisualVerificationScene.PlotterAbsoluteTimestamp ? "Timestamp" : "RelativeTime";
+                    wf.Extractor.MaxPoints = 50;
+                    var waveformStart = DateTimeOffset.UtcNow;
                     for (var i = 0; i < 120; i++)
                     {
                         var temp = 25.0 + Math.Sin(i * 0.18) * 4.5;
                         var hum = 58.0 + Math.Cos(i * 0.12) * 8.0;
-                        wf.PlotData.FeedNamedValue("temp", temp);
-                        wf.PlotData.FeedNamedValue("hum", hum);
+                        wf.PlotData.FeedBatch([("temp", temp), ("hum", hum)], waveformStart.AddMilliseconds(i * 20));
                     }
 
                     active.Session.InsertBookmark("PID 调参基准 #1");
@@ -323,6 +373,12 @@ internal sealed class VisualVerificationOptions
                     var (pW, sW) = host?.GetVerificationPaneWidths() ?? (0, 0);
                     Console.WriteLine(FormattableString.Invariant(
                         $"SplitMetrics({Scene}): workspace={wsW:0.##}, primary={pW:0.##}, secondary={sW:0.##}, isSplit={viewModel.IsSplitActive}, panes={viewModel.PaneCount}"));
+                }
+
+                if (Scene == VisualVerificationScene.SettingsCustomColors && window is MainWindow settingsWindow)
+                {
+                    window.UpdateLayout();
+                    settingsWindow.FindControl<HaGemiSerial.App.Views.Sidebar.SettingsView>("SettingsSidebarView")?.ScrollToCustomColorControls();
                 }
 
                 Capture(window);

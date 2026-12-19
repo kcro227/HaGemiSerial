@@ -66,7 +66,8 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _newCmdLineEnding = "CRLF";
     [ObservableProperty] private string _newCmdWaitKeyword = string.Empty;
     [ObservableProperty] private int _newCmdWaitTimeoutMs = 1000;
-    [ObservableProperty] private bool _isSequenceRunning;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSendOrStopAll))]
+    private bool _isSequenceRunning;
     [ObservableProperty] private string _sequenceStatusText = string.Empty;
 
     public int EditorModeIndex
@@ -88,6 +89,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 
     public bool HasCommands => Commands.Count > 0;
     public bool HasFilteredCommands => FilteredCommands.Count > 0;
+    public bool CanSendOrStopAll => HasFilteredCommands || IsSequenceRunning;
     public bool IsEditingExisting => _editingCommand is not null;
 
     public string EmptyStateText => Commands.Count == 0
@@ -706,6 +708,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(HasCommands));
         OnPropertyChanged(nameof(HasFilteredCommands));
+        OnPropertyChanged(nameof(CanSendOrStopAll));
         OnPropertyChanged(nameof(EmptyStateText));
     }
 

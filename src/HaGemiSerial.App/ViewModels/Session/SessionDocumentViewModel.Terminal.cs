@@ -24,6 +24,7 @@ public sealed partial class SessionDocumentViewModel
     private int _autoReplyWorkerStarted;
     private Task? _autoReplyWorkerTask;
     private int _immediateRefreshQueued;
+    private long _lastImmediatePostTicks;
     private int _bookmarkCounter;
 
     public bool ImmediateRenderEnabled { get; set; }
@@ -43,6 +44,8 @@ public sealed partial class SessionDocumentViewModel
 
     partial void OnIsTerminalModeChanged(bool value)
     {
+        Session.TerminalScreenEnabled = value;
+        if (IsFindBarOpen) CloseFindBar();
         if (value)
         {
             IsHistoryPopoverOpen = false;
@@ -119,53 +122,33 @@ public sealed partial class SessionDocumentViewModel
         }
 
         IsTerminalMode = !IsTerminalMode;
-        Session.TerminalScreenEnabled = IsTerminalMode;
-        if (IsTerminalMode && Session.TerminalScreen.GetTotalLineCount() <= 1 && RingBuffer.GetStats().Count > 0)
-        {
-            var stats = RingBuffer.GetStats();
-            var start = Math.Max(0, stats.Count - 48);
-            var scratch = new byte[4096];
-            for (var i = start; i < stats.Count; i++)
-            {
-                if (RingBuffer.TryCopyFrame(i, scratch, out _, out var copied) && copied > 0)
-                {
-                    Session.TerminalScreen.Feed(scratch.AsSpan(0, copied));
-                    if (scratch[copied - 1] != (byte)'\n')
-                    {
-                        Session.TerminalScreen.Feed("\r\n"u8);
-                    }
-                }
-            }
-        }
-
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
     public void ToggleTerminalLocalEcho() => TerminalLocalEcho = !TerminalLocalEcho;
 
-    public async Task SendRawTerminalBytesAsync(byte[] bytes)
+    public async Task SendRawTerminalBytesAsync(byte[] bytes, long? expectedConnection = null)
     {
-        if (!IsConnected || bytes.Length == 0)
+        if (!IsConnected || IsTransferring || bytes.Length == 0 || Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
+        var connection = expectedConnection ?? Session.ConnectionGeneration;
         try
         {
-            await Session.SendAsync(bytes);
-            if (IsTerminalMode && TerminalLocalEcho)
+            var echo = IsTerminalMode && TerminalLocalEcho;
+            await Session.SendOnConnectionAsync(bytes, connection);
+            if (echo && IsTerminalMode && connection == Session.ConnectionGeneration)
             {
-                if (bytes.Length == 1 && bytes[0] == (byte)'\r')
-                {
-                    Session.TerminalScreen.Feed("\r\n"u8);
-                }
-                else
-                {
-                    Session.TerminalScreen.Feed(bytes);
-                }
+                Session.TerminalScreen.EchoInput(bytes);
             }
             RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
+        }
+        catch (OperationCanceledException) when (connection != Session.ConnectionGeneration)
+        {
+            // Clipboard data belongs to the connection that started the request.
         }
         catch (Exception ex)
         {
@@ -222,12 +205,31 @@ public sealed partial class SessionDocumentViewModel
     [RelayCommand]
     public void SearchNext() => RequestNavigateSearch?.Invoke(this, true);
 
+    private long _lastDispatchedRingVersion = -1;
+    private long _lastDispatchedVtVersion = -1;
+
+    public bool HasPendingRenderData()
+    {
+        if (IsDraft || !_session.IsValueCreated) return false;
+        if (IsTerminalMode)
+        {
+            return Session.TerminalScreen.Version != _lastDispatchedVtVersion;
+        }
+
+        return RingBuffer.Version != _lastDispatchedRingVersion;
+    }
+
     /// <summary>
     /// Zero-allocation hot path for uncapped/VSync terminal rendering.
     /// </summary>
     public void RefreshTerminalFrame()
     {
         if (IsDraft) return;
+        if (_session.IsValueCreated)
+        {
+            _lastDispatchedRingVersion = RingBuffer.Version;
+            _lastDispatchedVtVersion = Session.TerminalScreen.Version;
+        }
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
 
@@ -246,9 +248,17 @@ public sealed partial class SessionDocumentViewModel
 
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
     {
-        if (ImmediateRenderEnabled && !IsDraft && Interlocked.CompareExchange(ref _immediateRefreshQueued, 1, 0) == 0)
+        if (ImmediateRenderEnabled && !IsDraft)
         {
-            Dispatcher.UIThread.Post(FlushImmediateTerminalRefresh, DispatcherPriority.Render);
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            var last = Volatile.Read(ref _lastImmediatePostTicks);
+            // Cap immediate dispatch to ~120 Hz at Background priority so high-rate RX never starves UI input or Win32 messages.
+            if ((now - last) * 1000.0 / System.Diagnostics.Stopwatch.Frequency >= 8.0
+                && Interlocked.CompareExchange(ref _immediateRefreshQueued, 1, 0) == 0)
+            {
+                Volatile.Write(ref _lastImmediatePostTicks, now);
+                Dispatcher.UIThread.Post(FlushImmediateTerminalRefresh, DispatcherPriority.Background);
+            }
         }
 
         if (direction != FrameDirection.Rx || _deps.FrameProcessors.Count == 0)

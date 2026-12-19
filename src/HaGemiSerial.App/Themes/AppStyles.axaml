@@ -1,4 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
+        xmlns:ctrl="using:HaGemiSerial.App.Controls"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}" />
@@ -119,6 +120,14 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.ghost:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
+  <Style Selector="Button.ghost:focus-visible /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
 
   <!-- ==================== PRIMARY ACCENT BUTTON (Spring Lift + Vivid Color Morph + Tactile Press) ==================== -->
   <Style Selector="Button.accent">
@@ -193,6 +202,13 @@
     <Setter Property="Background" Value="#186B40" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
+  <Style Selector="Button.accent:disabled">
+    <Setter Property="Opacity" Value="0.42" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
+  <Style Selector="Button.accent:focus-visible /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Caret}" />
+  </Style>
 
   <!-- ==================== SECONDARY COMPACT BUTTON (Vivid Hover Tint + Focus Rim + Spring Press) ==================== -->
   <Style Selector="Button.compact">
@@ -239,6 +255,13 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.compact:disabled">
+    <Setter Property="Opacity" Value="0.42" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
+  <Style Selector="Button.compact:focus-visible /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
 
   <!-- ==================== SQUARE ICON BUTTON (24x24, Crisp Pop + Rim Highlight) ==================== -->
   <Style Selector="Button.icon-btn">
@@ -284,6 +307,13 @@
     <Setter Property="Background" Value="{DynamicResource Brush.ButtonPressed}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
+  <Style Selector="Button.icon-btn:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
+  <Style Selector="Button.icon-btn:focus-visible /template/ ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
 
   <Style Selector="Button.icon-btn.gact">
     <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
@@ -303,9 +333,9 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Width" Value="36" />
-    <Setter Property="Height" Value="36" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -396,6 +426,10 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
+  <Style Selector="Button.seg:disabled">
+    <Setter Property="Opacity" Value="0.42" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+  </Style>
 
   <!-- ==================== ACCORDION (Smooth Chevron Rotation + Content Fade-Slide) ==================== -->
   <Style Selector="Expander.accordion">
@@ -430,7 +464,7 @@
                                 HorizontalAlignment="Stretch" VerticalAlignment="Center" />
             </Grid>
           </ToggleButton>
-          <Border Name="PART_AccordionBody" Padding="10,2,10,12" IsVisible="{TemplateBinding IsExpanded}">
+          <Border Name="PART_AccordionBody" Padding="9,2,9,9" IsVisible="{TemplateBinding IsExpanded}">
             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
           </Border>
         </StackPanel>
@@ -498,6 +532,9 @@
     <Setter Property="Width" Value="9" />
     <Setter Property="Height" Value="9" />
   </Style>
+  <Style Selector="CheckBox:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
 
   <!-- ==================== GLOBAL TEXTBOX & COMPACT INPUTS (True Animated Focus Border) ==================== -->
   <Style Selector="TextBox">
@@ -536,6 +573,9 @@
   <Style Selector="TextBox.compact:focus /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
+  <Style Selector="TextBox.compact:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
 
   <Style Selector="ComboBox.compact">
     <Setter Property="MinHeight" Value="25" />
@@ -564,6 +604,9 @@
   <Style Selector="ComboBox.compact:focus /template/ Border#Background">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
   </Style>
+  <Style Selector="ComboBox.compact:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
 
   <!-- ==================== VS CODE SASH SPLITTER (Smooth Focus Glow) ==================== -->
   <Style Selector="GridSplitter.vs-splitter">
@@ -585,7 +628,7 @@
     </Setter>
   </Style>
   <Style Selector="GridSplitter.vs-splitter:pointerover /template/ Border#PART_SashLine">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Focus}" />
   </Style>
 
   <Style Selector="Button.terminal-toggle.active /template/ ContentPresenter">
@@ -835,6 +878,114 @@
     <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.cmd-sendall:disabled">
+    <Setter Property="Opacity" Value="0.42" />
+  </Style>
+
+  <!-- ==================== HIGHLIGHT RULE GROUP & ITEM STYLES ==================== -->
+  <Style Selector="Button.rule-group-header">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.rule-group-header /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.rule-group-header:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+  <Style Selector="Button.rule-group-header:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+  </Style>
+  <Style Selector="Button.rule-group-header Path.rule-chev">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.rule-group-header.expanded Path.rule-chev">
+    <Setter Property="RenderTransform" Value="rotate(90deg)" />
+  </Style>
+
+  <Style Selector="Border.rule-item">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgInput}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="7,5" />
+    <Setter Property="Margin" Value="0,0,0,4" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.rule-item:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+  </Style>
+
+  <Style Selector="Button.rule-row-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="2,1" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.rule-row-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- ==================== COMPACT SLIDER, TOOLTIP, CONTEXT MENU & FLYOUT POLISH ==================== -->
+  <Style Selector="Slider">
+    <Setter Property="MinHeight" Value="20" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="ContextMenu">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+  <Style Selector="FlyoutPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="10" />
   </Style>
 
   <!-- ==================== UNIFIED VS CODE / MACOS MINIMAL PILL SCROLLBARS ==================== -->
@@ -1095,12 +1246,41 @@
   <!-- The reference reserves room for the counter fields so changing byte counts
        cannot pull the right edge of the status bar toward the center. -->
   <Style Selector="Border.stat-rx">
-    <Setter Property="MinWidth" Value="222" />
+    <Setter Property="MinWidth" Value="176" />
   </Style>
   <Style Selector="Border.stat-tx">
-    <Setter Property="MinWidth" Value="104" />
+    <Setter Property="MinWidth" Value="86" />
   </Style>
   <Style Selector="Border.stat-uptime">
-    <Setter Property="MinWidth" Value="120" />
+    <Setter Property="MinWidth" Value="86" />
+  </Style>
+  <!-- Optical effects are local to LiquidGlass. Layout and hit targets are unchanged. -->
+  <Style Selector="ctrl|LiquidGlassLens">
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Pane}" />
+  </Style>
+  <Style Selector="Window.liquid ctrl|LiquidGlassLens">
+    <Setter Property="IsVisible" Value="True" />
+    <Setter Property="Backdrop" Value="{DynamicResource Brush.BgDeep}" />
+  </Style>
+  <Style Selector="Window.liquid Button.accent">
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassAccent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+  </Style>
+  <Style Selector="Window.liquid Button.activity, Window.liquid Button.compact, Window.liquid Button.icon-btn">
+    <Setter Property="CornerRadius" Value="18" />
+  </Style>
+  <Style Selector="Window.liquid Button.activity.active /template/ ContentPresenter">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+  </Style>
+  <Style Selector="Window.liquid ComboBox.compact, Window.liquid TextBox.compact">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="Window.liquid Button.accent:not(.danger):not(.success):not(:pointerover):not(:pressed):not(:disabled) /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassAccent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
   </Style>
 </Styles>

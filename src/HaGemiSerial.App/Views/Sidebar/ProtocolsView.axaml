@@ -5,28 +5,36 @@
              x:Class="HaGemiSerial.App.Views.Sidebar.ProtocolsView"
              x:DataType="features:ProtocolsViewModel">
   <ScrollViewer IsVisible="True">
-    <StackPanel Spacing="10" Margin="12">
+    <StackPanel Spacing="8" Margin="10,9">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Text="{DynamicResource Loc.Proto.ParserTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="compact" Padding="8,2" Content="清空" Command="{Binding ClearParsedFieldsCommand}" />
+        <Button Grid.Column="1" Classes="compact" Padding="8,2" Content="清空"
+                IsEnabled="{Binding ParsedFields.Count}"
+                Command="{Binding ClearParsedFieldsCommand}" />
       </Grid>
 
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="8" MinHeight="120" MaxHeight="220">
-        <ScrollViewer>
-          <ItemsControl ItemsSource="{Binding ParsedFields}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:ParsedFieldRowDisplay">
-                <Grid ColumnDefinitions="56,*,Auto,Auto" Margin="0,2">
-                  <TextBlock Grid.Column="0" Text="{Binding Time}" FontSize="10.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#6A9955" />
-                  <TextBlock Grid.Column="1" Text="{Binding FieldName}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="2" Text="{Binding ValueWithUnit}" FontSize="11.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#4EC9B0" Margin="6,0" />
-                  <TextBlock Grid.Column="3" Text="{Binding CrcStatus}" FontSize="10.5" Foreground="#89D185" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+              BorderThickness="1" CornerRadius="8" Padding="8" MinHeight="96" MaxHeight="210">
+        <Panel>
+          <TextBlock Text="暂无解析字段（收到匹配协议帧后自动显示）" FontSize="11" TextWrapping="Wrap"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                     Foreground="{DynamicResource Brush.TextMuted}"
+                     IsVisible="{Binding !ParsedFields.Count}" />
+          <ScrollViewer IsVisible="{Binding ParsedFields.Count}">
+            <ItemsControl ItemsSource="{Binding ParsedFields}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ParsedFieldRowDisplay">
+                  <Grid ColumnDefinitions="56,*,Auto,Auto" Margin="0,2">
+                    <TextBlock Grid.Column="0" Text="{Binding Time}" FontSize="10.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#6A9955" />
+                    <TextBlock Grid.Column="1" Text="{Binding FieldName}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding ValueWithUnit}" FontSize="11.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#4EC9B0" Margin="6,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding CrcStatus}" FontSize="10.5" Foreground="#89D185" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Panel>
       </Border>
 
       <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
@@ -42,6 +50,13 @@
           <Button Classes="accent" Padding="9,3" FontSize="11.5" Content="应用" Command="{Binding ApplyAutoReplyRulesCommand}" />
         </StackPanel>
       </Grid>
+
+      <Panel IsVisible="{Binding !AutoReplyRules.Count}">
+        <Rectangle Stroke="{DynamicResource Brush.BorderStrong}" StrokeThickness="1"
+                   StrokeDashArray="4,3" RadiusX="6" RadiusY="6" IsHitTestVisible="False" />
+        <TextBlock Text="暂无自动回复规则，点击「+ 规则」添加" FontSize="11.5" Margin="10,14"
+                   TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+      </Panel>
 
       <ItemsControl ItemsSource="{Binding AutoReplyRules}">
         <ItemsControl.ItemTemplate>

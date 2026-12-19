@@ -1340,6 +1340,7 @@ public sealed class ParityBehaviorTests
                 BackgroundImageCropY = 0.15,
                 BackgroundImageCropW = 0.50,
                 BackgroundImageCropH = 0.60,
+                BackgroundImageCropAspect = "16:9",
             };
 
             store.SetDataDirectory(customDir, settings, pointerFile);
@@ -1352,6 +1353,7 @@ public sealed class ParityBehaviorTests
             Assert.Equal(0.15, reloaded.BackgroundImageCropY, 3);
             Assert.Equal(0.50, reloaded.BackgroundImageCropW, 3);
             Assert.Equal(0.60, reloaded.BackgroundImageCropH, 3);
+            Assert.Equal("16:9", reloaded.BackgroundImageCropAspect);
 
             // Reset to default removes pointer file cleanly
             store.SetDataDirectory(null, null, pointerFile);

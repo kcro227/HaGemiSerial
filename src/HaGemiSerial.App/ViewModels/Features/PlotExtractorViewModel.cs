@@ -68,6 +68,14 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _testSampleInput = "[INFO] SEQ=674 TEMP=25.42C VOLT=3.301V RPM=4820";
     [ObservableProperty] private string _validationError = string.Empty;
     [ObservableProperty] private string _testPreviewText = string.Empty;
+    [ObservableProperty] private string _xAxisMode = "Samples";
+
+    private static readonly string[] XAxisModeOptions = ["Samples", "RelativeTime", "Timestamp"];
+    public int XAxisModeIndex
+    {
+        get => Array.IndexOf(XAxisModeOptions, XAxisMode);
+        set { if ((uint)value < XAxisModeOptions.Length) XAxisMode = XAxisModeOptions[value]; }
+    }
 
     private static readonly int[] DefaultPointCountPresets = [50, 100, 200, 400, 600, 1200, 2000, 4000];
 
@@ -125,6 +133,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
             EnsurePointCountOption(maxPoints);
             MaxPoints = maxPoints;
             ShowPointMarkers = cfg.ShowPointMarkers;
+            XAxisMode = XAxisModeOptions.Contains(cfg.XAxisMode) ? cfg.XAxisMode : "Samples";
             FixedRange = cfg.FixedRange is { IsValid: true } range ? range : null;
             LockYAxis = FixedRange is not null;
             MinimumText = (FixedRange?.Minimum ?? 0).ToString(CultureInfo.InvariantCulture);
@@ -170,6 +179,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
             MaxPoints = Math.Clamp(MaxPoints, 20, PlotDataBuffer.MaxSamplesPerChannel),
             ShowPointMarkers = ShowPointMarkers,
             FixedRange = FixedRange,
+            XAxisMode = XAxisMode,
             PointMarkerRadius = double.IsFinite(PointMarkerRadius)
                 ? Math.Clamp(PointMarkerRadius, 1.5, 6.5)
                 : 2.5,
@@ -345,6 +355,11 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
     partial void OnBinaryFieldSpecChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnScaleTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
     partial void OnOffsetTextChanged(string value) { if (!_suppressApply) ApplyAndPersist(save: true); }
+    partial void OnXAxisModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(XAxisModeIndex));
+        if (!_suppressApply) ApplyAndPersist(save: true);
+    }
     partial void OnMaxPointsChanged(int value)
     {
         var clamped = Math.Clamp(value, 20, PlotDataBuffer.MaxSamplesPerChannel);
@@ -352,7 +367,7 @@ public sealed partial class PlotExtractorViewModel : ViewModelBase, IDisposable
         EnsurePointCountOption(value);
         if (!_suppressApply)
         {
-            _saveSettings();
+            ApplyAndPersist(save: true);
         }
     }
     partial void OnLockYAxisChanged(bool value) => UpdateRange();

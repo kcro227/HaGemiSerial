@@ -41,6 +41,8 @@ public sealed partial class VirtualTerminalControl
 
         var (startRow, startCol, endRow, endCol) = NormalizeSelection();
         if (startRow == endRow && startCol == endCol) return string.Empty;
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+            return _terminalScreen.GetSelectedText(startRow, startCol, endRow, endCol);
 
         var sb = new StringBuilder();
         var maxLines = Math.Min(endRow - startRow + 1, 5000);
@@ -69,6 +71,7 @@ public sealed partial class VirtualTerminalControl
             {
                 _terminalFontSize = nextSize;
                 _metricsDirty = true;
+                SyncVtScreenSize();
                 InvalidateVisual();
                 RaiseViewportChanged();
                 FontSizeZoomed?.Invoke(this, nextSize);
@@ -92,17 +95,6 @@ public sealed partial class VirtualTerminalControl
         Focus();
         var props = e.GetCurrentPoint(this).Properties;
         if (!props.IsLeftButtonPressed) return;
-
-        // In VT100 interactive terminal mode, avoid creating invisible selections that intercept Ctrl+C (0x03)
-        if (_isInteractiveTerminalMode)
-        {
-            _selAnchor = (-1, -1);
-            _selActive = (-1, -1);
-            _isSelecting = false;
-            InvalidateVisual();
-            e.Handled = true;
-            return;
-        }
 
         var pos = HitTestCell(e.GetPosition(this));
         if (e.ClickCount >= 2)
@@ -159,7 +151,7 @@ public sealed partial class VirtualTerminalControl
         base.OnKeyDown(e);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.C)
         {
-            var selected = _isInteractiveTerminalMode ? string.Empty : GetSelectedText();
+            var selected = GetSelectedText();
             if (!string.IsNullOrEmpty(selected))
             {
                 e.Handled = true;
@@ -181,8 +173,8 @@ public sealed partial class VirtualTerminalControl
             }
             else if (_isInteractiveTerminalMode)
             {
-                TerminalInputBytes?.Invoke(this, [0x03]);
                 e.Handled = true;
+                if (e.KeyModifiers == KeyModifiers.Control) SendInput([0x03]);
                 return;
             }
         }
@@ -204,35 +196,19 @@ public sealed partial class VirtualTerminalControl
 
         if (_isInteractiveTerminalMode)
         {
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
+            if ((e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.V)
+                || (e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Insert))
             {
                 e.Handled = true;
-                try
-                {
-                    var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-                    if (clipboard is not null)
-                    {
-                        var text = await clipboard.TryGetTextAsync();
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            var bytes = _encoding.GetBytes(text);
-                            if (bytes.Length > 0) TerminalInputBytes?.Invoke(this, bytes);
-                        }
-                    }
-                }
-                catch
-                {
-                    // Ignore transient Win32 clipboard lock faults
-                }
-
+                TerminalPasteRequested?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
             var seq = MapVtKeySequence(e.Key, e.KeyModifiers);
             if (seq is not null)
             {
-                TerminalInputBytes?.Invoke(this, seq);
                 e.Handled = true;
+                SendInput(seq);
             }
         }
     }
@@ -256,12 +232,34 @@ public sealed partial class VirtualTerminalControl
             return;
         }
 
-        var bytes = _encoding.GetBytes(filtered);
-        if (bytes.Length > 0)
+        e.Handled = true;
+        SendInput(Encoding.UTF8.GetBytes(filtered));
+    }
+
+    private void SendInput(byte[] bytes)
+    {
+        FollowInput();
+        TerminalInputBytes?.Invoke(this, bytes);
+    }
+
+    private void FollowInput()
+    {
+        if (_selAnchor.Row >= 0) ClearSelection();
+        if (!_autoScroll) JumpToBottom();
+    }
+
+    internal byte[] PreparePaste(string text)
+    {
+        if (!_isInteractiveTerminalMode) return Encoding.UTF8.GetBytes(text);
+        FollowInput();
+        text = text.Replace("\r\n", "\r").Replace('\n', '\r');
+        if (_terminalScreen?.BracketedPaste == true)
         {
-            TerminalInputBytes?.Invoke(this, bytes);
-            e.Handled = true;
+            // Pasted content must not close the bracket before the actual end.
+            text = text.Replace("\u001b", "").Replace("\u009b", "");
+            text = "\u001b[200~" + text + "\u001b[201~";
         }
+        return Encoding.UTF8.GetBytes(text);
     }
 
     private static string FilterPrintableTerminalText(string text)
@@ -286,13 +284,12 @@ public sealed partial class VirtualTerminalControl
         return sb.ToString();
     }
 
-    private static byte[]? MapVtKeySequence(Key key, KeyModifiers modifiers)
+    private byte[]? MapVtKeySequence(Key key, KeyModifiers modifiers)
     {
         if (modifiers == KeyModifiers.Control)
         {
-            if (key is Key.A or Key.B or Key.D or Key.E or Key.G or Key.H or Key.K or Key.L
-                or Key.N or Key.O or Key.P or Key.Q or Key.R or Key.S or Key.T or Key.U
-                or Key.W or Key.X or Key.Y or Key.Z)
+            // Ctrl+F belongs to terminal search. Copy and paste were handled above.
+            if (key is >= Key.A and <= Key.Z and not Key.F)
             {
                 return [(byte)(key - Key.A + 1)];
             }
@@ -300,27 +297,40 @@ public sealed partial class VirtualTerminalControl
             return null;
         }
 
+        var prefix = _terminalScreen?.ApplicationCursorKeys == true ? (byte)'O' : (byte)'[';
         return key switch
         {
             Key.Enter => [(byte)'\r'],
             Key.Back => [0x08],
+            Key.Tab when modifiers == KeyModifiers.Shift => [0x1B, (byte)'[', (byte)'Z'],
             Key.Tab => [0x09],
             Key.Escape => [0x1B],
-            Key.Up => [0x1B, (byte)'[', (byte)'A'],
-            Key.Down => [0x1B, (byte)'[', (byte)'B'],
-            Key.Right => [0x1B, (byte)'[', (byte)'C'],
-            Key.Left => [0x1B, (byte)'[', (byte)'D'],
-            Key.Home => [0x1B, (byte)'[', (byte)'H'],
-            Key.End => [0x1B, (byte)'[', (byte)'F'],
+            Key.Up => [0x1B, prefix, (byte)'A'],
+            Key.Down => [0x1B, prefix, (byte)'B'],
+            Key.Right => [0x1B, prefix, (byte)'C'],
+            Key.Left => [0x1B, prefix, (byte)'D'],
+            Key.Home => [0x1B, prefix, (byte)'H'],
+            Key.End => [0x1B, prefix, (byte)'F'],
+            Key.Insert => [0x1B, (byte)'[', (byte)'2', (byte)'~'],
             Key.Delete => [0x1B, (byte)'[', (byte)'3', (byte)'~'],
             Key.PageUp => [0x1B, (byte)'[', (byte)'5', (byte)'~'],
             Key.PageDown => [0x1B, (byte)'[', (byte)'6', (byte)'~'],
+            >= Key.F1 and <= Key.F4 => [0x1B, (byte)'O', (byte)('P' + (key - Key.F1))],
+            Key.F5 => "\u001b[15~"u8.ToArray(),
+            Key.F6 => "\u001b[17~"u8.ToArray(),
+            Key.F7 => "\u001b[18~"u8.ToArray(),
+            Key.F8 => "\u001b[19~"u8.ToArray(),
+            Key.F9 => "\u001b[20~"u8.ToArray(),
+            Key.F10 => "\u001b[21~"u8.ToArray(),
+            Key.F12 => "\u001b[24~"u8.ToArray(),
             _ => null,
         };
     }
 
     private void NotifySelectionSummary() =>
-        SelectionSummaryChanged?.Invoke(this, SelectionInspector.Inspect(GetSelectedText(), _isHexMode, _encoding));
+        SelectionSummaryChanged?.Invoke(this, _isInteractiveTerminalMode
+            ? null
+            : SelectionInspector.Inspect(GetSelectedText(), _isHexMode, _encoding));
 
     internal (int Row, int Col) HitTestCell(Point point)
     {
