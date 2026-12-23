@@ -915,7 +915,8 @@ public sealed partial class MainWindowViewModel
             _frameProcessors,
             OnHistoryRecorded,
             OnCloseSessionRequested,
-            () => _services.ConfigStore.DataDirectoryPath);
+            () => _services.ConfigStore.DataDirectoryPath,
+            WakeRenderLoop);
 
         var profile = FindProfile(port);
         var defaults = settingsSource?.BuildCurrentSettings() ?? _settings.DefaultPortSettings;

@@ -516,8 +516,7 @@ public static class ThemeService
             ApplyBackdrop(mainWindow, settings, cDeepForBackdrop);
         }
 
-        res["Radius.Pane"] = new CornerRadius(isLiquidGlass ? 16 : 8);
-        res["Radius.Draft"] = new CornerRadius(isLiquidGlass ? 24 : 10);
+        // Keep the short glass selectors wide enough to show both rounded edges.
         res["Draft.BitsWidth"] = isLiquidGlass ? 64d : 44d;
         res["Draft.BitsPadding"] = new Thickness(isLiquidGlass ? 9 : 2, 0, 0, 0);
         res["Shadow.Draft"] = default(BoxShadows);

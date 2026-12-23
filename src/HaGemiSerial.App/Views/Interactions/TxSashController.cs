@@ -29,14 +29,14 @@ internal sealed class TxSashController
     private readonly Border _txCard;
     private readonly Func<MainWindowViewModel?> _getMainVm;
 
-    private bool _draggingTx;
+    private SashDragFrame? _drag;
     private bool _externalDragging;
     private double _dragStartX;
     private double _dragStartY;
     private double _dragStartTotalHeight;
     private List<ActiveOrthogonalDrag>? _orthogonalDrags;
 
-    public bool IsDragging => _draggingTx || _externalDragging;
+    public bool IsDragging => _drag is not null || _externalDragging;
 
     public TxSashController(
         Control captureHost,
@@ -95,6 +95,7 @@ internal sealed class TxSashController
 
     public double BeginExternalResize()
     {
+        _getMainVm()?.BeginTxResize();
         var session = GetActiveSession();
         if (session is null || session.IsTxHidden) return 0.0;
         if (_txCard.IsEffectivelyVisible && _txCard.Bounds.Height > 0)
@@ -129,22 +130,11 @@ internal sealed class TxSashController
             session.IsTxHidden = false;
             session.IsTxCollapsed = false;
             var clampedTotal = Math.Clamp(wantTotal, HeaderHeight + MinExpandedBodyHeight, maxTotal);
-            session.TxBodyHeight = Math.Round(clampedTotal - HeaderHeight);
+            session.TxBodyHeight = Math.Min(480, Math.Round(clampedTotal - HeaderHeight));
         }
     }
 
-    public void CommitTxLayoutAfterResize()
-    {
-        if (GetActiveSession() is { } session)
-        {
-            if (session.IsTxHidden)
-            {
-                session.IsTxCollapsed = false;
-            }
-
-            _getMainVm()?.UpdateTxLayout(session.TxBodyHeight, session.IsTxCollapsed, session.IsTxHidden);
-        }
-    }
+    public void CommitTxLayoutAfterResize() => _getMainVm()?.CommitTxLayoutAfterResize();
 
     public void OnHandlePointerEntered(object? sender, PointerEventArgs e)
     {
@@ -155,7 +145,7 @@ internal sealed class TxSashController
 
     public void OnHandlePointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_draggingTx && sender is Border handle)
+        if (_drag is null && sender is Border handle)
         {
             UpdateJunctionHover(handle, e);
         }
@@ -163,7 +153,7 @@ internal sealed class TxSashController
 
     public void OnHandlePointerExited(object? sender)
     {
-        if (!_draggingTx)
+        if (_drag is null)
         {
             SetHighlighted(false);
             if (sender is Border handle)
@@ -175,7 +165,8 @@ internal sealed class TxSashController
 
     public void OnHandlePointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is not Border
+        if (IsDragging || sender is not Border
+            || TopLevel.GetTopLevel(_captureHost) is not { } host
             || e.ClickCount >= 2
             || GetActiveSession() is not { HasTerminal: true, IsTerminalMode: false }
             || !e.GetCurrentPoint(_captureHost).Properties.IsLeftButtonPressed)
@@ -183,7 +174,7 @@ internal sealed class TxSashController
             return;
         }
 
-        _draggingTx = true;
+        _drag = new SashDragFrame(host, ApplyPosition);
         var win = TopLevel.GetTopLevel(_captureHost) as MainWindow;
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_captureHost);
         _dragStartX = winPos.X;
@@ -222,10 +213,16 @@ internal sealed class TxSashController
 
     public void OnHostPointerMoved(PointerEventArgs e)
     {
-        if (!_draggingTx) return;
+        if (_drag is null) return;
 
         var win = TopLevel.GetTopLevel(_captureHost) as MainWindow;
         var winPos = win is not null ? e.GetPosition(win) : e.GetPosition(_captureHost);
+        _drag.Move(winPos);
+        e.Handled = true;
+    }
+
+    private void ApplyPosition(Point winPos)
+    {
         ApplyExternalResize(_dragStartTotalHeight, winPos.Y - _dragStartY);
         if (_orthogonalDrags is not null)
         {
@@ -239,24 +236,20 @@ internal sealed class TxSashController
 
     public void OnHostPointerReleased(PointerReleasedEventArgs e)
     {
-        if (!_draggingTx) return;
+        if (_drag is null) return;
 
-        _draggingTx = false;
+        FinishDrag();
         e.Pointer.Capture(null);
-        FinishOrthogonalDrags();
-        _captureHost.Cursor = Cursor.Default;
-        _splitter.Cursor = CursorVertical;
-        _restoreEdge.Cursor = CursorVertical;
-        SetHighlighted(false);
-        CommitTxLayoutAfterResize();
         e.Handled = true;
     }
 
-    public void OnHostPointerCaptureLost()
-    {
-        if (!_draggingTx) return;
+    public void OnHostPointerCaptureLost() => FinishDrag();
 
-        _draggingTx = false;
+    private void FinishDrag()
+    {
+        if (_drag is not { } drag) return;
+        drag.Flush();
+        _drag = null;
         FinishOrthogonalDrags();
         _captureHost.Cursor = Cursor.Default;
         _splitter.Cursor = CursorVertical;

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -35,9 +36,23 @@ public sealed class LiquidGlassTests
                 window.UpdateLayout();
                 var sidebar = window.FindControl<Border>("SidebarCard")!;
                 var radius = sidebar.CornerRadius;
+                var surfaces = window.GetVisualDescendants().OfType<LiquidGlassLens>()
+                    .Select(lens => lens.FindAncestorOfType<Border>()!)
+                    .Select(host => (Host: host, host.CornerRadius)).ToArray();
+                var controls = window.GetVisualDescendants().OfType<TemplatedControl>()
+                    .Where(c => c.IsEffectivelyVisible && c is Button or ComboBox or TextBox)
+                    .Select(c => (Control: c, c.CornerRadius)).ToArray();
+
+                void AssertSharedCorners()
+                {
+                    window.UpdateLayout();
+                    Assert.All(surfaces, s => Assert.Equal(s.CornerRadius, s.Host.CornerRadius));
+                    Assert.All(controls, c => Assert.Equal(c.CornerRadius, c.Control.CornerRadius));
+                }
+
                 var appearance = workspace.Appearance;
                 appearance.SelectThemePresetCommand.Execute("iOS Liquid Glass Dark");
-                window.UpdateLayout();
+                AssertSharedCorners();
                 Assert.True(appearance.IsLiquidGlass);
                 Assert.Contains("liquid", window.Classes);
                 var lenses = window.GetVisualDescendants().OfType<LiquidGlassLens>()
@@ -49,13 +64,15 @@ public sealed class LiquidGlassTests
                 {
                     Assert.False(lens.IsHitTestVisible);
                     Assert.Same(dark, Assert.IsType<ImageBrush>(lens.Backdrop).Source);
+                    Assert.Equal(lens.FindAncestorOfType<Border>()!.CornerRadius, lens.CornerRadius);
                 });
-                Assert.True(sidebar.CornerRadius.TopLeft > radius.TopLeft);
                 appearance.PanelGlassOpacity = .82;
                 Assert.Same(dark, Assert.IsType<ImageBrush>(lenses[0].Backdrop).Source);
                 appearance.ToggleTheme();
+                AssertSharedCorners();
                 Assert.NotSame(dark, Assert.IsType<ImageBrush>(lenses[0].Backdrop).Source);
                 appearance.ToggleTheme();
+                AssertSharedCorners();
                 Assert.Same(dark, Assert.IsType<ImageBrush>(lenses[0].Backdrop).Source);
 
                 var open = window.GetVisualDescendants().OfType<DraftConnectionView>()

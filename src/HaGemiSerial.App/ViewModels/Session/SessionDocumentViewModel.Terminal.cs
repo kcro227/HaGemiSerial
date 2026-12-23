@@ -40,7 +40,8 @@ public sealed partial class SessionDocumentViewModel
     [ObservableProperty] private bool _isHexDisplay;
     [ObservableProperty] private bool _showTimestamp = true;
     [ObservableProperty] private bool _isLineMode = true;
-    [ObservableProperty] private bool _isTerminalMode;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSplitChannels))]
+    private bool _isTerminalMode;
 
     partial void OnIsTerminalModeChanged(bool value)
     {
@@ -207,16 +208,14 @@ public sealed partial class SessionDocumentViewModel
 
     private long _lastDispatchedRingVersion = -1;
     private long _lastDispatchedVtVersion = -1;
+    private long _lastDispatchedPlotVersion = -1;
 
     public bool HasPendingRenderData()
     {
         if (IsDraft || !_session.IsValueCreated) return false;
-        if (IsTerminalMode)
-        {
-            return Session.TerminalScreen.Version != _lastDispatchedVtVersion;
-        }
-
-        return RingBuffer.Version != _lastDispatchedRingVersion;
+        return RingBuffer.Version != _lastDispatchedRingVersion ||
+            (IsTerminalMode && Session.TerminalScreen.Version != _lastDispatchedVtVersion) ||
+            (IsPlotterOpen && PlotData.Version != _lastDispatchedPlotVersion);
     }
 
     /// <summary>
@@ -229,6 +228,7 @@ public sealed partial class SessionDocumentViewModel
         {
             _lastDispatchedRingVersion = RingBuffer.Version;
             _lastDispatchedVtVersion = Session.TerminalScreen.Version;
+            _lastDispatchedPlotVersion = PlotData.Version;
         }
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
     }
@@ -237,7 +237,7 @@ public sealed partial class SessionDocumentViewModel
     {
         try
         {
-            RefreshTerminalFrame();
+            if (HasPendingRenderData()) RefreshTerminalFrame();
         }
         finally
         {
@@ -248,6 +248,7 @@ public sealed partial class SessionDocumentViewModel
 
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
     {
+        _deps.WakeRenderLoop?.Invoke();
         if (ImmediateRenderEnabled && !IsDraft)
         {
             var now = System.Diagnostics.Stopwatch.GetTimestamp();

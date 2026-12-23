@@ -3,6 +3,7 @@ using Avalonia;
 using HaGemiSerial.App.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HaGemiSerial.App.Services;
@@ -30,6 +31,11 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     private bool _applyingThemePreset;
     private bool _suppressNotifications;
     private Bitmap? _blurredBackgroundBitmap;
+    private readonly DispatcherTimer _backgroundTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly Action _saveBackground;
+    private readonly Action _applyGlass;
+    private int _backgroundRevision;
+    private bool _disposed;
 
     public static string[] AccentPresetNames { get; } =
         ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
@@ -55,11 +61,16 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         Action<List<CustomThemeDefinition>> updateCustomThemes,
         Func<string, Task> exportAllSettings,
         Func<string, Task> importAllSettings,
-        Action? applyTerminalStyle = null)
+        Action? applyTerminalStyle = null,
+        Action? applyGlass = null,
+        Action? saveBackground = null)
     {
         _toastService = toastService;
         _dialogService = dialogService;
         _applyTheme = applyTheme;
+        _applyGlass = applyGlass ?? applyTheme;
+        _saveBackground = saveBackground ?? saveSettings;
+        _backgroundTimer.Tick += OnBackgroundTimerTick;
         _applyTerminalStyle = applyTerminalStyle ?? applyTheme;
         _saveSettings = saveSettings;
         _getCurrentSettings = getCurrentSettings;
@@ -409,8 +420,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     partial void OnBackgroundImageBlurRadiusChanged(double value)
     {
         if (_suppressNotifications) return;
-        UpdateCroppedBackgroundImage();
-        _saveSettings();
+        ScheduleBackgroundUpdate();
     }
     partial void OnBackgroundImageStretchChanged(string value)
     {
@@ -422,8 +432,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     {
         OnPropertyChanged(nameof(BackgroundImageCropSummary));
         if (_suppressNotifications) return;
-        UpdateCroppedBackgroundImage();
-        _saveSettings();
+        ScheduleBackgroundUpdate();
     }
 
     partial void OnBackgroundImageCropAspectChanged(string value)
@@ -439,7 +448,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     public void ResetBackgroundImageCrop() => BackgroundCrop =
         CropGeometry.Centered(BackgroundImageCropAspect, BackgroundImageSourceBitmap?.PixelSize ?? default);
 
-    partial void OnPanelGlassOpacityChanged(double value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    partial void OnPanelGlassOpacityChanged(double value)
+    {
+        if (_applyingThemePreset || _suppressNotifications) return;
+        _applyGlass();
+        _saveSettings();
+    }
     partial void OnUiFontFamilyChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnTerminalFontFamilyChanged(string value) { if (!_suppressNotifications) { _applyTheme(); _saveSettings(); } }
     partial void OnTerminalFontSizeChanged(double value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
@@ -643,6 +657,9 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
     public void ReloadBackgroundImage(bool notifyOnFailure = false, bool resetCrop = false)
     {
+        if (_disposed) return;
+        _backgroundTimer.Stop();
+        _backgroundRevision++;
         var oldSource = BackgroundImageSourceBitmap;
         Bitmap? next = null;
         if (!string.IsNullOrWhiteSpace(BackgroundImagePath) && File.Exists(BackgroundImagePath))
@@ -665,20 +682,40 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         {
             _suppressNotifications = suppressed;
         }
-        UpdateCroppedBackgroundImage();
+        UpdateCroppedBackgroundImage(replaceSource: true);
         oldSource?.Dispose();
     }
 
-    private void UpdateCroppedBackgroundImage()
+    private void ScheduleBackgroundUpdate()
     {
-        var oldBlurred = _blurredBackgroundBitmap;
-        _blurredBackgroundBitmap = null;
+        if (_disposed) return;
+        _backgroundRevision++;
+        _backgroundTimer.Stop();
+        _backgroundTimer.Start();
+    }
 
+    private void OnBackgroundTimerTick(object? sender, EventArgs args)
+    {
+        _backgroundTimer.Stop();
+        if (_disposed) return;
+        UpdateCroppedBackgroundImage();
+        _saveBackground();
+    }
+
+    private void SetBackground(IImage? image, Bitmap? blurred = null)
+    {
+        var old = _blurredBackgroundBitmap;
+        _blurredBackgroundBitmap = blurred;
+        BackgroundImageBitmap = image;
+        old?.Dispose();
+    }
+
+    private void UpdateCroppedBackgroundImage(bool replaceSource = false)
+    {
         var src = BackgroundImageSourceBitmap;
         if (src is null)
         {
-            BackgroundImageBitmap = null;
-            oldBlurred?.Dispose();
+            SetBackground(null);
             return;
         }
 
@@ -686,7 +723,6 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         var cy = BackgroundCrop.Y;
         var cw = BackgroundCrop.Width;
         var ch = BackgroundCrop.Height;
-
         var pxW = src.PixelSize.Width;
         var pxH = src.PixelSize.Height;
         var x = Math.Clamp((int)Math.Round(cx * pxW), 0, Math.Max(0, pxW - 1));
@@ -695,44 +731,47 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         var h = Math.Clamp((int)Math.Round(ch * pxH), 1, Math.Max(1, pxH - y));
         var cropRect = new PixelRect(x, y, w, h);
 
-        if (BackgroundImageBlurRadius > 0.2)
-        {
-            try
-            {
-                var blurred = BackgroundImageLoader.TryCreateBlurredBitmap(src, cropRect, BackgroundImageBlurRadius);
-                if (blurred is not null)
-                {
-                    _blurredBackgroundBitmap = blurred;
-                    BackgroundImageBitmap = blurred;
-                    oldBlurred?.Dispose();
-                    return;
-                }
-            }
-            catch
-            {
-                // Fall back to sharp cropped bitmap if pixel copy fails
-            }
-        }
+        if (replaceSource || BackgroundImageBlurRadius <= 0)
+            SetBackground(SharpCrop(src, cropRect));
+        if (BackgroundImageBlurRadius > 0)
+            _ = BakeBackgroundAsync(src, cropRect, _backgroundRevision);
+    }
 
-        if (cx <= 0.001 && cy <= 0.001 && cw >= 0.999 && ch >= 0.999)
-        {
-            BackgroundImageBitmap = src;
-            oldBlurred?.Dispose();
-            return;
-        }
+    private static IImage SharpCrop(Bitmap src, PixelRect crop) =>
+        crop == new PixelRect(src.PixelSize) ? src : new CroppedBitmap(src, crop);
 
-        BackgroundImageBitmap = new CroppedBitmap(src, cropRect);
-        oldBlurred?.Dispose();
+    private async Task BakeBackgroundAsync(Bitmap src, PixelRect crop, int revision)
+    {
+        try
+        {
+            var input = BackgroundImageLoader.CaptureBlurInput(src, crop, BackgroundImageBlurRadius);
+            var result = await Task.Run(input.Blur).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_disposed || revision != _backgroundRevision) return;
+                var baked = result.ToBitmap();
+                SetBackground(baked, baked);
+            });
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!_disposed && revision == _backgroundRevision) SetBackground(SharpCrop(src, crop));
+            });
+        }
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        _backgroundTimer.Stop();
+        _backgroundTimer.Tick -= OnBackgroundTimerTick;
         var oldBitmap = BackgroundImageSourceBitmap;
-        var oldBlurred = _blurredBackgroundBitmap;
-        _blurredBackgroundBitmap = null;
-        BackgroundImageBitmap = null;
+        SetBackground(null);
         BackgroundImageSourceBitmap = null;
-        oldBlurred?.Dispose();
         oldBitmap?.Dispose();
     }
 

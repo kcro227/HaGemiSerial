@@ -137,7 +137,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
 
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private SerialPortInfo? _selectedPort;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTerminal)), NotifyPropertyChangedFor(nameof(IsDraftDocument)), NotifyPropertyChangedFor(nameof(HasTerminalDocument)), NotifyPropertyChangedFor(nameof(ShowTxCard))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTerminal)), NotifyPropertyChangedFor(nameof(IsDraftDocument)), NotifyPropertyChangedFor(nameof(HasTerminalDocument)), NotifyPropertyChangedFor(nameof(ShowTxCard)), NotifyPropertyChangedFor(nameof(ShowSplitChannels))]
     private bool _isDraft = true;
     public bool HasTerminal => !IsDraft;
 
@@ -344,6 +344,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         IsLineMode = profile.LineMode;
         if (IsMockPort && profile.MockPreset is { } preset) MockPreset = preset;
         if (profile.Recording is not null) ApplyRecordingOptions(profile.Recording);
+        ApplySplitChannelsConfig(profile.SplitChannels);
     }
 
     partial void OnTerminalFontSizeOverrideChanged(double? value) => SettingsModified?.Invoke(this, EventArgs.Empty);

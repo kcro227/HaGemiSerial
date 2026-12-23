@@ -21,7 +21,7 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="0"
         TextOptions.TextRenderingMode="SubpixelAntialias"
-        RenderOptions.BitmapInterpolationMode="HighQuality"
+        RenderOptions.BitmapInterpolationMode="MediumQuality"
         KeyDown="OnWindowKeyDown">
 
   <Border Name="RootFrameBorder" Background="{DynamicResource Brush.BgCanvasBase}">
@@ -58,7 +58,7 @@
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
               <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True">
-                <Image Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
+                <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
               </Border>
               <TextBlock Text="{Binding ApplicationTitle}" FontSize="12.5" FontWeight="SemiBold"
                          Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
@@ -158,6 +158,14 @@
                       <Button Classes="seg" Focusable="False" Classes.active="{Binding IsHexDisplay}" FontSize="10.5" Padding="7,0" Content="HEX" Command="{Binding SetHexDisplayCommand}" />
                     </StackPanel>
                   </Border>
+
+                  <Button Classes="compact terminal-toggle" Focusable="False"
+                          Classes.active="{Binding IsSplitChannelsEnabled}"
+                          IsVisible="{Binding HasTerminal}"
+                          Padding="7,0" Height="22" FontSize="11.5"
+                          Command="{Binding ToggleSplitChannelsCommand}"
+                          ToolTip.Tip="{DynamicResource Loc.Channels.ToolbarToggleTip}"
+                          Content="{DynamicResource Loc.Channels.ToolbarToggle}" />
 
                   <Button Classes="compact terminal-toggle tx-toggle-btn" Focusable="False"
                           Classes.active="{Binding IsTxVisible}"

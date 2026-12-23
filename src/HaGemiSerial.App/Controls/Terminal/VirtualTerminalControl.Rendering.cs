@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Formatting;
 using HaGemiSerial.Core.Highlighting;
@@ -13,6 +13,56 @@ namespace HaGemiSerial.App.Controls;
 
 public sealed partial class VirtualTerminalControl
 {
+    private readonly record struct RowKey(long Sequence, int Style, int Display, long Rules, long ChannelRules, int ChannelPane, bool HasPrevious);
+    private readonly record struct TextRun(TextLayout Text, IBrush? Background, double X, int Line, int Length);
+
+    // Each slot owns its text and highlight spans. No references to reusable ring slabs or VT snapshots.
+    private sealed class CachedRow
+    {
+        public RowKey Key;
+        public FrameRecord Record;
+        public string Timestamp = "", Mark = "", Body = "";
+        public bool Filtered, EndedWithNewline;
+        public HighlightRule? WholeLine;
+        public IBrush? Tint;
+        public readonly List<HighlightSpan> Highlights = [];
+        public List<AnsiSegment>? Ansi;
+        public readonly List<TextRun> Runs = new(4);
+        public int FirstCols, WrapCols, LastLine;
+        public double BodyX, EndX;
+        public int PreparedLength, AnsiIndex;
+        public TerminalCell[]? Cells;
+        public int LastNonSpace;
+        public string? SearchQuery;
+        public List<int>? Matches;
+        public int PrefixCount;
+        public int ClipRun = -1, ClipLength;
+        public double ClipWidth;
+
+        public void ReleaseRuns(int keep = 0)
+        {
+            for (var i = keep; i < Runs.Count; i++) Runs[i].Text.Dispose();
+            Runs.RemoveRange(keep, Runs.Count - keep);
+            ClipRun = -1;
+        }
+    }
+
+    private readonly CachedRow?[] _rowCache = new CachedRow[256];
+    private TextLayout? _emptyText, _reasonText;
+
+    private void ReleaseLayouts()
+    {
+        foreach (var line in _rowCache) line?.ReleaseRuns();
+        Array.Clear(_rowCache);
+        _emptyText?.Dispose();
+        _emptyText = null;
+        _reasonText?.Dispose();
+        _reasonText = null;
+    }
+
+    internal long DecodedRows { get; private set; }
+    internal long TextRunsBuilt { get; private set; }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -30,95 +80,87 @@ public sealed partial class VirtualTerminalControl
         }
 
         if (_ringBuffer is null) return;
-
-        var totalLines = GetEffectiveTotalLines();
-        if (totalLines == 0)
+        var filtering = IsRowFilteringActive;
+        var visibleLines = GetVisibleLineCount();
+        long firstSeq;
+        long validFirstSeq;
+        long validLastSeq;
+        int totalLines;
+        if (filtering)
         {
-            if (_isInteractiveTerminalMode)
+            var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, bounds.Height - BottomPadding) / _lineHeight);
+            var minNeeded = Math.Max(visibleLines + 32, rowsNeeded + 16);
+            (firstSeq, validFirstSeq, validLastSeq) = SyncFilterIndex(
+                minNeeded,
+                !_autoScroll && _scrollOffsetRow < visibleLines && _filteredSeqs.Count > 0 ? _filteredSeqs[0] - 1 : long.MaxValue);
+            totalLines = _filteredSeqs.Count;
+            var maxFilteredOffset = Math.Max(0, totalLines - visibleLines);
+            if (_autoScroll) _scrollOffsetRow = maxFilteredOffset;
+            else if (_scrollOffsetRow > maxFilteredOffset) _scrollOffsetRow = maxFilteredOffset;
+
+            if (_lastEmittedViewport is null || _lastEmittedViewport.Value.TotalLines != totalLines || _lastEmittedViewport.Value.VisibleLines != visibleLines)
             {
-                DrawTerminalCursor(context, LeftPadding, TopPadding);
-            }
-            else if (!string.IsNullOrEmpty(_emptyStateHint))
-            {
-                var emptyFt = new FormattedText(
-                    _emptyStateHint,
-                    CultureInfo.CurrentCulture,
-                    FlowDirection.LeftToRight,
-                    new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Normal),
-                    12.5,
-                    _gutterBrush);
-                context.DrawText(emptyFt, new Point(14, 12));
+                QueueViewportChanged();
             }
 
-            return;
+            if (totalLines == 0)
+            {
+                if (!string.IsNullOrEmpty(_emptyStateHint))
+                {
+                    _emptyText ??= new TextLayout(_emptyStateHint, new Typeface(FontFamily.Default), 12.5, _gutterBrush);
+                    _emptyText.Draw(context, new Point(14, 12));
+                }
+                return;
+            }
+        }
+        else
+        {
+            var stats = _ringBuffer.GetStats();
+            totalLines = _isPaused ? _frozenLineCount : stats.Count;
+            if (totalLines == 0 || stats.Count == 0)
+            {
+                if (_isInteractiveTerminalMode)
+                    DrawTerminalCursor(context, LeftPadding, TopPadding);
+                else if (!string.IsNullOrEmpty(_emptyStateHint))
+                {
+                    _emptyText ??= new TextLayout(_emptyStateHint, new Typeface(FontFamily.Default), 12.5, _gutterBrush);
+                    _emptyText.Draw(context, new Point(14, 12));
+                }
+                return;
+            }
+
+            firstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+            validFirstSeq = stats.FirstSequenceId;
+            validLastSeq = stats.LastSequenceId;
         }
 
-        var visibleLines = GetVisibleLineCount();
-        var (firstRow, lastRow, startY) = ComputeViewportRows(totalLines, visibleLines, bounds.Height);
-
-        var regularTypeface = _cachedRegularTypeface;
-        var boldTypeface = _cachedBoldTypeface;
-        var textOriginX = LeftPadding;
-
-        var hasSelection = _selAnchor.Row >= 0 && _selActive.Row >= 0 && _selAnchor != _selActive;
-        var (selStartRow, selStartCol, selEndRow, selEndCol) = hasSelection ? NormalizeSelection() : (-1, -1, -1, -1);
-        var activeSearchRow = _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
-            ? _searchMatches[_currentSearchMatchIdx]
-            : -1;
-
-        var y = startY;
+        var (firstIdx, lastIdx, y) = ComputeViewportRows(totalLines, visibleLines, bounds.Height);
+        var rules = _highlightEngine?.Version ?? 0;
+        var channelRules = _channelRouter?.Version ?? 0;
+        var channelPane = _channelPaneIndex;
+        var (selStartRow, selStartCol, selEndRow, selEndCol) = NormalizeSelection();
+        var activeSearchRow = ActiveSearchRow;
         long prevRenderedTicks = 0;
-        for (var row = firstRow; row <= lastRow; row++)
+        for (var idx = firstIdx; idx <= lastIdx && y <= bounds.Height; idx++)
         {
-            if (y > bounds.Height) break;
-            if (!TryGetFormattedParts(row, out var tsText, out var markText, out var rawBody, out var record, out var endedWithNewline)) continue;
+            var seq = filtering ? _filteredSeqs[idx] : firstSeq + idx;
+            if (seq < validFirstSeq || seq > validLastSeq) continue;
+            var row = filtering ? (int)(seq - firstSeq) : idx;
+            var key = new RowKey(seq, _styleVersion, _displayVersion, rules, channelRules, channelPane, _showDeltaTime && row > 0 && seq > validFirstSeq);
+            var line = GetFrameRow(key, row);
+            if (line is null) continue;
+            var record = line.Record;
             if (record.Direction == FrameDirection.Tx && !_showTxInRx && !_isInteractiveTerminalMode) continue;
+            if (line.Filtered) continue;
 
-            // Subtle gap marker when consecutive frames are separated by >= 250ms
             if (_showGapMarker && prevRenderedTicks > 0 && record.TimestampTicks > prevRenderedTicks
                 && (record.TimestampTicks - prevRenderedTicks) * 1000.0 / Stopwatch.Frequency >= 250.0)
             {
                 context.FillRectangle(_gutterBrush, new Rect(LeftPadding, Math.Round(y), Math.Max(0, bounds.Width - LeftPadding * 2), 0.75));
             }
             prevRenderedTicks = record.TimestampTicks;
-
-            var hasAnsi = _enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(rawBody);
-            string plainBody;
-            if (hasAnsi)
-            {
-                _ansiScratch.Clear();
-                _ansiPlainScratch.Clear();
-                AnsiParser.ParseLine(rawBody, _ansiScratch, _ansiPlainScratch);
-                plainBody = _ansiPlainScratch.ToString();
-            }
-            else
-            {
-                plainBody = rawBody;
-            }
-
-            HighlightRule? wholeLineRule = null;
-            var isFilteredOut = false;
-            _highlightScratch.Clear();
-            if (record.Direction != FrameDirection.Tx)
-            {
-                _highlightEngine?.EvaluateLine(plainBody, _highlightScratch, out wholeLineRule, out isFilteredOut);
-            }
-
-            if (isFilteredOut && record.Direction != FrameDirection.System) continue;
-
-            if (_filterOnlyMatching && _highlightEngine is not null && _highlightEngine.ActiveRuleCount > 0
-                && wholeLineRule is null && _highlightScratch.Count == 0 && record.Direction != FrameDirection.System)
-            {
-                continue;
-            }
-
             var rowTopY = y;
-            var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
-            string? fullPlainLine = (hasSelection && row >= selStartRow && row <= selEndRow) || hasSearch
-                ? string.Concat(tsText, markText, plainBody)
-                : null;
-
-            if (record.Direction == FrameDirection.System && plainBody.StartsWith("────", StringComparison.Ordinal))
+            if (record.Direction == FrameDirection.System && line.Body.StartsWith("────", StringComparison.Ordinal))
             {
                 context.FillRectangle(_txRowTintBrush, new Rect(0, y, bounds.Width, _lineHeight));
                 context.FillRectangle(_txBrush, new Rect(0, y + _lineHeight - 1, bounds.Width, 1));
@@ -129,146 +171,204 @@ public sealed partial class VirtualTerminalControl
                 context.FillRectangle(_txBrush, new Rect(0, y, 2, _lineHeight));
             }
 
-            if (wholeLineRule is { Scope: HighlightScope.WholeLine })
+            if (line.Tint is not null)
             {
-                var bg = !string.IsNullOrWhiteSpace(wholeLineRule.BackgroundHex)
-                    ? GetCachedBrush(wholeLineRule.BackgroundHex, "#28F14C4C")
-                    : GetWholeLineTintBrush(wholeLineRule.ForegroundHex);
-                context.FillRectangle(bg, new Rect(0, y, bounds.Width, _lineHeight));
-                var accentLeft = GetCachedBrush(wholeLineRule.ForegroundHex, "#F14C4C");
-                context.FillRectangle(accentLeft, new Rect(0, y, 2, _lineHeight));
+                context.FillRectangle(line.Tint, new Rect(0, y, bounds.Width, _lineHeight));
+                context.FillRectangle(GetCachedBrush(line.WholeLine!.ForegroundHex, "#F14C4C"), new Rect(0, y, 2, _lineHeight));
             }
 
-            if (hasSelection && row >= selStartRow && row <= selEndRow && fullPlainLine is not null)
+            if (row >= selStartRow && row <= selEndRow)
             {
-                var c0 = row == selStartRow ? Math.Clamp(selStartCol, 0, fullPlainLine.Length) : 0;
-                var c1 = row == selEndRow ? Math.Clamp(selEndCol, 0, fullPlainLine.Length) : fullPlainLine.Length;
+                var length = line.Timestamp.Length + line.Mark.Length + line.Body.Length;
+                var c0 = row == selStartRow ? Math.Clamp(selStartCol, 0, length) : 0;
+                var c1 = row == selEndRow ? Math.Clamp(selEndCol, 0, length) : length;
                 if (c1 > c0)
-                {
-                    var sx = textOriginX + c0 * _charWidth;
-                    var sw = (c1 - c0) * _charWidth;
-                    context.FillRectangle(_selectionBrush, new Rect(sx, y, sw, _lineHeight));
-                }
+                    context.FillRectangle(_selectionBrush, new Rect(LeftPadding + c0 * _charWidth, y, (c1 - c0) * _charWidth, _lineHeight));
             }
 
-            if (hasSearch && fullPlainLine is not null)
+            DrawMatches(context, line, row == activeSearchRow, y);
+            PrepareBody(line, bounds.Width, bounds.Height - y);
+            var cx = DrawRuns(context, line, y);
+            // Whole-line highlighting anchors the framing marker at the original body origin.
+            if (line.WholeLine is not null) cx = line.BodyX;
+            y += line.LastLine * _lineHeight;
+            if (_showFramingReason && !line.EndedWithNewline && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
             {
-                var idx = fullPlainLine.IndexOf(_searchQuery, 0, StringComparison.OrdinalIgnoreCase);
-                while (idx >= 0)
-                {
-                    var mx = textOriginX + idx * _charWidth;
-                    if (mx > bounds.Width) break;
-                    var mw = _searchQuery.Length * _charWidth;
-                    var mBrush = row == activeSearchRow ? _activeSearchMatchBrush : _searchMatchBrush;
-                    context.FillRectangle(mBrush, new Rect(mx, y + 1, mw, _lineHeight - 2));
-                    idx = fullPlainLine.IndexOf(_searchQuery, idx + _searchQuery.Length, StringComparison.OrdinalIgnoreCase);
-                }
-            }
-
-            var baseBrush = record.Direction switch
-            {
-                FrameDirection.Tx => _txBrush,
-                FrameDirection.System => _sysBrush,
-                _ => _isHexMode ? _rxHexBrush : _rxBrush,
-            };
-            var baseTypeface = regularTypeface;
-            if (wholeLineRule is not null)
-            {
-                baseBrush = GetCachedBrush(wholeLineRule.ForegroundHex, "#F14C4C");
-                if (wholeLineRule.IsBold) baseTypeface = boldTypeface;
-            }
-
-            var cx = textOriginX;
-            var maxX = bounds.Width + 64.0;
-
-            if (tsText.Length > 0)
-            {
-                var tsFt = new FormattedText(tsText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, _terminalFontSize, _timestampBrush);
-                context.DrawText(tsFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - tsFt.Height) * 0.5)));
-                cx += tsFt.WidthIncludingTrailingWhitespace;
-            }
-
-            if (markText.Length > 0 && cx < maxX)
-            {
-                var markBrush = record.Direction switch
-                {
-                    FrameDirection.Tx => _txMarkBrush,
-                    FrameDirection.System => _sysBrush,
-                    _ => _rxMarkBrush,
-                };
-                var markFt = new FormattedText(markText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, _terminalFontSize, markBrush);
-                context.DrawText(markFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - markFt.Height) * 0.5)));
-                cx += markFt.WidthIncludingTrailingWhitespace;
-            }
-
-            var maxVisibleChars = Math.Max(60, (int)((bounds.Width - cx) / Math.Max(4.0, _charWidth)) + 16);
-            if (wholeLineRule is not null)
-            {
-                var bodyOut = plainBody.Length > maxVisibleChars ? plainBody[..maxVisibleChars] : plainBody;
-                if (bodyOut.Length > 0)
-                {
-                    var bodyFt = new FormattedText(bodyOut, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, baseTypeface, _terminalFontSize, baseBrush);
-                    context.DrawText(bodyFt, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - bodyFt.Height) * 0.5)));
-                }
-            }
-            else if (hasAnsi)
-            {
-                var bodyOffset = 0;
-                for (var a = 0; a < _ansiScratch.Count && cx < maxX && bodyOffset < maxVisibleChars; a++)
-                {
-                    var seg = _ansiScratch[a];
-                    var takeLen = Math.Min(seg.Text.Length, maxVisibleChars - bodyOffset);
-                    if (takeLen <= 0) break;
-
-                    var segText = takeLen == seg.Text.Length ? seg.Text : seg.Text[..takeLen];
-                    var segFg = !string.IsNullOrEmpty(seg.ForegroundHex) ? GetCachedBrush(seg.ForegroundHex, "#E7E7E7") : baseBrush;
-                    var segBg = !string.IsNullOrEmpty(seg.BackgroundHex) ? GetCachedBrush(seg.BackgroundHex, "#264F78") : null;
-                    var segTf = seg.IsBold ? boldTypeface : baseTypeface;
-
-                    cx = DrawBodySliceWithHighlights(context, segText, bodyOffset, cx, y, maxX, segFg, segBg, segTf, boldTypeface);
-                    bodyOffset += segText.Length;
-                }
-            }
-            else if (_wordWrap && plainBody.Length > 0 && maxVisibleChars > 16)
-            {
-                var bodyCols = Math.Max(16, (int)Math.Floor((bounds.Width - cx - 8) / Math.Max(5.0, _charWidth)));
-                var fullCols = Math.Max(16, (int)Math.Floor((bounds.Width - textOriginX - 8) / Math.Max(5.0, _charWidth)));
-                var offset = 0;
-                var lineNum = 0;
-                while (offset < plainBody.Length && y <= bounds.Height)
-                {
-                    var take = Math.Min(plainBody.Length - offset, lineNum == 0 ? bodyCols : fullCols);
-                    var slice = plainBody.Substring(offset, take);
-                    var startX = lineNum == 0 ? cx : textOriginX + 12;
-                    cx = DrawBodySliceWithHighlights(context, slice, offset, startX, y, maxX, baseBrush, null, baseTypeface, boldTypeface);
-                    offset += take;
-                    lineNum++;
-                    if (offset < plainBody.Length) y += _lineHeight;
-                }
-            }
-            else
-            {
-                var bodyOut = plainBody.Length > maxVisibleChars ? plainBody[..maxVisibleChars] : plainBody;
-                if (bodyOut.Length > 0)
-                {
-                    cx = DrawBodySliceWithHighlights(context, bodyOut, 0, cx, y, maxX, baseBrush, null, baseTypeface, boldTypeface);
-                }
-            }
-
-            if (_showFramingReason && !endedWithNewline && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
-            {
-                const string reasonTag = " ·";
-                var reasonFt = new FormattedText(reasonTag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, regularTypeface, Math.Max(9.0, _terminalFontSize - 2.0), _gutterBrush);
-                context.DrawText(reasonFt, new Point(Math.Round(cx + 2), Math.Round(y + (_lineHeight - reasonFt.Height) * 0.5)));
+                _reasonText ??= new TextLayout(" ·", _cachedRegularTypeface, Math.Max(9.0, _terminalFontSize - 2.0), _gutterBrush);
+                _reasonText.Draw(context, new Point(Math.Round(cx + 2), Math.Round(y + (_lineHeight - _reasonText.Height) * 0.5)));
             }
 
             if (_isInteractiveTerminalMode && row == totalLines - 1)
-            {
                 DrawTerminalCursor(context, Math.Min(cx, bounds.Width - Math.Max(8, _charWidth) - 4), y);
-            }
 
             y += _lineHeight;
             _renderedRows.Add(new RenderedRowSpan(row, rowTopY, y));
+        }
+    }
+
+    private int ActiveSearchRow => _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
+        ? _searchMatches[_currentSearchMatchIdx] : -1;
+
+    private CachedRow? GetFrameRow(RowKey key, int row)
+    {
+        var slot = (int)(key.Sequence % _rowCache.Length);
+        var line = _rowCache[slot] ??= new CachedRow();
+        if (line.Key == key) return line;
+
+        if (!TryGetFormattedParts(row, out var timestamp, out var mark, out var body, out var record,
+                out var newline, key.Sequence)) return null;
+
+        DecodedRows++;
+        line.Key = key;
+        line.Record = record;
+        line.Timestamp = timestamp;
+        line.Mark = mark;
+        line.EndedWithNewline = newline;
+        line.SearchQuery = null;
+        line.Ansi?.Clear();
+        if (record.Direction == FrameDirection.Tx && !_showTxInRx && !_isInteractiveTerminalMode)
+        {
+            line.ReleaseRuns();
+            line.Body = string.Empty;
+            return line;
+        }
+        if (_enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(body))
+        {
+            line.Ansi ??= [];
+            _ansiPlainScratch.Clear();
+            AnsiParser.ParseLine(body, line.Ansi, _ansiPlainScratch);
+            body = _ansiPlainScratch.ToString();
+        }
+        line.Body = body;
+        line.Highlights.Clear();
+        line.WholeLine = null;
+        var filtered = false;
+        if (record.Direction != FrameDirection.Tx)
+            _highlightEngine?.EvaluateLine(body, line.Highlights, out line.WholeLine, out filtered);
+        if (_channelRouter is { } router)
+        {
+            var channelVisible = record.Direction == FrameDirection.System
+                ? _channelPaneIndex == 0
+                : _channelPaneIndex == 0
+                    ? router.MatchesCatchAll(body)
+                    : router.MatchesPane(_channelPaneIndex - 1, body);
+            line.Filtered = !channelVisible || (record.Direction == FrameDirection.Tx && !_showTxInRx);
+        }
+        else
+        {
+            line.Filtered = record.Direction != FrameDirection.System && (filtered ||
+                (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 } && line.WholeLine is null && line.Highlights.Count == 0));
+        }
+        line.ReleaseRuns();
+        if (line.Filtered) return line;
+        line.Tint = line.WholeLine is { Scope: HighlightScope.WholeLine } rule
+            ? !string.IsNullOrWhiteSpace(rule.BackgroundHex)
+                ? GetCachedBrush(rule.BackgroundHex, "#28F14C4C")
+                : GetWholeLineTintBrush(rule.ForegroundHex)
+            : null;
+        line.LastLine = line.PreparedLength = line.FirstCols = line.WrapCols = line.AnsiIndex = 0;
+        var x = AddRun(line, timestamp, LeftPadding, _timestampBrush, null, _cachedRegularTypeface);
+        var markBrush = record.Direction switch
+        {
+            FrameDirection.Tx => _txMarkBrush,
+            FrameDirection.System => _sysBrush,
+            _ => _rxMarkBrush,
+        };
+        line.EndX = line.BodyX = AddRun(line, mark, x, markBrush, null, _cachedRegularTypeface);
+        line.PrefixCount = line.Runs.Count;
+        return line;
+    }
+
+    private void PrepareBody(CachedRow line, double width, double remainingHeight)
+    {
+        var ansi = line.Ansi is { Count: > 0 };
+        var wrap = _wordWrap && line.WholeLine is null && !ansi;
+        var length = line.Body.Length;
+        if (wrap)
+        {
+            var first = Math.Max(16, (int)Math.Floor((width - line.BodyX - 8) / _charWidth));
+            var full = Math.Max(16, (int)Math.Floor((width - LeftPadding - 8) / _charWidth));
+            if (first != line.FirstCols || full != line.WrapCols)
+            {
+                // Prefix metrics, decoding and regex results survive reflow.
+                line.ReleaseRuns(line.PrefixCount);
+                line.FirstCols = first;
+                line.WrapCols = full;
+                line.PreparedLength = line.LastLine = 0;
+                line.EndX = line.BodyX;
+            }
+        }
+        if (line.PreparedLength >= length || (!wrap && line.EndX >= width + 64)) return;
+
+        var fg = line.Record.Direction switch
+        {
+            FrameDirection.Tx => _txBrush,
+            FrameDirection.System => _sysBrush,
+            _ => _isHexMode ? _rxHexBrush : _rxBrush,
+        };
+        if (line.WholeLine is { } rule) fg = GetCachedBrush(rule.ForegroundHex, "#F14C4C");
+        var tf = line.WholeLine?.IsBold == true ? _cachedBoldTypeface : _cachedRegularTypeface;
+        if (ansi && line.WholeLine is null)
+        {
+            while (line.AnsiIndex < line.Ansi!.Count && line.EndX < width + 64)
+            {
+                var seg = line.Ansi[line.AnsiIndex++];
+                var segFg = !string.IsNullOrEmpty(seg.ForegroundHex) ? GetCachedBrush(seg.ForegroundHex, "#E7E7E7") : fg;
+                var segBg = !string.IsNullOrEmpty(seg.BackgroundHex) ? GetCachedBrush(seg.BackgroundHex, "#264F78") : null;
+                line.EndX = AddSlice(line, seg.Text, line.PreparedLength, line.EndX, segFg, segBg,
+                    seg.IsBold ? _cachedBoldTypeface : tf);
+                line.PreparedLength += seg.Text.Length;
+            }
+            return;
+        }
+
+        // Lay out long payloads incrementally, retaining already measured chunks when the window grows.
+        while (line.PreparedLength < length)
+        {
+            var pos = line.PreparedLength;
+            var columns = 512;
+            if (wrap)
+            {
+                var next = pos == 0 ? 0 : line.LastLine + 1;
+                if (next * _lineHeight > remainingHeight) break;
+                line.LastLine = next;
+                columns = next == 0 ? line.FirstCols : line.WrapCols;
+                line.EndX = next == 0 ? line.BodyX : LeftPadding + 12;
+            }
+            else if (line.EndX >= width + 64) break;
+
+            var count = Math.Min(columns, length - pos);
+            if (!wrap && pos + count < length && char.IsSurrogatePair(line.Body, pos + count - 1)) count++;
+            var slice = line.Body.Substring(pos, count);
+            line.EndX = line.WholeLine is null
+                ? AddSlice(line, slice, pos, line.EndX, fg, null, tf)
+                : AddRun(line, slice, line.EndX, fg, null, tf);
+            line.PreparedLength += count;
+        }
+    }
+
+    private void DrawMatches(DrawingContext context, CachedRow line, bool active, double y)
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery)) return;
+        // Overlay key is independent of layout: moving to another hit only changes the brush.
+        if (line.SearchQuery != _searchQuery)
+        {
+            line.SearchQuery = _searchQuery;
+            line.Matches?.Clear();
+            var text = line.Cells is not null ? Vt100ScreenBuffer.RowToTrimmedString(line.Cells)
+                : string.Concat(line.Timestamp, line.Mark, line.Body);
+            for (var i = text.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase); i >= 0;
+                 i = text.IndexOf(_searchQuery, i + _searchQuery.Length, StringComparison.OrdinalIgnoreCase))
+                (line.Matches ??= []).Add(i);
+        }
+
+        if (line.Matches is null) return;
+        var brush = active ? _activeSearchMatchBrush : _searchMatchBrush;
+        foreach (var i in line.Matches)
+        {
+            var x = LeftPadding + i * _charWidth;
+            if (x > Bounds.Width) break;
+            context.FillRectangle(brush, new Rect(x, y + 1, _searchQuery.Length * _charWidth, _lineHeight - 2));
         }
     }
 
@@ -301,11 +401,7 @@ public sealed partial class VirtualTerminalControl
             reuseRows: true);
         var (startRow, startCol, endRow, endCol) = NormalizeSelection();
 
-        var hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
-        var activeSearchRow = _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
-            ? _searchMatches[_currentSearchMatchIdx]
-            : -1;
-
+        var activeSearchRow = ActiveSearchRow;
         var y = startY;
         for (var idx = 0; idx < _vtSnapshot.Count; idx++)
         {
@@ -313,49 +409,21 @@ public sealed partial class VirtualTerminalControl
 
             var absRow = firstRow + idx;
             var cells = _vtSnapshot[idx];
-            if (hasSearch)
+            var line = _rowCache[absRow % _rowCache.Length] ??= new CachedRow();
+            var key = new RowKey(absRow, _styleVersion, _displayVersion, 0, 0, -1, false);
+            if (line.Key != key || !cells.AsSpan().SequenceEqual(line.Cells))
             {
-                var rowPlain = Vt100ScreenBuffer.RowToTrimmedString(cells);
-                var hitIdx = rowPlain.IndexOf(_searchQuery, 0, StringComparison.OrdinalIgnoreCase);
-                while (hitIdx >= 0)
-                {
-                    var mx = LeftPadding + hitIdx * _charWidth;
-                    if (mx > bounds.Width) break;
-                    var mw = _searchQuery.Length * _charWidth;
-                    var mBrush = absRow == activeSearchRow ? _activeSearchMatchBrush : _searchMatchBrush;
-                    context.FillRectangle(mBrush, new Rect(mx, y + 1, mw, _lineHeight - 2));
-                    hitIdx = rowPlain.IndexOf(_searchQuery, hitIdx + _searchQuery.Length, StringComparison.OrdinalIgnoreCase);
-                }
-            }
-            var lastNonSpace = cells.Length - 1;
-            while (lastNonSpace >= 0 && cells[lastNonSpace].Glyph == ' ' && cells[lastNonSpace].BackgroundHex is null)
-            {
-                lastNonSpace--;
+                line.Key = key;
+                if (line.Cells?.Length != cells.Length) line.Cells = new TerminalCell[cells.Length];
+                cells.CopyTo(line.Cells, 0);
+                line.SearchQuery = null;
+                line.ReleaseRuns();
+                line.LastNonSpace = BuildVtRuns(line, cells);
             }
 
-            var cx = LeftPadding;
-            var col = 0;
-            while (col <= lastNonSpace && cx < bounds.Width + 64)
-            {
-                var fgHex = cells[col].ForegroundHex;
-                var bgHex = cells[col].BackgroundHex;
-                var bold = cells[col].IsBold;
-                _vtRunScratch.Clear();
-                while (col <= lastNonSpace
-                       && cells[col].ForegroundHex == fgHex
-                       && cells[col].BackgroundHex == bgHex
-                       && cells[col].IsBold == bold)
-                {
-                    _vtRunScratch.Append(cells[col].Glyph);
-                    col++;
-                }
-
-                var runText = _vtRunScratch.ToString();
-                var fgBrush = !string.IsNullOrEmpty(fgHex) ? GetCachedBrush(fgHex, "#E7E7E7") : _rxBrush;
-                var bgBrush = !string.IsNullOrEmpty(bgHex) ? GetCachedBrush(bgHex, "#264F78") : null;
-                var tf = bold ? _cachedBoldTypeface : _cachedRegularTypeface;
-                cx = DrawTextRun(context, runText, cx, y, fgBrush, bgBrush, tf);
-            }
+            DrawMatches(context, line, absRow == activeSearchRow, y);
+            DrawRuns(context, line, y);
+            var lastNonSpace = line.LastNonSpace;
 
             if (absRow >= startRow && absRow <= endRow)
             {
@@ -380,36 +448,55 @@ public sealed partial class VirtualTerminalControl
         }
     }
 
-    private double DrawBodySliceWithHighlights(
-        DrawingContext context,
+    private int BuildVtRuns(CachedRow line, TerminalCell[] cells)
+    {
+        var last = cells.Length - 1;
+        while (last >= 0 && cells[last].Glyph == ' ' && cells[last].BackgroundHex is null) last--;
+        var x = LeftPadding;
+        for (var col = 0; col <= last;)
+        {
+            var first = cells[col];
+            _vtRunScratch.Clear();
+            while (col <= last && cells[col].ForegroundHex == first.ForegroundHex
+                && cells[col].BackgroundHex == first.BackgroundHex && cells[col].IsBold == first.IsBold)
+            {
+                _vtRunScratch.Append(cells[col++].Glyph);
+            }
+
+            var fg = !string.IsNullOrEmpty(first.ForegroundHex) ? GetCachedBrush(first.ForegroundHex, "#E7E7E7") : _rxBrush;
+            var bg = !string.IsNullOrEmpty(first.BackgroundHex) ? GetCachedBrush(first.BackgroundHex, "#264F78") : null;
+            x = AddRun(line, _vtRunScratch.ToString(), x, fg, bg, first.IsBold ? _cachedBoldTypeface : _cachedRegularTypeface);
+        }
+        return last;
+    }
+
+    private double AddSlice(
+        CachedRow line,
         string sliceText,
         int sliceGlobalOffset,
         double cx,
-        double y,
-        double maxX,
         IBrush defaultFg,
         IBrush? defaultBg,
-        Typeface defaultTypeface,
-        Typeface boldTypeface)
+        Typeface defaultTypeface)
     {
-        if (sliceText.Length == 0 || cx >= maxX) return cx;
-        if (_highlightScratch.Count == 0)
+        if (sliceText.Length == 0) return cx;
+        if (line.Highlights.Count == 0)
         {
-            return DrawTextRun(context, sliceText, cx, y, defaultFg, defaultBg, defaultTypeface);
+            return AddRun(line, sliceText, cx, defaultFg, defaultBg, defaultTypeface);
         }
 
         var pos = 0;
         var sliceEnd = sliceGlobalOffset + sliceText.Length;
 
-        while (pos < sliceText.Length && cx < maxX)
+        while (pos < sliceText.Length)
         {
             var curGlobal = sliceGlobalOffset + pos;
             var bestIdx = -1;
             var bestStart = int.MaxValue;
 
-            for (var s = 0; s < _highlightScratch.Count; s++)
+            for (var s = 0; s < line.Highlights.Count; s++)
             {
-                var sp = _highlightScratch[s];
+                var sp = line.Highlights[s];
                 var spEnd = sp.Start + sp.Length;
                 if (spEnd <= curGlobal || sp.Start >= sliceEnd) continue;
 
@@ -424,19 +511,18 @@ public sealed partial class VirtualTerminalControl
 
             if (bestIdx < 0)
             {
-                cx = DrawTextRun(context, sliceText[pos..], cx, y, defaultFg, defaultBg, defaultTypeface);
+                cx = AddRun(line, sliceText[pos..], cx, defaultFg, defaultBg, defaultTypeface);
                 break;
             }
 
             if (bestStart > curGlobal)
             {
                 var plainLen = bestStart - curGlobal;
-                cx = DrawTextRun(context, sliceText.Substring(pos, plainLen), cx, y, defaultFg, defaultBg, defaultTypeface);
+                cx = AddRun(line, sliceText.Substring(pos, plainLen), cx, defaultFg, defaultBg, defaultTypeface);
                 pos += plainLen;
-                if (cx >= maxX) break;
             }
 
-            var hit = _highlightScratch[bestIdx];
+            var hit = line.Highlights[bestIdx];
             var hitEnd = Math.Min(hit.Start + hit.Length, sliceEnd);
             var hitLen = Math.Max(0, hitEnd - (sliceGlobalOffset + pos));
             if (hitLen <= 0)
@@ -450,41 +536,64 @@ public sealed partial class VirtualTerminalControl
             var hitBg = !string.IsNullOrWhiteSpace(hit.BackgroundHex)
                 ? GetCachedBrush(hit.BackgroundHex, "#2858A6FF")
                 : defaultBg;
-            var hitTf = hit.IsBold ? boldTypeface : defaultTypeface;
+            var hitTf = hit.IsBold ? _cachedBoldTypeface : defaultTypeface;
 
-            cx = DrawTextRun(context, hitText, cx, y, hitFg, hitBg, hitTf);
+            cx = AddRun(line, hitText, cx, hitFg, hitBg, hitTf);
             pos += hitLen;
         }
 
         return cx;
     }
 
-    private double DrawTextRun(
-        DrawingContext context,
-        string text,
-        double cx,
-        double y,
-        IBrush fg,
-        IBrush? bg,
-        Typeface typeface)
+    private double AddRun(CachedRow line, string text, double x, IBrush fg, IBrush? bg, Typeface typeface)
     {
-        if (text.Length == 0) return cx;
+        if (text.Length == 0) return x;
+        var ft = new TextLayout(text, typeface, _terminalFontSize, fg);
+        line.Runs.Add(new TextRun(ft, bg, x, line.LastLine, text.Length));
+        TextRunsBuilt++;
+        return x + ft.WidthIncludingTrailingWhitespace;
+    }
 
-        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, _terminalFontSize, fg);
-        var width = ft.WidthIncludingTrailingWhitespace;
-        if (bg is not null)
+    private double DrawRuns(DrawingContext context, CachedRow line, double top)
+    {
+        // Keep the original unwrapped character limit without making pixel width part of the key.
+        var remaining = line.Cells is not null || line.WrapCols != 0 ? int.MaxValue :
+            Math.Max(60, (int)((Bounds.Width - line.BodyX) / _charWidth) + 16);
+        for (var i = 0; i < line.Runs.Count; i++)
         {
-            context.FillRectangle(bg, new Rect(cx - 1, y + 1, width + 2, _lineHeight - 2), 3f);
+            var run = line.Runs[i];
+            var y = top + run.Line * _lineHeight;
+            if (y > Bounds.Height) break;
+            if (run.X >= Bounds.Width + 64) continue;
+            var layout = run.Text;
+            var origin = new Point(Math.Round(run.X), Math.Round(y + (_lineHeight - layout.Height) * 0.5));
+            var cut = i >= line.PrefixCount && remaining < run.Length;
+            if (cut && (line.ClipRun != i || line.ClipLength != remaining))
+            {
+                line.ClipRun = i;
+                line.ClipLength = remaining;
+                line.ClipWidth = layout.HitTestTextPosition(remaining).X;
+            }
+            var width = cut ? line.ClipWidth : layout.WidthIncludingTrailingWhitespace;
+            if (run.Background is not null)
+                context.FillRectangle(run.Background, new Rect(run.X - 1, y + 1, width + 2, _lineHeight - 2), 3f);
+            if (cut)
+            {
+                using (context.PushClip(new Rect(0, 0, origin.X + Math.Round(width), Bounds.Height)))
+                    layout.Draw(context, origin);
+                return run.X + width;
+            }
+            layout.Draw(context, origin);
+            if (i >= line.PrefixCount) remaining -= run.Length;
+            if (remaining == 0) return run.X + width;
         }
-
-        context.DrawText(ft, new Point(Math.Round(cx), Math.Round(y + (_lineHeight - ft.Height) * 0.5)));
-        return cx + width;
+        return line.EndX;
     }
 
     private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record) =>
         TryGetFormattedParts(logicalIndex, out tsText, out markText, out bodyText, out record, out _);
 
-    private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record, out bool endedWithNewline)
+    private bool TryGetFormattedParts(int logicalIndex, out string tsText, out string markText, out string bodyText, out FrameRecord record, out bool endedWithNewline, long? sequence = null)
     {
         tsText = string.Empty;
         markText = string.Empty;
@@ -493,8 +602,9 @@ public sealed partial class VirtualTerminalControl
         endedWithNewline = false;
         if (_ringBuffer is null) return false;
 
-        var ok = _isPaused
-            ? _ringBuffer.TryCopyFrameBySequence(_frozenFirstSeq + logicalIndex, _copyScratch, out record, out var copied)
+        if (_isPaused) sequence ??= _frozenFirstSeq + logicalIndex;
+        var ok = sequence.HasValue
+            ? _ringBuffer.TryCopyFrameBySequence(sequence.Value, _copyScratch, out record, out var copied)
             : _ringBuffer.TryCopyFrame(logicalIndex, _copyScratch, out record, out copied);
         if (!ok) return false;
 
@@ -508,9 +618,7 @@ public sealed partial class VirtualTerminalControl
 
         if (_showDeltaTime && !_isInteractiveTerminalMode && logicalIndex > 0)
         {
-            var prevOk = _isPaused
-                ? _ringBuffer.TryCopyFrameBySequence(_frozenFirstSeq + logicalIndex - 1, Span<byte>.Empty, out var prevRec, out _)
-                : _ringBuffer.TryCopyFrame(logicalIndex - 1, Span<byte>.Empty, out prevRec, out _);
+            var prevOk = _ringBuffer.TryCopyFrameBySequence(record.SequenceId - 1, Span<byte>.Empty, out var prevRec, out _);
             if (prevOk && record.TimestampTicks >= prevRec.TimestampTicks)
             {
                 var dtMs = (record.TimestampTicks - prevRec.TimestampTicks) * 1000.0 / Stopwatch.Frequency;
@@ -530,54 +638,51 @@ public sealed partial class VirtualTerminalControl
         }
 
         var payload = _copyScratch.AsSpan(0, copied);
-        endedWithNewline = payload.Length > 0 && (payload[^1] == '\n' || payload[^1] == '\r');
-        if (_isHexMode && !_isInteractiveTerminalMode && record.Direction != FrameDirection.System)
-        {
-            bodyText = PayloadCodec.ToSpacedHex(payload, 512);
-        }
-        else
-        {
-            var trimLen = payload.Length;
-            while (trimLen > 0 && (payload[trimLen - 1] == '\n' || payload[trimLen - 1] == '\r'))
-            {
-                trimLen--;
-            }
-
-            if (trimLen > 0)
-            {
-                var decoded = _encoding.GetString(payload[..trimLen]);
-                var needsSanitize = false;
-                for (var i = 0; i < decoded.Length; i++)
-                {
-                    var ch = decoded[i];
-                    if (ch < 0x20 && ch != '\t' && !(ch == '\x1B' && _enableAnsiColors))
-                    {
-                        needsSanitize = true;
-                        break;
-                    }
-                }
-
-                if (!needsSanitize)
-                {
-                    bodyText = decoded;
-                }
-                else
-                {
-                    _bodySanitizeScratch.Clear();
-                    _bodySanitizeScratch.EnsureCapacity(decoded.Length);
-                    for (var i = 0; i < decoded.Length; i++)
-                    {
-                        var ch = decoded[i];
-                        if (ch == '\x1B' && _enableAnsiColors) _bodySanitizeScratch.Append(ch);
-                        else _bodySanitizeScratch.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
-                    }
-
-                    bodyText = _bodySanitizeScratch.ToString();
-                }
-            }
-        }
+        bodyText = DecodeBodyText(payload, record.Direction, out endedWithNewline);
 
         return true;
+    }
+
+    private string DecodeBodyText(ReadOnlySpan<byte> payload, FrameDirection direction, out bool endedWithNewline)
+    {
+        endedWithNewline = payload.Length > 0 && (payload[^1] == '\n' || payload[^1] == '\r');
+        if (_isHexMode && !_isInteractiveTerminalMode && direction != FrameDirection.System)
+        {
+            return PayloadCodec.ToSpacedHex(payload, 512);
+        }
+
+        var trimLen = payload.Length;
+        while (trimLen > 0 && (payload[trimLen - 1] == '\n' || payload[trimLen - 1] == '\r'))
+        {
+            trimLen--;
+        }
+
+        if (trimLen <= 0) return string.Empty;
+
+        var decoded = _encoding.GetString(payload[..trimLen]);
+        var needsSanitize = false;
+        for (var i = 0; i < decoded.Length; i++)
+        {
+            var ch = decoded[i];
+            if (ch < 0x20 && ch != '\t' && !(ch == '\x1B' && _enableAnsiColors))
+            {
+                needsSanitize = true;
+                break;
+            }
+        }
+
+        if (!needsSanitize) return decoded;
+
+        _bodySanitizeScratch.Clear();
+        _bodySanitizeScratch.EnsureCapacity(decoded.Length);
+        for (var i = 0; i < decoded.Length; i++)
+        {
+            var ch = decoded[i];
+            if (ch == '\x1B' && _enableAnsiColors) _bodySanitizeScratch.Append(ch);
+            else _bodySanitizeScratch.Append(ch < 0x20 && ch != '\t' ? '·' : ch);
+        }
+
+        return _bodySanitizeScratch.ToString();
     }
 
     private bool TryGetFormattedLine(int logicalIndex, out string formattedText, out FrameRecord record)

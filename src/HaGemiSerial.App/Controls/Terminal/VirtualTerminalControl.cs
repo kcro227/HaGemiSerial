@@ -30,7 +30,6 @@ public sealed partial class VirtualTerminalControl : Control
 
     // UI-thread reusable scratch buffers (zero per-frame / per-row allocations on hot paths)
     private readonly byte[] _copyScratch = new byte[8192];
-    private readonly List<HighlightSpan> _highlightScratch = new(32);
     private readonly List<AnsiSegment> _ansiScratch = new(16);
     private readonly StringBuilder _ansiPlainScratch = new(256);
     private readonly StringBuilder _bodySanitizeScratch = new(256);
@@ -44,9 +43,20 @@ public sealed partial class VirtualTerminalControl : Control
     private SlabRingBuffer? _ringBuffer;
     private HighlightEngine? _highlightEngine;
     private Vt100ScreenBuffer? _terminalScreen;
+    private (int Cols, int Rows) _lastVtSize;
+    private long _clearVersion;
+    private readonly record struct TerminalStyle(string Font, double Size, string Background, string Rx,
+        string Tx, string System, bool Dark, string? Timestamp, string? RxMark, string? TxMark);
+    private TerminalStyle? _appliedStyle;
+    private int _styleVersion;
+    private int _displayVersion;
     private long _lastVtVersion = -1;
     private long _vtScreenGeneration;
     private long _lastRenderedVersion = -1;
+    private long _lastHighlightRulesVersion = -1;
+    private long _lastChannelRulesVersion = -1;
+    private long _lastObservedFirstSeq = -1;
+    private long _lastObservedVtBaseIndex = -1;
     private TerminalViewportMetrics? _lastEmittedViewport;
     private int _frozenLineCount;
     private long _frozenFirstSeq;
@@ -139,19 +149,19 @@ public sealed partial class VirtualTerminalControl : Control
     public bool IsHexMode
     {
         get => _isHexMode;
-        set { if (_isHexMode != value) { _isHexMode = value; InvalidateVisual(); } }
+        set { if (_isHexMode != value) { _isHexMode = value; _displayVersion++; InvalidateVisual(); } }
     }
 
     public bool ShowTimestamp
     {
         get => _showTimestamp;
-        set { if (_showTimestamp != value) { _showTimestamp = value; InvalidateVisual(); } }
+        set { if (_showTimestamp != value) { _showTimestamp = value; _displayVersion++; InvalidateVisual(); } }
     }
 
     public bool IsLineMode
     {
         get => _isLineMode;
-        set { if (_isLineMode != value) { _isLineMode = value; InvalidateVisual(); } }
+        set { if (_isLineMode != value) { _isLineMode = value; _displayVersion++; InvalidateVisual(); } }
     }
 
     public bool IsPaused
@@ -162,6 +172,7 @@ public sealed partial class VirtualTerminalControl : Control
             if (_isPaused == value) return;
 
             _isPaused = value;
+            _displayVersion++;
             if (value && _ringBuffer is not null)
             {
                 var st = _ringBuffer.GetStats();
@@ -193,6 +204,14 @@ public sealed partial class VirtualTerminalControl : Control
         bool wordWrap = false,
         bool showFramingReason = true)
     {
+        if (_encodingName == encodingName && _enableAnsiColors == enableAnsiColors && _showTimestamp == showTimestamp
+            && _timestampFormat == timestampFormat && _timestampCustomTemplate == timestampCustomTemplate
+            && _showGapMarker == showGapMarker && _filterOnlyMatching == filterOnlyMatching && _showTxInRx == showTxInRx
+            && _txMark == txMark && _rxMark == rxMark && _showDeltaTime == showDeltaTime && _wordWrap == wordWrap
+            && _showFramingReason == showFramingReason) return;
+
+        var filteringChanged = _filterOnlyMatching != filterOnlyMatching || _showTxInRx != showTxInRx;
+        _displayVersion++;
         _encodingName = encodingName ?? "utf8";
         _encoding = TimestampFormatter.ResolveEncoding(_encodingName);
         _enableAnsiColors = enableAnsiColors;
@@ -207,6 +226,15 @@ public sealed partial class VirtualTerminalControl : Control
         _showTxInRx = showTxInRx;
         _txMark = txMark ?? string.Empty;
         _rxMark = rxMark ?? string.Empty;
+        if (filteringChanged)
+        {
+            ResetFilterCache();
+            var total = GetEffectiveTotalLines();
+            var visible = GetVisibleLineCount();
+            var maxOffset = Math.Max(0, total - visible);
+            _scrollOffsetRow = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
+            RaiseViewportChanged(total, visible);
+        }
         InvalidateVisual();
     }
 
@@ -214,6 +242,13 @@ public sealed partial class VirtualTerminalControl : Control
         bool? interactive = null)
     {
         _ringBuffer = ringBuffer;
+        _clearVersion = ringBuffer?.ClearVersion ?? 0;
+        if (_isPaused)
+        {
+            var stats = ringBuffer?.GetStats() ?? default;
+            _frozenFirstSeq = stats.FirstSequenceId;
+            _frozenLineCount = stats.Count;
+        }
         _highlightEngine = highlightEngine;
         _terminalScreen = terminalScreen;
         if (interactive.HasValue) _isInteractiveTerminalMode = interactive.Value;
@@ -222,7 +257,12 @@ public sealed partial class VirtualTerminalControl : Control
 
     private void ResetViewport()
     {
+        _lastVtSize = default;
         _lastRenderedVersion = -1;
+        _lastHighlightRulesVersion = -1;
+        _lastChannelRulesVersion = -1;
+        _lastObservedFirstSeq = -1;
+        _lastObservedVtBaseIndex = -1;
         _lastVtVersion = -1;
         _vtScreenGeneration = _terminalScreen?.ScreenGeneration ?? 0;
         _lastEmittedViewport = null;
@@ -234,9 +274,13 @@ public sealed partial class VirtualTerminalControl : Control
 
     private void ClearViewportState()
     {
+        _displayVersion++;
+        ResetFilterCache();
+        ReleaseLayouts();
         CancelAndDisposeSearchCts();
         _autoScroll = true;
         _scrollOffsetRow = 0;
+        _lastObservedVtBaseIndex = -1;
         _renderedRows.Clear();
         _searchMatches.Clear();
         _searchQuery = string.Empty;
@@ -256,10 +300,27 @@ public sealed partial class VirtualTerminalControl : Control
         string? rxMarkHex = null,
         string? txMarkHex = null)
     {
+        var style = new TerminalStyle(fontFamily, Math.Clamp(fontSize, 8.0, 32.0), bgHex, rxHex, txHex, sysHex,
+            isDark, timestampHex, rxMarkHex, txMarkHex);
+        if (_appliedStyle == style && _terminalFontSize == style.Size)
+        {
+            // Rule changes also arrive through ThemeUpdated. Repaint without replacing unchanged font metrics.
+            if (IsRowFilteringActive)
+            {
+                var total = GetEffectiveTotalLines();
+                var visible = GetVisibleLineCount();
+                var maxOffset = Math.Max(0, total - visible);
+                _scrollOffsetRow = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
+                RaiseViewportChanged(total, visible);
+            }
+            InvalidateVisual();
+            return;
+        }
+        _appliedStyle = style;
         _terminalFontFamily = Services.ThemeService.ResolveTerminalFontFamily(fontFamily);
         _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
         _cachedBoldTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Bold);
-        _terminalFontSize = Math.Clamp(fontSize, 8.0, 32.0);
+        _terminalFontSize = style.Size;
         _metricsDirty = true;
 
         _bgBrush = GetCachedBrush(bgHex, isDark ? "#1E1E1E" : "#FFFFFF");
@@ -277,9 +338,31 @@ public sealed partial class VirtualTerminalControl : Control
         InvalidateVisual();
     }
 
+    private bool CheckBufferClear()
+    {
+        if (_ringBuffer is null || _isInteractiveTerminalMode) return false;
+        var version = _ringBuffer.ClearVersion;
+        if (_clearVersion == version) return false;
+        _clearVersion = version;
+        _frozenLineCount = 0;
+        _lastObservedFirstSeq = -1;
+        ClearViewportState();
+        return true;
+    }
+
     public void RefreshFromBuffer(bool force = false)
     {
         if (_ringBuffer is null && _terminalScreen is null) return;
+        if (CheckBufferClear()) force = true;
+        var hlVer = _highlightEngine?.Version ?? 0;
+        var chVer = _channelRouter?.Version ?? 0;
+        var rulesChanged = hlVer != _lastHighlightRulesVersion || chVer != _lastChannelRulesVersion;
+        if (rulesChanged)
+        {
+            _lastHighlightRulesVersion = hlVer;
+            _lastChannelRulesVersion = chVer;
+            force = true;
+        }
         if (_isPaused && !_isInteractiveTerminalMode && !force) return;
 
         if (_isInteractiveTerminalMode && _terminalScreen is not null)
@@ -293,19 +376,39 @@ public sealed partial class VirtualTerminalControl : Control
                 _vtScreenGeneration = generation;
                 ClearViewportState();
             }
+
+            var (baseIdx, _) = _terminalScreen.GetHistoryRange();
+            if (!_autoScroll && _lastObservedVtBaseIndex >= 0 && baseIdx > _lastObservedVtBaseIndex)
+            {
+                var evicted = baseIdx - _lastObservedVtBaseIndex;
+                _scrollOffsetRow = (int)Math.Max(0, _scrollOffsetRow - evicted);
+            }
+
+            _lastObservedVtBaseIndex = baseIdx;
         }
         else if (_ringBuffer is not null)
         {
-            var ver = _ringBuffer.Version;
+            var stats = _ringBuffer.GetStats();
+            var ver = stats.Version;
             if (!force && ver == _lastRenderedVersion) return;
             _lastRenderedVersion = ver;
+
+            // Keep the viewport pinned to the same frames when the ring buffer evicts old rows while scrolled up or selecting.
+            if (!_isPaused && !IsRowFilteringActive && !_autoScroll
+                && _lastObservedFirstSeq >= 0 && stats.FirstSequenceId > _lastObservedFirstSeq)
+            {
+                var evicted = stats.FirstSequenceId - _lastObservedFirstSeq;
+                _scrollOffsetRow = (int)Math.Max(0, _scrollOffsetRow - evicted);
+            }
+
+            _lastObservedFirstSeq = stats.FirstSequenceId;
         }
 
         var total = GetEffectiveTotalLines();
         var visible = GetVisibleLineCount();
         var maxOffset = Math.Max(0, total - visible);
 
-        if (_autoScroll) _scrollOffsetRow = maxOffset;
+        if (_autoScroll && !_isSelecting) _scrollOffsetRow = maxOffset;
         else if (_scrollOffsetRow > maxOffset) _scrollOffsetRow = maxOffset;
 
         InvalidateVisual();
@@ -348,6 +451,7 @@ public sealed partial class VirtualTerminalControl : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CancelAndDisposeSearchCts();
+        ReleaseLayouts();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -360,6 +464,8 @@ public sealed partial class VirtualTerminalControl : Control
         }
         else if (change.Property == EmptyStateHintProperty)
         {
+            _emptyText?.Dispose();
+            _emptyText = null;
             _emptyStateHint = change.NewValue as string ?? string.Empty;
             InvalidateVisual();
         }
@@ -368,40 +474,57 @@ public sealed partial class VirtualTerminalControl : Control
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
-        SyncVtScreenSize();
-        if (_autoScroll)
-        {
-            JumpToBottom();
-        }
-        else
-        {
-            var total = GetEffectiveTotalLines();
-            var visible = GetVisibleLineCount();
-            var maxOffset = Math.Max(0, total - visible);
-            if (_scrollOffsetRow > maxOffset)
-            {
-                _scrollOffsetRow = maxOffset;
-            }
+        var screenChanged = SyncVtScreenSize();
+        var visible = GetVisibleLineCount();
+        if (!screenChanged && _lastEmittedViewport?.VisibleLines == visible) return;
 
-            InvalidateVisual();
-            RaiseViewportChanged(total, visible);
-        }
+        var total = GetEffectiveTotalLines();
+        var maxOffset = Math.Max(0, total - visible);
+        _scrollOffsetRow = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
+        InvalidateVisual();
+        RaiseViewportChanged(total, visible);
     }
 
-    private void SyncVtScreenSize()
+    private bool SyncVtScreenSize()
     {
-        if (!_isInteractiveTerminalMode || _terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40) return;
+        if (!_isInteractiveTerminalMode || _terminalScreen is null || Bounds.Width <= 40 || Bounds.Height <= 40) return false;
 
         EnsureFontMetrics();
-        var cols = Math.Max(20, (int)Math.Floor((Bounds.Width - LeftPadding * 2) / Math.Max(5.0, _charWidth)));
-        var rows = Math.Max(5, GetVisibleLineCount());
+        var cols = Math.Clamp((int)Math.Floor((Bounds.Width - LeftPadding * 2) / Math.Max(5.0, _charWidth)), 20, 400);
+        var rows = Math.Clamp(GetVisibleLineCount(), 5, 200);
+        if (_lastVtSize == (cols, rows)) return false;
         _terminalScreen.Resize(cols, rows);
+        _lastVtSize = (cols, rows);
+        return true;
     }
 
     private void ScrollToRowCentered(int targetRow)
     {
         var visible = GetVisibleLineCount();
+        if (IsRowFilteringActive && _ringBuffer is not null)
+        {
+            var stats = _ringBuffer.GetStats();
+            var displayFirstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+            var targetSeq = displayFirstSeq + targetRow;
+            SyncFilterIndex(visible + 32, targetSeq);
+            var idx = _filteredSeqs.BinarySearch(targetSeq);
+            if (idx < 0) idx = ~idx;
+            SetScrollOffset(Math.Max(0, idx - visible / 2));
+            return;
+        }
+
         SetScrollOffset(Math.Max(0, targetRow - visible / 2));
+    }
+
+    private int GetRawTotalLines()
+    {
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            return _terminalScreen.GetTotalLineCount();
+        }
+
+        if (_ringBuffer is null) return 0;
+        return _isPaused ? _frozenLineCount : _ringBuffer.GetStats().Count;
     }
 
     private int GetEffectiveTotalLines()
@@ -412,6 +535,13 @@ public sealed partial class VirtualTerminalControl : Control
         }
 
         if (_ringBuffer is null) return 0;
+        if (IsRowFilteringActive)
+        {
+            var visible = Bounds.Height > 1 ? GetVisibleLineCount() : 40;
+            SyncFilterIndex(visible + 32);
+            return _filteredSeqs.Count;
+        }
+
         return _isPaused ? _frozenLineCount : _ringBuffer.GetStats().Count;
     }
 
@@ -423,7 +553,7 @@ public sealed partial class VirtualTerminalControl : Control
             var first = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
             return (first, Math.Min(totalLines - 1, first + visibleLines - 1), TopPadding);
         }
-        if (totalLines > visibleLines && (_autoScroll || _scrollOffsetRow >= maxOffset))
+        if (totalLines > visibleLines && (_autoScroll || (!_isSelecting && !HasNonEmptySelection && _scrollOffsetRow >= maxOffset)))
         {
             var rowsNeeded = (int)Math.Ceiling(Math.Max(_lineHeight, viewportHeight - BottomPadding) / _lineHeight);
             var firstRow = Math.Max(0, totalLines - rowsNeeded);
@@ -448,6 +578,9 @@ public sealed partial class VirtualTerminalControl : Control
     {
         if (!_metricsDirty) return;
 
+        // All font paths (including Ctrl+wheel) converge here before the next draw.
+        _styleVersion++;
+        ReleaseLayouts();
         var probe = new FormattedText(
             "MMMMMMMMMM",
             CultureInfo.InvariantCulture,

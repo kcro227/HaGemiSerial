@@ -400,7 +400,6 @@ public sealed class WorkspaceSplitHost : Panel
             group.Weights[leftChildIndex] = snap.PairWeightSum * leftFrac;
             group.Weights[leftChildIndex + 1] = snap.PairWeightSum * (1.0 - leftFrac);
             ApplyGroupWeightsToGrid(group, groupGrid);
-            _vm?.ScheduleDeferredSettingsSave();
         }
 
         _sashHandles.Add(new OrthogonalSashHandle
@@ -408,10 +407,11 @@ public sealed class WorkspaceSplitHost : Panel
             IsVerticalDrag = group.IsVertical,
             GetBoundsInWindow = win => OrthogonalSashHandle.TryGetControlRectInWindow(splitter, win),
             BeginDrag = () => BeginPairSnapshot(),
+            EndDrag = () => _vm?.ScheduleDeferredSettingsSave(),
             ApplyDelta = (state, delta) => ApplyPairDelta((SplitDragSnapshot)state, delta),
         });
 
-        var dragging = false;
+        SashDragFrame? drag = null;
         double startX = 0;
         double startY = 0;
         SplitDragSnapshot primarySnapshot = default;
@@ -445,18 +445,19 @@ public sealed class WorkspaceSplitHost : Panel
 
         splitter.PointerEntered += (_, e) =>
         {
-            if (!dragging) UpdateHoverCursor(e);
+            if (drag is null) UpdateHoverCursor(e);
         };
 
         splitter.PointerExited += (_, _) =>
         {
-            if (!dragging) splitter.Cursor = baseCursor;
+            if (drag is null) splitter.Cursor = baseCursor;
         };
 
         splitter.PointerPressed += (_, e) =>
         {
             if (e.ClickCount >= 2 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            dragging = true;
+            if (drag is not null || TopLevel.GetTopLevel(this) is not { } host) return;
+            drag = new SashDragFrame(host, ApplyPosition);
             var win = TopLevel.GetTopLevel(this) as MainWindow;
             var pos = win is not null ? e.GetPosition(win) : e.GetPosition(groupGrid);
             startX = pos.X;
@@ -489,7 +490,7 @@ public sealed class WorkspaceSplitHost : Panel
 
         splitter.PointerMoved += (_, e) =>
         {
-            if (!dragging)
+            if (drag is null)
             {
                 UpdateHoverCursor(e);
                 return;
@@ -497,6 +498,12 @@ public sealed class WorkspaceSplitHost : Panel
 
             var win = TopLevel.GetTopLevel(this) as MainWindow;
             var pos = win is not null ? e.GetPosition(win) : e.GetPosition(groupGrid);
+            drag.Move(pos);
+            e.Handled = true;
+        };
+
+        void ApplyPosition(Point pos)
+        {
             var dx = pos.X - startX;
             var dy = pos.Y - startY;
 
@@ -509,25 +516,27 @@ public sealed class WorkspaceSplitHost : Panel
                     partner.Handle.ApplyDelta(partner.State, orthoDelta);
                 }
             }
-        };
+        }
+
+        void FinishDrag()
+        {
+            if (drag is not { } pending) return;
+            drag = null;
+            pending.Flush();
+            FinishOrthogonalDrags();
+            splitter.Cursor = baseCursor;
+            _vm?.ScheduleDeferredSettingsSave();
+        }
 
         splitter.PointerReleased += (_, e) =>
         {
-            if (!dragging) return;
-            dragging = false;
+            if (drag is null) return;
+            FinishDrag();
             e.Pointer.Capture(null);
-            FinishOrthogonalDrags();
-            splitter.Cursor = baseCursor;
             e.Handled = true;
         };
 
-        splitter.PointerCaptureLost += (_, _) =>
-        {
-            if (!dragging) return;
-            dragging = false;
-            FinishOrthogonalDrags();
-            splitter.Cursor = baseCursor;
-        };
+        splitter.PointerCaptureLost += (_, _) => FinishDrag();
 
         splitter.DoubleTapped += (_, e) =>
         {

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using HaGemiSerial.Core.Plotting;
 
@@ -72,8 +73,35 @@ public sealed class SerialPlotterControl : Control
     private PlotDataBuffer? _buffer;
     private readonly List<ReusablePlotSeries> _seriesPool = [];
     private readonly StreamGeometry?[] _cachedGeometries = new StreamGeometry?[PlotDataBuffer.MaxChannels];
-    private readonly FormattedText?[] _cachedYLabels = new FormattedText?[5];
-    private readonly FormattedText?[] _cachedXLabels = new FormattedText?[6];
+    private readonly PlotLabel[] _cachedYLabels = new PlotLabel[5];
+    private readonly PlotLabel[] _cachedXLabels = new PlotLabel[6];
+    private readonly LegendEntry[] _legends = new LegendEntry[PlotDataBuffer.MaxChannels];
+    private struct LegendEntry
+    {
+        public string? Name, Value, Overflow;
+        public TextLayout? Layout;
+    }
+    private struct PlotLabel
+    {
+        private string? _text;
+        public TextLayout? Layout { get; private set; }
+
+        public TextLayout Update(string text, double size)
+        {
+            if (Layout is not null && _text == text) return Layout;
+            Layout?.Dispose();
+            _text = text;
+            return Layout = new TextLayout(text, MonoTypeface, size, LabelBrush);
+        }
+    }
+    private PlotLabel _hoverBadge;
+    private (int Sample, long Ticks, long Origin, string Mode) _badgeKey;
+    private readonly DispatcherTimer _resizeTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private Size? _pendingSize;
+    private readonly Action<TimeSpan> _hoverFrame;
+    private bool _hoverPending;
+    internal int GeometryBuilds { get; private set; }
+    internal int LegendBuilds { get; private set; }
     private int _cachedChannelCount;
     private int _cachedTotalSamples;
     private long _lastVersion = -1;
@@ -144,6 +172,48 @@ public sealed class SerialPlotterControl : Control
     {
         ClipToBounds = true;
         Cursor = CursorPlot;
+        _resizeTimer.Tick += (_, _) =>
+        {
+            CancelResize();
+            if (_buffer is null || Bounds.Size == _cachedBoundsSize) return;
+            _viewportDirty = true;
+            InvalidateVisual();
+        };
+        _hoverFrame = _ =>
+        {
+            if (!_hoverPending) return;
+            _hoverPending = false;
+            if (!_isDragging && _hoverX.HasValue) InvalidateVisual();
+        };
+    }
+
+    private void CancelResize()
+    {
+        _resizeTimer.Stop();
+        _pendingSize = null;
+    }
+
+    private void ReleasePlotCache()
+    {
+        CancelResize();
+        _hoverPending = false;
+        _hoverBadge.Layout?.Dispose();
+        _hoverBadge = default;
+        foreach (var entry in _legends) entry.Layout?.Dispose();
+        foreach (var label in _cachedXLabels) label.Layout?.Dispose();
+        foreach (var label in _cachedYLabels) label.Layout?.Dispose();
+        Array.Clear(_legends);
+        Array.Clear(_cachedXLabels);
+        Array.Clear(_cachedYLabels);
+        Array.Clear(_cachedGeometries);
+        _viewportDirty = true;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        ReleasePlotCache();
+        _hoverX = _hoverY = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     public event EventHandler<PlotViewportState>? ViewportChanged;
@@ -227,6 +297,7 @@ public sealed class SerialPlotterControl : Control
 
     public void Attach(PlotDataBuffer? buffer)
     {
+        ReleasePlotCache();
         _buffer = buffer;
         _timestampOrigin = 0;
         _lastVersion = -1;
@@ -578,7 +649,11 @@ public sealed class SerialPlotterControl : Control
         {
             _hoverX = pos.X;
             _hoverY = pos.Y;
-            InvalidateVisual();
+            if (!_hoverPending && TopLevel.GetTopLevel(this) is { } host)
+            {
+                _hoverPending = true;
+                host.RequestAnimationFrame(_hoverFrame);
+            }
         }
     }
 
@@ -646,9 +721,20 @@ public sealed class SerialPlotterControl : Control
         var plotRect = new Rect(PadLeft, PadTop, plotW, plotH);
 
         var ver = _buffer.Version;
-        if (_viewportDirty || ver != _cachedGeometryVersion || bounds.Size != _cachedBoundsSize)
+        if (_viewportDirty || ver != _cachedGeometryVersion)
         {
+            if (_pendingSize.HasValue) CancelResize();
             RebuildGeometryCache(ver, bounds.Size, plotW, plotH);
+        }
+        else if (bounds.Size == _cachedBoundsSize)
+        {
+            if (_pendingSize.HasValue) CancelResize();
+        }
+        else if (_pendingSize != bounds.Size && _cachedChannelCount > 0)
+        {
+            _pendingSize = bounds.Size;
+            _resizeTimer.Stop();
+            _resizeTimer.Start();
         }
 
         if (_cachedChannelCount == 0 || _cachedTotalSamples == 0)
@@ -663,9 +749,9 @@ public sealed class SerialPlotterControl : Control
         {
             var y = PadTop + (g / 4.0) * plotH;
             context.DrawLine(GridPen, new Point(PadLeft, y), new Point(PadLeft + plotW, y));
-            if (_cachedYLabels[g] is { } lbl)
+            if (_cachedYLabels[g].Layout is { } lbl)
             {
-                context.DrawText(lbl, new Point(Math.Max(2, PadLeft - lbl.Width - 6), y - lbl.Height * 0.5));
+                lbl.Draw(context, new Point(Math.Max(2, PadLeft - lbl.Width - 6), y - lbl.Height * 0.5));
             }
         }
 
@@ -675,12 +761,12 @@ public sealed class SerialPlotterControl : Control
         {
             var x = PadLeft + (g / 5.0) * plotW;
             context.DrawLine(GridPen, new Point(x, PadTop), new Point(x, PadTop + plotH));
-            if (_cachedXLabels[g] is { } xLbl)
+            if (_cachedXLabels[g].Layout is { } xLbl)
             {
                 var tx = Math.Clamp(x - xLbl.Width * 0.5, PadLeft, Math.Max(PadLeft, bounds.Width - xLbl.Width - 4));
                 if (tx < nextLabelLeft) continue;
                 nextLabelLeft = tx + xLbl.Width + 8;
-                context.DrawText(xLbl, new Point(tx, PadTop + plotH + 4));
+                xLbl.Draw(context, new Point(tx, PadTop + plotH + 4));
             }
         }
 
@@ -716,6 +802,12 @@ public sealed class SerialPlotterControl : Control
             _hoverValid = new bool[_cachedChannelCount];
         }
 
+        // Only the polyline uses the old coordinate system. Keep the plot origin fixed,
+        // and position markers, axes, labels and hover readouts in the new viewport.
+        var sx = plotW / Math.Max(10.0, _cachedBoundsSize.Width - PadLeft - PadRight);
+        var sy = plotH / Math.Max(10.0, _cachedBoundsSize.Height - PadTop - PadBottom);
+        var resize = new Matrix(sx, 0, 0, sy, PadLeft * (1 - sx), PadTop * (1 - sy));
+
         // Draw series clipped strictly inside plotRect
         using (context.PushClip(plotRect))
         {
@@ -728,7 +820,11 @@ public sealed class SerialPlotterControl : Control
 
                 if (_cachedGeometries[s] is { } geom)
                 {
-                    context.DrawGeometry(null, pen, geom);
+                    if (sx == 1 && sy == 1) context.DrawGeometry(null, pen, geom);
+                    else
+                    {
+                        using (context.PushTransform(resize)) context.DrawGeometry(null, pen, geom);
+                    }
                 }
 
                 if ((_showPointMarkers || series.Count == 1) && series.Count > 0 && !series.IsDecimated)
@@ -806,16 +902,16 @@ public sealed class SerialPlotterControl : Control
         var legendX = PadLeft;
         if (hoverSampleIdx >= 0)
         {
-            var idxFt = new FormattedText(
-                IsTimeAxis ? FormatTimestampTick(hoverTicks) : $"#{hoverSampleIdx:N0}",
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                10.5,
-                LabelBrush);
+            var key = (hoverSampleIdx, hoverTicks, _timestampOrigin, XAxisMode);
+            if (_hoverBadge.Layout is null || key != _badgeKey)
+            {
+                _hoverBadge.Update(IsTimeAxis ? FormatTimestampTick(hoverTicks) : $"#{hoverSampleIdx:N0}", 10.5);
+                _badgeKey = key;
+            }
+            var idxFt = _hoverBadge.Layout!;
             var badgeRect = new Rect(legendX - 2, 2, idxFt.Width + 8, idxFt.Height + 3);
             context.FillRectangle(HoverBadgeBg, badgeRect, 3f);
-            context.DrawText(idxFt, new Point(legendX + 2, 3.5));
+            idxFt.Draw(context, new Point(legendX + 2, 3.5));
             legendX += idxFt.Width + 14;
         }
 
@@ -827,21 +923,33 @@ public sealed class SerialPlotterControl : Control
 
             var overflow = FixedRange is not { } limits ? string.Empty
                 : displayVal > limits.Maximum ? " ↑" : displayVal < limits.Minimum ? " ↓" : string.Empty;
-            var tag = new FormattedText(
-                $"{series.Name}: {displayVal:G5}{overflow}",
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                10.5,
-                brush);
+            var tag = GetLegend(s, series.Name, displayVal, overflow, brush);
             if (legendX + tag.Width < bounds.Width - 8)
             {
-                context.DrawText(tag, new Point(legendX, 4));
+                tag.Draw(context, new Point(legendX, 4));
                 legendX += tag.Width + 14;
             }
         }
 
         EmitViewportState();
+    }
+
+    private TextLayout GetLegend(int channel, string name, double value, string overflow, IBrush brush)
+    {
+        ref var entry = ref _legends[channel];
+        Span<char> chars = stackalloc char[48];
+        var formatted = value.TryFormat(chars, out var count, "G5", CultureInfo.CurrentCulture)
+            ? chars[..count] : value.ToString("G5", CultureInfo.CurrentCulture).AsSpan();
+        if (entry.Layout is not null && entry.Name == name && entry.Overflow == overflow &&
+            formatted.SequenceEqual(entry.Value)) return entry.Layout;
+
+        entry.Layout?.Dispose();
+        entry.Name = name;
+        entry.Value = formatted.ToString();
+        entry.Overflow = overflow;
+        entry.Layout = new TextLayout($"{name}: {entry.Value}{overflow}", MonoTypeface, 10.5, brush);
+        LegendBuilds++;
+        return entry.Layout;
     }
 
     private void DrawEmptyHint(DrawingContext context, Rect bounds)
@@ -869,6 +977,7 @@ public sealed class SerialPlotterControl : Control
 
     private void RebuildGeometryCache(long version, Size size, double plotW, double plotH)
     {
+        GeometryBuilds++;
         _cachedGeometryVersion = version;
         _cachedBoundsSize = size;
         _viewportDirty = false;
@@ -965,13 +1074,7 @@ public sealed class SerialPlotterControl : Control
         for (var g = 0; g <= 4; g++)
         {
             var val = yMax - (g / 4.0) * ySpan;
-            _cachedYLabels[g] = new FormattedText(
-                val.ToString("G5", CultureInfo.InvariantCulture),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                10,
-                LabelBrush);
+            _cachedYLabels[g].Update(val.ToString("G5", CultureInfo.InvariantCulture), 10);
         }
 
         var xSpan = Math.Max(1e-9, _renderedXEnd - _renderedXStart);
@@ -980,15 +1083,11 @@ public sealed class SerialPlotterControl : Control
             var sampleVal = latestTotal > 1
                 ? _renderedXStart + (g / 5.0) * xSpan
                 : 0.0;
-            _cachedXLabels[g] = new FormattedText(
+            _cachedXLabels[g].Update(
                 XAxisMode == "Samples"
                     ? FormatSampleTick(sampleVal)
                     : FormatTimestampTick(_renderedTimestampStartTicks + (long)((_renderedTimestampEndTicks - _renderedTimestampStartTicks) * (g / 5.0))),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                MonoTypeface,
-                9.5,
-                LabelBrush);
+                9.5);
         }
 
         for (var s = 0; s < _cachedChannelCount; s++)

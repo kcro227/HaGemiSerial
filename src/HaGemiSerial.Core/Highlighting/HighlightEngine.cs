@@ -19,12 +19,15 @@ public sealed class HighlightEngine
         private int _timeoutCount;
 
         public bool IsTripped => Volatile.Read(ref _timeoutCount) >= CircuitBreakerTimeoutLimit;
-        public void RecordTimeout() => Interlocked.Increment(ref _timeoutCount);
+        public bool RecordTimeout() => Interlocked.Increment(ref _timeoutCount) == CircuitBreakerTimeoutLimit;
     }
 
     private sealed record EngineSnapshot(bool IsEnabled, CompiledRule[] HighlightRules, CompiledRule[] FilterRules);
 
     private volatile EngineSnapshot _snapshot = new(true, [], []);
+
+    private long _version;
+    public long Version => Volatile.Read(ref _version);
 
     public bool IsEnabled
     {
@@ -35,6 +38,7 @@ public sealed class HighlightEngine
             if (cur.IsEnabled != value)
             {
                 _snapshot = cur with { IsEnabled = value };
+                Interlocked.Increment(ref _version);
             }
         }
     }
@@ -158,6 +162,7 @@ public sealed class HighlightEngine
         }
 
         _snapshot = new EngineSnapshot(enabled, [.. compiledHighlights], [.. compiledFilters]);
+        Interlocked.Increment(ref _version);
     }
 
     private static Regex? TryCreateSafeRegex(string pattern, bool caseSensitive)
@@ -300,7 +305,7 @@ public sealed class HighlightEngine
                 }
                 catch (RegexMatchTimeoutException)
                 {
-                    entry.RecordTimeout();
+                    if (entry.RecordTimeout()) Interlocked.Increment(ref _version);
                 }
             }
             else
@@ -335,7 +340,7 @@ public sealed class HighlightEngine
         }
     }
 
-    private static bool MatchesRule(CompiledRule entry, string lineText)
+    private bool MatchesRule(CompiledRule entry, string lineText)
     {
         if (entry.CompiledRegex is not null)
         {
@@ -350,7 +355,7 @@ public sealed class HighlightEngine
             }
             catch (RegexMatchTimeoutException)
             {
-                entry.RecordTimeout();
+                if (entry.RecordTimeout()) Interlocked.Increment(ref _version);
                 return false;
             }
         }

@@ -4,6 +4,7 @@ using HaGemiSerial.Core.Framing;
 using HaGemiSerial.Core.Highlighting;
 using HaGemiSerial.Core.Models;
 using HaGemiSerial.Core.Plotting;
+using HaGemiSerial.Core.Routing;
 
 namespace HaGemiSerial.Core.Configuration;
 
@@ -28,6 +29,7 @@ public sealed record PortProfile
     public bool LineMode { get; init; } = true;
     public Mock.MockThroughputPreset? MockPreset { get; init; }
     public RecordingOptions? Recording { get; init; }
+    public SessionSplitChannelsConfig? SplitChannels { get; init; }
 }
 
 public sealed record SavedTab
@@ -277,6 +279,10 @@ public sealed record AppSettings
 [JsonSerializable(typeof(ProtocolFieldConfig))]
 [JsonSerializable(typeof(AutoReplyRuleConfig))]
 [JsonSerializable(typeof(PlotExtractorConfig))]
+[JsonSerializable(typeof(SessionSplitChannelsConfig))]
+[JsonSerializable(typeof(ChannelPaneConfig))]
+[JsonSerializable(typeof(ChannelRouteRule))]
+[JsonSerializable(typeof(ChannelRuleMatchMode))]
 public sealed partial class AppJsonSerializerContext : JsonSerializerContext;
 
 public sealed class AppConfigStore

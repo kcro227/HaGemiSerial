@@ -12,16 +12,48 @@ public sealed partial class VirtualTerminalControl
     private bool _isSelecting;
     private (int Row, int Col) _selAnchor = (-1, -1);
     private (int Row, int Col) _selActive = (-1, -1);
+    private long _selAnchorSeq = -1;
+    private long _selActiveSeq = -1;
+
+    private bool HasNonEmptySelection =>
+        _selAnchor.Row >= 0 && _selActive.Row >= 0 && _selAnchor != _selActive;
+
+    private long ResolveSequenceForRow(int row)
+    {
+        if (row < 0) return -1;
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
+        {
+            return _terminalScreen.GetHistoryRange().BaseIndex + row;
+        }
+
+        if (_ringBuffer is null) return -1;
+        var firstSeq = _isPaused ? _frozenFirstSeq : _ringBuffer.GetStats().FirstSequenceId;
+        return firstSeq + row;
+    }
+
+    private void PauseAutoScrollForSelection()
+    {
+        if (!_autoScroll) return;
+
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        var maxOffset = Math.Max(0, total - visible);
+        _autoScroll = false;
+        _scrollOffsetRow = Math.Clamp(_scrollOffsetRow, 0, maxOffset);
+        RaiseViewportChanged(total, visible);
+    }
 
     public void SelectAll()
     {
-        var total = GetEffectiveTotalLines();
+        var total = GetRawTotalLines();
         if (total <= 0) return;
 
         _selAnchor = (0, 0);
         var lastRow = total - 1;
         var lastLen = TryGetFormattedLine(lastRow, out var lastText, out _) ? lastText.Length : 0;
         _selActive = (lastRow, lastLen);
+        _selAnchorSeq = ResolveSequenceForRow(0);
+        _selActiveSeq = ResolveSequenceForRow(lastRow);
         NotifySelectionSummary();
         InvalidateVisual();
     }
@@ -30,6 +62,8 @@ public sealed partial class VirtualTerminalControl
     {
         _selAnchor = (-1, -1);
         _selActive = (-1, -1);
+        _selAnchorSeq = -1;
+        _selActiveSeq = -1;
         _isSelecting = false;
         SelectionSummaryChanged?.Invoke(this, null);
         InvalidateVisual();
@@ -37,24 +71,37 @@ public sealed partial class VirtualTerminalControl
 
     public string GetSelectedText()
     {
-        if (_selAnchor.Row < 0 || _selActive.Row < 0) return string.Empty;
-
         var (startRow, startCol, endRow, endCol) = NormalizeSelection();
-        if (startRow == endRow && startCol == endCol) return string.Empty;
+        if (startRow < 0 || endRow < 0 || (startRow == endRow && startCol == endCol)) return string.Empty;
         if (_isInteractiveTerminalMode && _terminalScreen is not null)
             return _terminalScreen.GetSelectedText(startRow, startCol, endRow, endCol);
 
         var sb = new StringBuilder();
-        var maxLines = Math.Min(endRow - startRow + 1, 5000);
-        for (var i = 0; i < maxLines; i++)
+        var filtering = IsRowFilteringActive && _ringBuffer is not null;
+        var evalHighlight = false;
+        long firstSeq = 0;
+        if (filtering)
+        {
+            var stats = _ringBuffer!.GetStats();
+            firstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+            evalHighlight = _channelRouter is null && (
+                _highlightEngine is { HasActiveFilters: true }
+                || (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 }));
+        }
+
+        var copiedLines = 0;
+        var scanLimit = filtering ? endRow - startRow + 1 : Math.Min(endRow - startRow + 1, 5000);
+        for (var i = 0; i < scanLimit && copiedLines < 5000; i++)
         {
             var row = startRow + i;
+            if (filtering && !MatchesFilterSequence(firstSeq + row, evalHighlight)) continue;
             if (!TryGetFormattedLine(row, out var text, out _)) continue;
 
+            if (copiedLines > 0) sb.AppendLine();
             var s = row == startRow ? Math.Clamp(startCol, 0, text.Length) : 0;
             var e = row == endRow ? Math.Clamp(endCol, 0, text.Length) : text.Length;
             if (e > s) sb.Append(text, s, e - s);
-            if (i < maxLines - 1) sb.AppendLine();
+            copiedLines++;
         }
 
         return sb.ToString();
@@ -101,15 +148,20 @@ public sealed partial class VirtualTerminalControl
         {
             _selAnchor = (pos.Row, 0);
             _selActive = (pos.Row, 10000);
+            _selAnchorSeq = ResolveSequenceForRow(pos.Row);
+            _selActiveSeq = _selAnchorSeq;
             _isSelecting = false;
+            if (pos.Row >= 0) PauseAutoScrollForSelection();
             NotifySelectionSummary();
         }
         else
         {
             _selAnchor = pos;
             _selActive = pos;
-            _isSelecting = true;
-            e.Pointer.Capture(this);
+            _selAnchorSeq = ResolveSequenceForRow(pos.Row);
+            _selActiveSeq = _selAnchorSeq;
+            _isSelecting = pos.Row >= 0;
+            if (_isSelecting) e.Pointer.Capture(this);
         }
 
         InvalidateVisual();
@@ -121,7 +173,15 @@ public sealed partial class VirtualTerminalControl
         base.OnPointerMoved(e);
         if (!_isSelecting) return;
 
-        _selActive = HitTestCell(e.GetPosition(this));
+        var next = HitTestCell(e.GetPosition(this));
+        if (next.Row < 0) return;
+        _selActive = next;
+        _selActiveSeq = ResolveSequenceForRow(next.Row);
+        if (_selActive != _selAnchor)
+        {
+            PauseAutoScrollForSelection();
+        }
+
         InvalidateVisual();
     }
 
@@ -132,6 +192,15 @@ public sealed partial class VirtualTerminalControl
         {
             _isSelecting = false;
             e.Pointer.Capture(null);
+            if (!HasNonEmptySelection && _autoScroll)
+            {
+                var total = GetEffectiveTotalLines();
+                var visible = GetVisibleLineCount();
+                _scrollOffsetRow = Math.Max(0, total - visible);
+                RaiseViewportChanged(total, visible);
+            }
+
+            InvalidateVisual();
             NotifySelectionSummary();
         }
     }
@@ -335,7 +404,7 @@ public sealed partial class VirtualTerminalControl
     internal (int Row, int Col) HitTestCell(Point point)
     {
         EnsureFontMetrics();
-        var total = GetEffectiveTotalLines();
+        var total = GetRawTotalLines();
         if (total == 0) return (-1, -1);
 
         int row;
@@ -363,6 +432,10 @@ public sealed partial class VirtualTerminalControl
                 }
             }
         }
+        else if (IsRowFilteringActive)
+        {
+            return (-1, -1);
+        }
         else
         {
             var (firstRow, _, startY) = ComputeViewportRows(total, GetVisibleLineCount(), Bounds.Height);
@@ -377,11 +450,52 @@ public sealed partial class VirtualTerminalControl
 
     private (int StartRow, int StartCol, int EndRow, int EndCol) NormalizeSelection()
     {
-        if (_selAnchor.Row < _selActive.Row || (_selAnchor.Row == _selActive.Row && _selAnchor.Col <= _selActive.Col))
+        var aRow = _selAnchor.Row;
+        var aCol = _selAnchor.Col;
+        var bRow = _selActive.Row;
+        var bCol = _selActive.Col;
+
+        if (_selAnchorSeq >= 0 && _selActiveSeq >= 0)
         {
-            return (_selAnchor.Row, _selAnchor.Col, _selActive.Row, _selActive.Col);
+            long firstSeq = 0;
+            int total = 0;
+            var hasRange = false;
+            if (_isInteractiveTerminalMode && _terminalScreen is not null)
+            {
+                (firstSeq, total) = _terminalScreen.GetHistoryRange();
+                hasRange = true;
+            }
+            else if (!_isInteractiveTerminalMode && _ringBuffer is not null)
+            {
+                var stats = _ringBuffer.GetStats();
+                firstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+                total = _isPaused ? _frozenLineCount : stats.Count;
+                hasRange = true;
+            }
+
+            if (hasRange)
+            {
+                if (total <= 0) return (-1, -1, -1, -1);
+
+                var anchorRel = _selAnchorSeq - firstSeq;
+                var activeRel = _selActiveSeq - firstSeq;
+                if (anchorRel < 0 && activeRel < 0) return (-1, -1, -1, -1);
+
+                if (anchorRel < 0) { aRow = 0; aCol = 0; }
+                else if (anchorRel >= total) { aRow = total - 1; aCol = 10000; }
+                else aRow = (int)anchorRel;
+
+                if (activeRel < 0) { bRow = 0; bCol = 0; }
+                else if (activeRel >= total) { bRow = total - 1; bCol = 10000; }
+                else bRow = (int)activeRel;
+            }
         }
 
-        return (_selActive.Row, _selActive.Col, _selAnchor.Row, _selAnchor.Col);
+        if (aRow < bRow || (aRow == bRow && aCol <= bCol))
+        {
+            return (aRow, aCol, bRow, bCol);
+        }
+
+        return (bRow, bCol, aRow, aCol);
     }
 }

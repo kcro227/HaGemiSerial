@@ -41,7 +41,7 @@ public sealed partial class VirtualTerminalControl
             return (0, 0);
         }
 
-        var total = GetEffectiveTotalLines();
+        var total = GetRawTotalLines();
         var scanStart = Math.Max(0, total - 100_000);
         for (var i = scanStart; i < total; i++)
         {
@@ -111,7 +111,7 @@ public sealed partial class VirtualTerminalControl
                 var enc = _encoding;
                 var isPaused = _isPaused;
                 var frozenFirstSeq = _frozenFirstSeq;
-                var total = GetEffectiveTotalLines();
+                var total = GetRawTotalLines();
 
                 hits = await Task.Run(() => TerminalSearchEngine.SearchRingBuffer(
                     rb,
@@ -190,6 +190,8 @@ public sealed partial class VirtualTerminalControl
         var frozenCount = _frozenLineCount;
         var filterOnlyMatching = _filterOnlyMatching;
         var highlightEngine = _highlightEngine;
+        var channelRouter = _channelRouter;
+        var channelPaneIndex = _channelPaneIndex;
 
         return Task.Run(() =>
         {
@@ -243,7 +245,21 @@ public sealed partial class VirtualTerminalControl
                     }
                 }
 
-                if (highlightEngine is not null && rec.Direction != FrameDirection.Tx && rec.Direction != FrameDirection.System)
+                if (channelRouter is not null)
+                {
+                    if (rec.Direction == FrameDirection.System)
+                    {
+                        if (channelPaneIndex != 0) continue;
+                    }
+                    else
+                    {
+                        var visibleByChannel = channelPaneIndex == 0
+                            ? channelRouter.MatchesCatchAll(bodyLine)
+                            : channelRouter.MatchesPane(channelPaneIndex - 1, bodyLine);
+                        if (!visibleByChannel) continue;
+                    }
+                }
+                else if (highlightEngine is not null && rec.Direction != FrameDirection.Tx && rec.Direction != FrameDirection.System)
                 {
                     localHighlights.Clear();
                     highlightEngine.EvaluateLine(bodyLine, localHighlights, out var wholeRule, out var filteredOut);
@@ -287,7 +303,7 @@ public sealed partial class VirtualTerminalControl
 
     public string ExportDisplayText(int maxLines = 100_000)
     {
-        var total = GetEffectiveTotalLines();
+        var total = GetRawTotalLines();
         if (total == 0) return string.Empty;
 
         var start = Math.Max(0, total - maxLines);

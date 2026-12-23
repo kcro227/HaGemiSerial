@@ -1,0 +1,183 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:ctrl="using:HaGemiSerial.App.Controls"
+             x:Class="HaGemiSerial.App.Views.ChannelRulePaneView"
+             x:DataType="vm:ChannelPaneViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.channel-header">
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Background" Value="{DynamicResource Brush.BgSidebar}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="TextBox.channel-pattern">
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="6,1" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontFamily" Value="{DynamicResource Font.Terminal}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.channel-pattern.error">
+      <Setter Property="BorderBrush" Value="#F14C4C" />
+    </Style>
+    <Style Selector="Button.channel-chip">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Padding" Value="5,0" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource Brush.BgEditor}">
+    <!-- Compact #2/#3... Header Bar with inline independent rule input -->
+    <Border Grid.Row="0" Classes="channel-header" Padding="6,0">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
+        <Border Grid.Column="0" Background="{Binding AccentBrush}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding BadgeText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                     FontWeight="SemiBold" Foreground="#111111" VerticalAlignment="Center" />
+        </Border>
+
+        <TextBox Grid.Column="1" Classes="channel-pattern" Classes.error="{Binding HasPrimaryError}"
+                 Text="{Binding PrimaryPattern}"
+                 PlaceholderText="{DynamicResource Loc.Channels.PatternPlaceholder}"
+                 ToolTip.Tip="{Binding PrimaryErrorText}" />
+
+        <Button Grid.Column="2" Classes="compact terminal-toggle channel-chip"
+                Classes.active="{Binding PrimaryIsRegex}" Focusable="False"
+                Command="{Binding TogglePrimaryRegexCommand}"
+                Content=".*" ToolTip.Tip="{DynamicResource Loc.Channels.RegexTip}" />
+
+        <Button Grid.Column="3" Classes="compact terminal-toggle channel-chip"
+                Classes.active="{Binding PrimaryCaseSensitive}" Focusable="False"
+                Command="{Binding TogglePrimaryCaseSensitiveCommand}"
+                Content="Aa" ToolTip.Tip="{DynamicResource Loc.Channels.CaseTip}" />
+
+        <Button Grid.Column="4" Classes="compact channel-chip" Focusable="False"
+                ToolTip.Tip="{DynamicResource Loc.Channels.ManageRulesTip}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Width="340" Spacing="6" Margin="2">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Classes="compact" Height="22" Padding="8,0" FontSize="11"
+                          Content="{DynamicResource Loc.Channels.AddRule}"
+                          Command="{Binding AddRuleCommand}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Border Background="{Binding AccentBrush}" CornerRadius="4" Padding="5,1">
+                      <TextBlock Text="{Binding BadgeText}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="10.5" FontWeight="SemiBold" Foreground="#111111" />
+                    </Border>
+                    <TextBlock Text="{DynamicResource Loc.Channels.RulesTitle}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </DockPanel>
+
+                <TextBlock Text="{DynamicResource Loc.Channels.RulesHint}" FontSize="10.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextMuted}" />
+
+                <ItemsControl ItemsSource="{Binding Rules}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ChannelRuleItemViewModel">
+                      <StackPanel Spacing="2" Margin="0,2">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
+                          <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Margin="0" />
+                          <TextBox Grid.Column="1" Classes="channel-pattern" Classes.error="{Binding HasError}"
+                                   Text="{Binding Pattern}"
+                                   PlaceholderText="{DynamicResource Loc.Channels.PatternPlaceholder}" />
+                          <ToggleButton Grid.Column="2" Height="20" MinWidth="24" Padding="4,0" FontSize="10"
+                                        IsChecked="{Binding IsRegex}" Content=".*"
+                                        ToolTip.Tip="{DynamicResource Loc.Channels.RegexTip}" />
+                          <ToggleButton Grid.Column="3" Height="20" MinWidth="24" Padding="4,0" FontSize="10"
+                                        IsChecked="{Binding CaseSensitive}" Content="Aa"
+                                        ToolTip.Tip="{DynamicResource Loc.Channels.CaseTip}" />
+                          <Button Grid.Column="4" Classes="ghost" Width="20" Height="20" Padding="0"
+                                  Command="{Binding $parent[ItemsControl].((vm:ChannelPaneViewModel)DataContext).RemoveRuleCommand}"
+                                  CommandParameter="{Binding}" ToolTip.Tip="{DynamicResource Loc.Channels.DeleteRule}">
+                            <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" />
+                          </Button>
+                        </Grid>
+                        <TextBlock Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
+                                   FontSize="10" Foreground="#F14C4C" TextWrapping="Wrap" Margin="24,0,0,0" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <TextBlock Text="{DynamicResource Loc.Channels.RulesBtn}" FontSize="10" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding EnabledRuleCount, StringFormat='({0})'}" FontFamily="{DynamicResource Font.Terminal}"
+                       FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}"
+                       IsVisible="{Binding HasMultipleRules}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="5" Classes="compact channel-chip" Focusable="False" Padding="4,0"
+                ToolTip.Tip="{DynamicResource Loc.Channels.FontSizeTip}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="2">
+                <Button Classes="compact" Height="22" MinWidth="24" Padding="4,0" Content="−" Click="OnFontSmallerClick" />
+                <TextBlock Text="{Binding FontSizeText, StringFormat='{}{0} px'}" FontFamily="{DynamicResource Font.Terminal}"
+                           FontSize="11.5" VerticalAlignment="Center" MinWidth="40" TextAlignment="Center" />
+                <Button Classes="compact" Height="22" MinWidth="24" Padding="4,0" Content="+" Click="OnFontLargerClick" />
+                <Button Classes="compact" Height="22" Padding="7,0" FontSize="11"
+                        Content="{DynamicResource Loc.Channels.ResetFont}" Click="OnResetFontClick" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+          <TextBlock Text="{Binding FontSizeText, StringFormat='{}{0}px'}" FontFamily="{DynamicResource Font.Terminal}"
+                     FontSize="9.5" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+        </Button>
+
+        <TextBlock Grid.Column="6" Text="{Binding MatchCountText}" FontFamily="{DynamicResource Font.Terminal}"
+                   FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="2,0" />
+
+        <Button Grid.Column="7" Classes="ghost" Focusable="False" Width="20" Height="20" Padding="0" CornerRadius="4"
+                Command="{Binding RemovePaneCommand}" ToolTip.Tip="{DynamicResource Loc.Channels.ClosePane}">
+          <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Independent Terminal Viewport -->
+    <Panel Grid.Row="1">
+      <ctrl:VirtualTerminalControl Name="PaneTerminal" x:FieldModifier="internal"
+                                   EmptyStateHint="{DynamicResource Loc.Channels.EmptyPaneHint}">
+        <ctrl:VirtualTerminalControl.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
+            <MenuItem Header="增大字号 (+1 px)" Click="OnFontLargerClick" />
+            <MenuItem Header="减小字号 (−1 px)" Click="OnFontSmallerClick" />
+            <MenuItem Header="恢复默认字号 (Ctrl+0)" Click="OnResetFontClick" />
+            <Separator />
+            <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyClick" />
+            <MenuItem Header="保存本窗显示内容 (.txt)" Click="OnSaveDisplayClick" />
+            <Separator />
+            <MenuItem Header="关闭此分窗" Command="{Binding RemovePaneCommand}" />
+          </ContextMenu>
+        </ctrl:VirtualTerminalControl.ContextMenu>
+      </ctrl:VirtualTerminalControl>
+
+      <ScrollBar Name="PaneScrollBar" Classes="terminal-scroll" Orientation="Vertical"
+                 HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Margin="0,3,2,3" ZIndex="10" IsVisible="False"
+                 Minimum="0" Maximum="0" Value="0" ViewportSize="20"
+                 SmallChange="1" LargeChange="20" AllowAutoHide="False"
+                 ValueChanged="OnScrollBarValueChanged" />
+
+      <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              Margin="0,0,18,12" Classes="accent anim-pop-up" CornerRadius="5" Padding="10,4"
+              IsVisible="{Binding !IsAtBottom, FallbackValue=False}" Command="{Binding JumpToBottomCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <TextBlock Text="↓" FontWeight="Bold" FontSize="11" />
+          <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="11" />
+        </StackPanel>
+      </Button>
+    </Panel>
+  </Grid>
+</UserControl>

@@ -35,6 +35,7 @@ public sealed class Vt100ScreenBuffer
     private readonly TerminalCell[]?[] _scrollbackRing = new TerminalCell[MaxScrollbackLines][];
     private int _scrollbackHead;
     private int _scrollbackCount;
+    private long _scrollbackBaseIndex;
     private readonly StringBuilder _escapeCarry = new(64);
     private TerminalCell[][] _screen;
     private Encoding _decoderEncoding = Encoding.UTF8;
@@ -161,6 +162,7 @@ public sealed class Vt100ScreenBuffer
             Array.Clear(_scrollbackRing);
             _scrollbackHead = 0;
             _scrollbackCount = 0;
+            _scrollbackBaseIndex = 0;
             _primary = null;
             _screen = CreateEmptyGrid(_rows, _cols);
             Interlocked.Increment(ref _screenGeneration);
@@ -434,6 +436,15 @@ public sealed class Vt100ScreenBuffer
         }
     }
 
+    public (long BaseIndex, int TotalLines) GetHistoryRange()
+    {
+        using (_sync.EnterScope())
+        {
+            var baseIndex = _primary is null ? _scrollbackBaseIndex : 0;
+            return (baseIndex, VisibleHistoryCount + GetActiveScreenRowCount());
+        }
+    }
+
     private TerminalCell[] GetScrollbackRow(int logicalIndex) =>
         _scrollbackRing[(_scrollbackHead + logicalIndex) % MaxScrollbackLines]!;
 
@@ -606,6 +617,7 @@ public sealed class Vt100ScreenBuffer
             recycled = _scrollbackRing[_scrollbackHead];
             _scrollbackRing[_scrollbackHead] = row;
             _scrollbackHead = (_scrollbackHead + 1) % MaxScrollbackLines;
+            _scrollbackBaseIndex++;
         }
 
         return recycled;
@@ -686,6 +698,7 @@ public sealed class Vt100ScreenBuffer
                         Array.Clear(_scrollbackRing);
                         _scrollbackHead = 0;
                         _scrollbackCount = 0;
+                        _scrollbackBaseIndex = 0;
                     }
                     _cursorRow = 0;
                     _cursorCol = 0;

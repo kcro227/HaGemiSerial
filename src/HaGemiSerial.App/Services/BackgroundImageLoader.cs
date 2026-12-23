@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -62,70 +63,76 @@ public static class BackgroundImageLoader
         return null;
     }
 
-    public static unsafe Bitmap? TryCreateBlurredBitmap(Bitmap source, PixelRect cropRect, double blurRadius)
+    public static Bitmap? TryCreateBlurredBitmap(Bitmap source, PixelRect cropRect, double blurRadius) =>
+        blurRadius > 0 && cropRect.Width > 0 && cropRect.Height > 0
+            ? CaptureBlurInput(source, cropRect, blurRadius).Blur().ToBitmap()
+            : null;
+
+    // Snapshot only the crop while the UI owns the source. Workers never touch a live
+    // Avalonia bitmap, so switching images and closing the window need no join or lock.
+    internal static unsafe BlurInput CaptureBlurInput(Bitmap source, PixelRect crop, double radius)
     {
-        if (blurRadius <= 0.2 || cropRect.Width <= 0 || cropRect.Height <= 0)
+        if (source.Format is { } format && format != PixelFormat.Bgra8888 && format != PixelFormat.Rgba8888)
+            throw new NotSupportedException($"Unsupported wallpaper pixel format: {format}");
+        var stride = checked(crop.Width * 4);
+        var bytes = ArrayPool<byte>.Shared.Rent(checked(stride * crop.Height));
+        try
         {
-            return null;
+            fixed (byte* ptr = bytes)
+                source.CopyPixels(crop, (nint)ptr, bytes.Length, stride);
+            return new BlurInput(bytes, crop.Size, radius, source.Format ?? PixelFormat.Bgra8888);
         }
-
-        // Blurred wallpapers carry no high-frequency detail; pre-downscaling to <= 640px makes
-        // 3-pass separable box blur (Gaussian approximation) run in a few milliseconds once
-        // instead of re-running a live full-screen BlurEffect shader on every terminal frame.
-        const int maxBlurDim = 640;
-        var scale = Math.Min(1.0, (double)maxBlurDim / Math.Max(cropRect.Width, cropRect.Height));
-        var dstW = Math.Max(1, (int)Math.Round(cropRect.Width * scale));
-        var dstH = Math.Max(1, (int)Math.Round(cropRect.Height * scale));
-
-        var srcW = source.PixelSize.Width;
-        var srcH = source.PixelSize.Height;
-        if (srcW <= 0 || srcH <= 0) return null;
-
-        var srcStride = checked(srcW * 4);
-        var srcBytes = new byte[checked(srcStride * srcH)];
-        fixed (byte* srcPtr = srcBytes)
+        catch
         {
-            source.CopyPixels(new PixelRect(0, 0, srcW, srcH), (nint)srcPtr, srcBytes.Length, srcStride);
+            ArrayPool<byte>.Shared.Return(bytes);
+            throw;
         }
+    }
 
-        var dstStride = checked(dstW * 4);
-        var bufA = new byte[checked(dstStride * dstH)];
-        var bufB = new byte[bufA.Length];
-
-        // Nearest/bilinear downsample from cropRect into bufA
-        for (var y = 0; y < dstH; y++)
+    internal sealed record BlurredPixels(byte[] Bytes, PixelSize Size, PixelFormat Format)
+    {
+        public unsafe Bitmap ToBitmap()
         {
-            var sy = Math.Clamp(cropRect.Y + (int)((y + 0.5) * cropRect.Height / dstH), 0, srcH - 1);
-            var srcRow = sy * srcStride;
-            var dstRow = y * dstStride;
-            for (var x = 0; x < dstW; x++)
+            fixed (byte* ptr = Bytes)
+                return new Bitmap(Format, AlphaFormat.Premul, (nint)ptr, Size, new Vector(96, 96), Size.Width * 4);
+        }
+    }
+
+    internal sealed class BlurInput(byte[] pixels, PixelSize size, double radius, PixelFormat format)
+    {
+        public BlurredPixels Blur()
+        {
+            byte[]? scratch = null;
+            try
             {
-                var sx = Math.Clamp(cropRect.X + (int)((x + 0.5) * cropRect.Width / dstW), 0, srcW - 1);
-                var si = srcRow + sx * 4;
-                var di = dstRow + x * 4;
-                bufA[di] = srcBytes[si];
-                bufA[di + 1] = srcBytes[si + 1];
-                bufA[di + 2] = srcBytes[si + 2];
-                bufA[di + 3] = srcBytes[si + 3];
+                var scale = Math.Min(1.0, 640.0 / Math.Max(size.Width, size.Height));
+                var width = Math.Max(1, (int)Math.Round(size.Width * scale));
+                var height = Math.Max(1, (int)Math.Round(size.Height * scale));
+                var output = new byte[width * height * 4];
+                for (var y = 0; y < height; y++)
+                {
+                    var sy = (int)((y + 0.5) * size.Height / height);
+                    for (var x = 0; x < width; x++)
+                    {
+                        var sx = (int)((x + 0.5) * size.Width / width);
+                        pixels.AsSpan((sy * size.Width + sx) * 4, 4).CopyTo(output.AsSpan((y * width + x) * 4));
+                    }
+                }
+
+                scratch = ArrayPool<byte>.Shared.Rent(output.Length);
+                var r = Math.Clamp((int)Math.Round(radius * scale * 0.55), 1, 48);
+                for (var pass = 0; pass < 3; pass++)
+                {
+                    BoxBlurHorizontal(output, scratch, width, height, r);
+                    BoxBlurVertical(scratch, output, width, height, r);
+                }
+                return new BlurredPixels(output, new PixelSize(width, height), format);
             }
-        }
-
-        var r = Math.Clamp((int)Math.Round(blurRadius * scale * 0.55), 1, 48);
-        for (var pass = 0; pass < 3; pass++)
-        {
-            BoxBlurHorizontal(bufA, bufB, dstW, dstH, r);
-            BoxBlurVertical(bufB, bufA, dstW, dstH, r);
-        }
-
-        fixed (byte* outPtr = bufA)
-        {
-            return new Bitmap(
-                PixelFormat.Bgra8888,
-                AlphaFormat.Premul,
-                (nint)outPtr,
-                new PixelSize(dstW, dstH),
-                new Vector(96, 96),
-                dstStride);
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(pixels);
+                if (scratch is not null) ArrayPool<byte>.Shared.Return(scratch);
+            }
         }
     }
 

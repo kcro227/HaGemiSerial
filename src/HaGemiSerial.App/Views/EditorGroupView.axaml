@@ -191,52 +191,114 @@
                 </Button>
               </Grid>
             </Border>
-            <Panel Name="TerminalPanel" Grid.Row="1">
-              <ctrl:VirtualTerminalControl Name="TerminalControl"
-                                           EmptyStateHint="{DynamicResource Loc.Terminal.EmptyHint}">
-                <ctrl:VirtualTerminalControl.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
-                    <MenuItem Header="插入书签分割线 (Ctrl+M)" Command="{Binding InsertBookmarkCommand}" />
-                    <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
-                    <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
-                    <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
-                    <MenuItem Header="显示 / 隐藏发送区 (Ctrl+J)" Command="{Binding ToggleTxHiddenCommand}" />
-                    <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
-                    <Separator />
-                    <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
-                    <MenuItem Header="粘贴并发送 (Ctrl+V)" Click="OnPasteRxClick" />
-                  </ContextMenu>
-                </ctrl:VirtualTerminalControl.ContextMenu>
-              </ctrl:VirtualTerminalControl>
+            <Grid Name="SplitChannelsHost" Grid.Row="1">
+              <Grid Name="PrimaryChannelPane" RowDefinitions="Auto,*">
+                <!-- #1 Catch-all Header Bar (shown only when independent rule split mode is enabled) -->
+                <Border Grid.Row="0" Height="28" Padding="6,0"
+                        IsVisible="{Binding ShowSplitChannels, FallbackValue=False}"
+                        Background="{DynamicResource Brush.BgSidebar}"
+                        BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+                  <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <Button Classes="compact" Height="20" MinHeight="20" Padding="4,0" FontSize="10" CornerRadius="4"
+                              Focusable="False" ToolTip.Tip="{DynamicResource Loc.Channels.FontSizeTip}">
+                        <Button.Flyout>
+                          <Flyout Placement="BottomEdgeAlignedRight">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="2">
+                              <Button Classes="compact" Height="22" MinWidth="24" Padding="4,0" Content="−" Click="OnPrimaryFontSmallerClick" />
+                              <TextBlock Text="{Binding PrimaryChannelFontSizeText, StringFormat='{}{0} px'}" FontFamily="{DynamicResource Font.Terminal}"
+                                         FontSize="11.5" VerticalAlignment="Center" MinWidth="40" TextAlignment="Center" />
+                              <Button Classes="compact" Height="22" MinWidth="24" Padding="4,0" Content="+" Click="OnPrimaryFontLargerClick" />
+                              <Button Classes="compact" Height="22" Padding="7,0" FontSize="11"
+                                      Content="{DynamicResource Loc.Channels.ResetFont}" Click="OnPrimaryResetFontClick" />
+                            </StackPanel>
+                          </Flyout>
+                        </Button.Flyout>
+                        <TextBlock Text="{Binding PrimaryChannelFontSizeText, StringFormat='{}{0}px'}" FontFamily="{DynamicResource Font.Terminal}"
+                                   FontSize="9.5" Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                      </Button>
+                      <Button Classes="compact" Height="20" MinHeight="20" Padding="6,0" FontSize="10" CornerRadius="4"
+                              Focusable="False" Command="{Binding ToggleSplitChannelsOrientationCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Channels.OrientationTip}">
+                        <TextBlock Text="{DynamicResource Loc.Channels.OrientationBtn}" FontSize="10" VerticalAlignment="Center" />
+                      </Button>
+                      <Button Classes="compact" Height="20" MinHeight="20" Padding="6,0" FontSize="10" CornerRadius="4"
+                              Focusable="False" IsEnabled="{Binding CanAddChannelPane}"
+                              Command="{Binding AddChannelPaneCommand}"
+                              Content="{DynamicResource Loc.Channels.AddPane}"
+                              ToolTip.Tip="{DynamicResource Loc.Channels.AddPaneTip}" />
+                      <Button Classes="ghost" Height="20" MinHeight="20" Padding="5,0" CornerRadius="4"
+                              Focusable="False" Command="{Binding DisableSplitChannelsCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Channels.DisableTip}">
+                        <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" />
+                      </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                              BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                        <TextBlock Text="#1" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                      </Border>
+                      <TextBlock Text="{DynamicResource Loc.Channels.CatchAllTitle}" FontSize="11"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding PrimaryChannelMatchCountText}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
 
-              <ScrollBar Name="TerminalScrollBar" Classes="terminal-scroll" Orientation="Vertical"
-                         HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                         Margin="0,3,2,3" ZIndex="10" IsVisible="False"
-                         Minimum="0" Maximum="0" Value="0" ViewportSize="20"
-                         SmallChange="1" LargeChange="20" AllowAutoHide="False"
-                         ValueChanged="OnScrollBarValueChanged" />
+                <Panel Name="TerminalPanel" Grid.Row="1">
+                  <ctrl:VirtualTerminalControl Name="TerminalControl"
+                                               EmptyStateHint="{DynamicResource Loc.Terminal.EmptyHint}">
+                    <ctrl:VirtualTerminalControl.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="跳到最新" Command="{Binding JumpToBottomCommand}" />
+                        <MenuItem Header="插入书签分割线 (Ctrl+M)" Command="{Binding InsertBookmarkCommand}" />
+                        <MenuItem Header="暂停 / 继续接收" Command="{Binding TogglePauseCommand}" />
+                        <MenuItem Header="清空" Command="{Binding ClearTerminalCommand}" />
+                        <MenuItem Header="保存显示内容 (.txt)" Click="OnSaveRxDisplayClick" />
+                        <Separator />
+                        <MenuItem Header="分窗规则视图 (#1 / #2)" Command="{Binding ToggleSplitChannelsCommand}" />
+                        <MenuItem Header="添加规则分窗 (#N)" Command="{Binding AddChannelPaneCommand}" IsEnabled="{Binding CanAddChannelPane}" />
+                        <Separator />
+                        <MenuItem Header="显示 / 隐藏发送区 (Ctrl+J)" Command="{Binding ToggleTxHiddenCommand}" />
+                        <MenuItem Header="恢复字号 (Ctrl+0)" Click="OnResetFontSizeClick" />
+                        <Separator />
+                        <MenuItem Header="复制 (Ctrl+C)" Click="OnCopyRxClick" />
+                        <MenuItem Header="粘贴并发送 (Ctrl+V)" Click="OnPasteRxClick" />
+                      </ContextMenu>
+                    </ctrl:VirtualTerminalControl.ContextMenu>
+                  </ctrl:VirtualTerminalControl>
 
-              <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
-              <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                      Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
-                      Background="{DynamicResource Brush.BgPanelElevated}"
-                      BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
-                      IsVisible="{Binding SelectionInspectorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"
-                      IsHitTestVisible="False">
-                <TextBlock Text="{Binding SelectionInspectorText}" FontFamily="{DynamicResource Font.Terminal}"
-                           FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
-              </Border>
+                  <ScrollBar Name="TerminalScrollBar" Classes="terminal-scroll" Orientation="Vertical"
+                             HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                             Margin="0,3,2,3" ZIndex="10" IsVisible="False"
+                             Minimum="0" Maximum="0" Value="0" ViewportSize="20"
+                             SmallChange="1" LargeChange="20" AllowAutoHide="False"
+                             ValueChanged="OnScrollBarValueChanged" />
 
-              <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                      Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
-                      IsVisible="{Binding !IsAtBottom, FallbackValue=False}" Command="{Binding JumpToBottomCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
-                </StackPanel>
-              </Button>
-            </Panel>
+                  <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
+                  <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                          Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
+                          Background="{DynamicResource Brush.BgPanelElevated}"
+                          BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+                          IsVisible="{Binding SelectionInspectorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"
+                          IsHitTestVisible="False">
+                    <TextBlock Text="{Binding SelectionInspectorText}" FontFamily="{DynamicResource Font.Terminal}"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+                  </Border>
+
+                  <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                          Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
+                          IsVisible="{Binding !IsAtBottom, FallbackValue=False}" Command="{Binding JumpToBottomCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <TextBlock Text="↓" FontWeight="Bold" FontSize="12" />
+                      <TextBlock Text="{DynamicResource Loc.Terminal.JumpBottom}" FontSize="12" />
+                    </StackPanel>
+                  </Button>
+                </Panel>
+              </Grid>
+            </Grid>
           </Grid>
         </Border>
         <!-- Layer 1: Crisp 1px rounded rim rendered ON TOP so opaque child surfaces never erase the corner arcs -->

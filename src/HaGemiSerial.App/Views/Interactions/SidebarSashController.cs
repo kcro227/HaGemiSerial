@@ -20,7 +20,7 @@ internal sealed class SidebarSashController
     private readonly Border _sashLine;
     private readonly Func<MainWindowViewModel?> _getVm;
 
-    private bool _draggingSidebar;
+    private SashDragFrame? _drag;
     private double _dragStartX;
     private double _dragStartY;
     private double _startWidth;
@@ -42,7 +42,8 @@ internal sealed class SidebarSashController
     {
         IsVerticalDrag = false,
         GetBoundsInWindow = win => OrthogonalSashHandle.TryGetControlRectInWindow(_splitter, win),
-        BeginDrag = () => BeginExternalResize(),
+        BeginDrag = () => BeginResize(),
+        EndDrag = () => _getVm()?.CommitSidebarResize(),
         ApplyDelta = (state, deltaX) => ApplyExternalResize((double)state, deltaX),
     };
 
@@ -56,6 +57,12 @@ internal sealed class SidebarSashController
         {
             _sashLine.Background = Brushes.Transparent;
         }
+    }
+
+    private double BeginResize()
+    {
+        _getVm()?.BeginSidebarResize();
+        return BeginExternalResize();
     }
 
     public double BeginExternalResize() =>
@@ -74,7 +81,8 @@ internal sealed class SidebarSashController
         else
         {
             vm.IsLeftDrawerOpen = true;
-            vm.SidebarWidth = Math.Clamp(want, 200, 620);
+            var width = Math.Round(Math.Clamp(want, 200, 620));
+            if (Math.Abs(width - vm.SidebarWidth) >= 1) vm.SidebarWidth = width;
         }
     }
 
@@ -86,7 +94,7 @@ internal sealed class SidebarSashController
 
     public void OnPointerExited()
     {
-        if (!_draggingSidebar)
+        if (_drag is null)
         {
             SetHighlighted(false);
             _splitter.Cursor = CursorHorizontal;
@@ -96,16 +104,16 @@ internal sealed class SidebarSashController
     public void OnPointerPressed(PointerPressedEventArgs e)
     {
         var vm = _getVm();
-        if (vm is null || !e.GetCurrentPoint(_window).Properties.IsLeftButtonPressed)
+        if (_drag is not null || vm is null || !e.GetCurrentPoint(_window).Properties.IsLeftButtonPressed)
         {
             return;
         }
 
         var pos = e.GetPosition(_window);
-        _draggingSidebar = true;
+        _drag = new SashDragFrame(_window, ApplyPosition);
         _dragStartX = pos.X;
         _dragStartY = pos.Y;
-        _startWidth = vm.ShowSidebar ? vm.SidebarWidth : 0;
+        _startWidth = BeginResize();
 
         _orthogonalDrags = null;
         var matches = _window.FindIntersectingOrthogonalSashes(pos, wantVerticalDrag: true);
@@ -132,12 +140,18 @@ internal sealed class SidebarSashController
     public void OnPointerMoved(PointerEventArgs e)
     {
         var pos = e.GetPosition(_window);
-        if (!_draggingSidebar)
+        if (_drag is null)
         {
             UpdateJunctionHover(pos);
             return;
         }
 
+        _drag.Move(pos);
+        e.Handled = true;
+    }
+
+    private void ApplyPosition(Point pos)
+    {
         ApplyExternalResize(_startWidth, pos.X - _dragStartX);
         if (_orthogonalDrags is not null)
         {
@@ -151,25 +165,23 @@ internal sealed class SidebarSashController
 
     public void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (_draggingSidebar)
-        {
-            _draggingSidebar = false;
-            e.Pointer.Capture(null);
-            FinishOrthogonalDrags();
-            SetHighlighted(false);
-            _splitter.Cursor = CursorHorizontal;
-        }
+        if (_drag is null) return;
+        FinishDrag();
+        e.Pointer.Capture(null);
+        e.Handled = true;
     }
 
-    public void OnPointerCaptureLost()
+    public void OnPointerCaptureLost() => FinishDrag();
+
+    private void FinishDrag()
     {
-        if (_draggingSidebar)
-        {
-            _draggingSidebar = false;
-            FinishOrthogonalDrags();
-            SetHighlighted(false);
-            _splitter.Cursor = CursorHorizontal;
-        }
+        if (_drag is not { } drag) return;
+        _drag = null;
+        drag.Flush();
+        FinishOrthogonalDrags();
+        _getVm()?.CommitSidebarResize();
+        SetHighlighted(false);
+        _splitter.Cursor = CursorHorizontal;
     }
 
     private void FinishOrthogonalDrags()

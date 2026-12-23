@@ -41,6 +41,7 @@ public sealed class SlabRingBuffer
     private long _oldestValidSequenceId;
     private long _totalAppendedBytes;
     private long _version;
+    private long _clearVersion;
 
     public SlabRingBuffer(int entryCapacity = 200_000, int slabSizeBytes = 1024 * 1024, int slabCount = 64)
     {
@@ -67,6 +68,7 @@ public sealed class SlabRingBuffer
     public int SlabCount => _slabCount;
     public long TotalByteCapacity => (long)_slabSizeBytes * _slabCount;
 
+    public long ClearVersion => Volatile.Read(ref _clearVersion);
     public long Version => Volatile.Read(ref _version);
 
     public RingBufferStats GetStats()
@@ -191,6 +193,7 @@ public sealed class SlabRingBuffer
             }
 
             _version++;
+            Interlocked.Increment(ref _clearVersion);
         }
     }
 

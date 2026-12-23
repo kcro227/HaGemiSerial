@@ -315,4 +315,25 @@
   <sys:String x:Key="Loc.Plotter.Pause">暂停</sys:String>
   <sys:String x:Key="Loc.Plotter.Resume">继续</sys:String>
   <sys:String x:Key="Loc.Terminal.EmptyHint">在左侧选择串口并点击「打开串口」，或创建模拟会话体验高速收发（Ctrl+F 查找 · Ctrl+滚轮缩放字号）</sys:String>
+  <sys:String x:Key="Loc.Channels.ToolbarToggle">分窗</sys:String>
+  <sys:String x:Key="Loc.Channels.ToolbarToggleTip">单串口规则分窗（#1 显示未匹配其余数据，#2/#3… 显示各自匹配规则的数据；独立于高亮规则）</sys:String>
+  <sys:String x:Key="Loc.Channels.CatchAllTitle">其余数据（未匹配规则）</sys:String>
+  <sys:String x:Key="Loc.Channels.OrientationBtn">↔/↕</sys:String>
+  <sys:String x:Key="Loc.Channels.OrientationTip">切换左右并排 / 上下堆叠布局</sys:String>
+  <sys:String x:Key="Loc.Channels.AddPane">+ 分窗</sys:String>
+  <sys:String x:Key="Loc.Channels.AddPaneTip">添加新的匹配分窗（#3、#4…，最多 #6）</sys:String>
+  <sys:String x:Key="Loc.Channels.DisableTip">关闭分窗模式（保留规则配置）</sys:String>
+  <sys:String x:Key="Loc.Channels.ClosePane">关闭此分窗</sys:String>
+  <sys:String x:Key="Loc.Channels.PatternPlaceholder">输入独立匹配规则…</sys:String>
+  <sys:String x:Key="Loc.Channels.RegexTip">启用 / 关闭正则表达式匹配</sys:String>
+  <sys:String x:Key="Loc.Channels.CaseTip">区分大小写</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesBtn">规则</sys:String>
+  <sys:String x:Key="Loc.Channels.ManageRulesTip">管理本分窗的多条独立匹配规则</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesTitle">分窗独立规则</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesHint">满足本分窗任一启用规则的数据会显示在此窗口；#1 窗口显示未被任何分窗规则匹配的数据。此规则完全独立于左侧高亮规则。</sys:String>
+  <sys:String x:Key="Loc.Channels.AddRule">+ 添加规则</sys:String>
+  <sys:String x:Key="Loc.Channels.DeleteRule">删除规则</sys:String>
+  <sys:String x:Key="Loc.Channels.FontSizeTip">独立调整本分窗字体大小（也支持在本窗内 Ctrl+滚轮 / Ctrl+0 复位）</sys:String>
+  <sys:String x:Key="Loc.Channels.ResetFont">复位</sys:String>
+  <sys:String x:Key="Loc.Channels.EmptyPaneHint">暂无匹配数据（在上方输入独立匹配规则，或点击「规则」添加多条规则）</sys:String>
 </ResourceDictionary>

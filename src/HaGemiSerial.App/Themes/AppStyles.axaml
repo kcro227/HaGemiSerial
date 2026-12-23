@@ -1264,19 +1264,14 @@
     <Setter Property="Backdrop" Value="{DynamicResource Brush.BgDeep}" />
   </Style>
   <Style Selector="Window.liquid Button.accent">
-    <Setter Property="CornerRadius" Value="18" />
     <Setter Property="Background" Value="{DynamicResource Brush.GlassAccent}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-  </Style>
-  <Style Selector="Window.liquid Button.activity, Window.liquid Button.compact, Window.liquid Button.icon-btn">
-    <Setter Property="CornerRadius" Value="18" />
   </Style>
   <Style Selector="Window.liquid Button.activity.active /template/ ContentPresenter">
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
   </Style>
   <Style Selector="Window.liquid ComboBox.compact, Window.liquid TextBox.compact">
-    <Setter Property="CornerRadius" Value="10" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
   </Style>
   <Style Selector="Window.liquid Button.accent:not(.danger):not(.success):not(:pointerover):not(:pressed):not(:disabled) /template/ ContentPresenter">

@@ -1,0 +1,348 @@
+using System.Diagnostics;
+using Avalonia.Threading;
+using HaGemiSerial.Core.Buffers;
+using HaGemiSerial.Core.Formatting;
+using HaGemiSerial.Core.Highlighting;
+using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Routing;
+using HaGemiSerial.Protocols.Escaping;
+
+namespace HaGemiSerial.App.Controls;
+
+public sealed partial class VirtualTerminalControl
+{
+    private const int MaxFilterScanPerPass = 65_536;
+    private static readonly long FilterSoftBudgetTicks = Stopwatch.Frequency * 8 / 1000;
+    private static readonly long FilterHardBudgetTicks = Stopwatch.Frequency * 25 / 1000;
+
+    private readonly record struct FilterCacheKey(
+        long RulesVersion,
+        long ChannelRulesVersion,
+        int ChannelPaneIndex,
+        ChannelRuleRouter? ChannelRouter,
+        bool FilterOnlyMatching,
+        bool ShowTxInRx,
+        bool IsHexMode,
+        bool EnableAnsiColors,
+        string EncodingName,
+        bool IsPaused,
+        long FrozenFirstSeq,
+        int FrozenLineCount,
+        long ClearVersion,
+        SlabRingBuffer? RingBuffer);
+
+    private readonly List<long> _filteredSeqs = [];
+    private readonly List<long> _filterBackScratch = [];
+    private readonly List<AnsiSegment> _filterAnsiScratch = new(16);
+    private readonly List<HighlightSpan> _filterEvalScratch = new(8);
+    private ChannelRuleRouter? _channelRouter;
+    private int _channelPaneIndex = -1;
+    private FilterCacheKey _filterKey;
+    private bool _filterCacheValid;
+    private bool _filterScanComplete;
+    private long _filterScannedFirstSeq;
+    private long _filterScannedNextSeq;
+    private bool _viewportSyncQueued;
+
+    internal int RenderedRowCount => _renderedRows.Count;
+    internal ChannelRuleRouter? ChannelRouter => _channelRouter;
+    internal int ChannelPaneIndex => _channelPaneIndex;
+
+    /// <summary>
+    /// Attaches an independent multi-window channel router for this terminal pane.
+    /// <paramref name="paneIndex"/>: &lt; 0 disables routing, 0 = #1 catch-all (unmatched), &gt;= 1 = #2..#N matched panes.
+    /// When attached, HighlightEngine filter rules and FilterOnlyMatching do not affect row visibility.
+    /// </summary>
+    public void SetChannelRouteFilter(ChannelRuleRouter? router, int paneIndex)
+    {
+        var normalizedIndex = router is null ? -1 : paneIndex;
+        if (ReferenceEquals(_channelRouter, router) && _channelPaneIndex == normalizedIndex)
+        {
+            return;
+        }
+
+        _channelRouter = router;
+        _channelPaneIndex = normalizedIndex;
+        _displayVersion++;
+        ResetFilterCache();
+        var total = GetEffectiveTotalLines();
+        var visible = GetVisibleLineCount();
+        var maxOffset = Math.Max(0, total - visible);
+        _scrollOffsetRow = _autoScroll ? maxOffset : Math.Min(_scrollOffsetRow, maxOffset);
+        RaiseViewportChanged(total, visible);
+        InvalidateVisual();
+    }
+
+    private bool IsRowFilteringActive =>
+        !_isInteractiveTerminalMode && (
+            _channelRouter is not null ||
+            !_showTxInRx ||
+            _highlightEngine is { HasActiveFilters: true } ||
+            (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 }));
+
+    private void ResetFilterCache()
+    {
+        _filterKey = default;
+        _filterCacheValid = false;
+        _filterScanComplete = false;
+        _filteredSeqs.Clear();
+        _filterBackScratch.Clear();
+    }
+
+    private void QueueViewportChanged()
+    {
+        if (_viewportSyncQueued) return;
+        _viewportSyncQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _viewportSyncQueued = false;
+            RaiseViewportChanged();
+        }, DispatcherPriority.Background);
+    }
+
+    private (long DisplayFirstSeq, long ValidFirstSeq, long ValidLastSeq) SyncFilterIndex(
+        int minVisibleNeeded = 0,
+        long ensureDownToSeq = long.MaxValue)
+    {
+        if (_ringBuffer is null)
+        {
+            ResetFilterCache();
+            return (0, 0, 0);
+        }
+
+        var stats = _ringBuffer.GetStats();
+        var displayFirstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+        if (stats.Count == 0 || (_isPaused && _frozenLineCount <= 0))
+        {
+            _filteredSeqs.Clear();
+            _filterCacheValid = true;
+            _filterScanComplete = true;
+            _filterScannedFirstSeq = _filterScannedNextSeq = displayFirstSeq;
+            return (displayFirstSeq, stats.FirstSequenceId, stats.LastSequenceId);
+        }
+
+        long rangeFirstSeq;
+        long rangeLastSeq;
+        if (_isPaused)
+        {
+            rangeFirstSeq = Math.Max(_frozenFirstSeq, stats.FirstSequenceId);
+            rangeLastSeq = Math.Min(_frozenFirstSeq + _frozenLineCount - 1, stats.LastSequenceId);
+        }
+        else
+        {
+            rangeFirstSeq = stats.FirstSequenceId;
+            rangeLastSeq = stats.LastSequenceId;
+        }
+
+        if (rangeLastSeq < rangeFirstSeq)
+        {
+            _filteredSeqs.Clear();
+            _filterCacheValid = true;
+            _filterScanComplete = true;
+            _filterScannedFirstSeq = _filterScannedNextSeq = displayFirstSeq;
+            return (displayFirstSeq, stats.FirstSequenceId, stats.LastSequenceId);
+        }
+
+        var rulesVersion = _channelRouter is not null ? 0 : (_highlightEngine?.Version ?? 0);
+        var channelRulesVersion = _channelRouter?.Version ?? 0;
+        var key = new FilterCacheKey(
+            rulesVersion,
+            channelRulesVersion,
+            _channelPaneIndex,
+            _channelRouter,
+            _channelRouter is null && _filterOnlyMatching,
+            _showTxInRx,
+            _isHexMode,
+            _enableAnsiColors,
+            _encodingName,
+            _isPaused,
+            _frozenFirstSeq,
+            _frozenLineCount,
+            _ringBuffer.ClearVersion,
+            _ringBuffer);
+
+        if (!_filterCacheValid || _filterKey != key)
+        {
+            _filterKey = key;
+            _filterCacheValid = true;
+            _filterScanComplete = false;
+            _filteredSeqs.Clear();
+            _filterScannedFirstSeq = rangeLastSeq + 1;
+            _filterScannedNextSeq = rangeLastSeq + 1;
+        }
+
+        // If the ring buffer wrapped completely past everything scanned, restart from the newest tail.
+        if (_filterScannedNextSeq < rangeFirstSeq)
+        {
+            _filteredSeqs.Clear();
+            _filterScanComplete = false;
+            _filterScannedFirstSeq = rangeLastSeq + 1;
+            _filterScannedNextSeq = rangeLastSeq + 1;
+        }
+        else if (_filterScannedFirstSeq < rangeFirstSeq)
+        {
+            // Evict any cached sequences overwritten by the ring buffer.
+            var dropIdx = _filteredSeqs.BinarySearch(rangeFirstSeq);
+            var dropCount = dropIdx >= 0 ? dropIdx : ~dropIdx;
+            if (dropCount > 0)
+            {
+                _filteredSeqs.RemoveRange(0, dropCount);
+                if (!_autoScroll)
+                {
+                    _scrollOffsetRow = Math.Max(0, _scrollOffsetRow - dropCount);
+                }
+            }
+
+            _filterScannedFirstSeq = rangeFirstSeq;
+        }
+
+        // Forward incremental scan for newly appended frames.
+        // If a massive burst exceeded one pass, restart from the tail so latest matches display immediately.
+        var forwardGap = rangeLastSeq - _filterScannedNextSeq + 1;
+        if (forwardGap > MaxFilterScanPerPass)
+        {
+            _filteredSeqs.Clear();
+            _filterScanComplete = false;
+            _filterScannedFirstSeq = rangeLastSeq + 1;
+            _filterScannedNextSeq = rangeLastSeq + 1;
+        }
+        else if (forwardGap > 0)
+        {
+            var evalHighlight = _channelRouter is null && (
+                _highlightEngine is { HasActiveFilters: true }
+                || (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 }));
+            for (var seq = _filterScannedNextSeq; seq <= rangeLastSeq; seq++)
+            {
+                if (MatchesFilterSequence(seq, evalHighlight))
+                {
+                    _filteredSeqs.Add(seq);
+                }
+            }
+
+            _filterScannedNextSeq = rangeLastSeq + 1;
+        }
+
+        // Backward scan to fill viewport and lazily index older history.
+        if (_filterScannedFirstSeq > rangeFirstSeq)
+        {
+            var evalHighlight = _channelRouter is null && (
+                _highlightEngine is { HasActiveFilters: true }
+                || (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 }));
+            var targetCount = Math.Max(minVisibleNeeded, 64);
+            var startTicks = Stopwatch.GetTimestamp();
+            var scanned = 0;
+            _filterBackScratch.Clear();
+
+            while (_filterScannedFirstSeq > rangeFirstSeq)
+            {
+                if (scanned >= MaxFilterScanPerPass) break;
+                if ((scanned & 63) == 0 && scanned > 0)
+                {
+                    var elapsed = Stopwatch.GetTimestamp() - startTicks;
+                    var needMore = (_filteredSeqs.Count + _filterBackScratch.Count < targetCount)
+                        || _filterScannedFirstSeq > ensureDownToSeq;
+                    if (elapsed >= FilterHardBudgetTicks || (!needMore && elapsed >= FilterSoftBudgetTicks))
+                    {
+                        break;
+                    }
+                }
+
+                var seq = --_filterScannedFirstSeq;
+                if (MatchesFilterSequence(seq, evalHighlight))
+                {
+                    _filterBackScratch.Add(seq);
+                }
+
+                scanned++;
+            }
+
+            if (_filterBackScratch.Count > 0)
+            {
+                _filterBackScratch.Reverse();
+                var prepended = _filterBackScratch.Count;
+                if (_filteredSeqs.Count == 0)
+                {
+                    _filteredSeqs.AddRange(_filterBackScratch);
+                }
+                else
+                {
+                    _filteredSeqs.InsertRange(0, _filterBackScratch);
+                }
+
+                if (!_autoScroll)
+                {
+                    _scrollOffsetRow += prepended;
+                }
+
+                _filterBackScratch.Clear();
+            }
+        }
+
+        _filterScanComplete = _filterScannedFirstSeq <= rangeFirstSeq;
+        return (displayFirstSeq, stats.FirstSequenceId, stats.LastSequenceId);
+    }
+
+    private bool MatchesFilterSequence(long sequenceId, bool evalHighlight)
+    {
+        if (_ringBuffer is null) return false;
+        if (!_ringBuffer.TryCopyFrameBySequence(sequenceId, _copyScratch, out var record, out var copied))
+        {
+            return false;
+        }
+
+        if (_channelRouter is { } router)
+        {
+            if (record.Direction == FrameDirection.System)
+            {
+                // System lines (open/close/bookmarks) stay in #1 catch-all pane only.
+                return _channelPaneIndex == 0;
+            }
+
+            if (record.Direction == FrameDirection.Tx && !_showTxInRx)
+            {
+                return false;
+            }
+
+            var channelBody = DecodeBodyText(_copyScratch.AsSpan(0, copied), record.Direction, out _);
+            if (_enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(channelBody))
+            {
+                _filterAnsiScratch.Clear();
+                _ansiPlainScratch.Clear();
+                AnsiParser.ParseLine(channelBody, _filterAnsiScratch, _ansiPlainScratch);
+                channelBody = _ansiPlainScratch.ToString();
+            }
+
+            return _channelPaneIndex == 0
+                ? router.MatchesCatchAll(channelBody)
+                : router.MatchesPane(_channelPaneIndex - 1, channelBody);
+        }
+
+        if (record.Direction == FrameDirection.System) return true;
+        if (record.Direction == FrameDirection.Tx)
+        {
+            if (!_showTxInRx) return false;
+            return !(_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 });
+        }
+
+        if (!evalHighlight) return true;
+
+        var body = DecodeBodyText(_copyScratch.AsSpan(0, copied), record.Direction, out _);
+        if (_enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(body))
+        {
+            _filterAnsiScratch.Clear();
+            _ansiPlainScratch.Clear();
+            AnsiParser.ParseLine(body, _filterAnsiScratch, _ansiPlainScratch);
+            body = _ansiPlainScratch.ToString();
+        }
+
+        _filterEvalScratch.Clear();
+        _highlightEngine!.EvaluateLine(body, _filterEvalScratch, out var wholeLine, out var filtered);
+        if (filtered) return false;
+        if (_filterOnlyMatching && _highlightEngine is { ActiveRuleCount: > 0 } && wholeLine is null && _filterEvalScratch.Count == 0)
+        {
+            return false;
+        }
+
+        return true;
+    }
+}

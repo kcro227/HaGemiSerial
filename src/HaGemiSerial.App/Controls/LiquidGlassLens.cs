@@ -158,7 +158,9 @@ public sealed class LiquidGlassLens : Control
     {
         if (Bounds.Width < 12 || Bounds.Height < 12) return;
         var rect = new Rect(Bounds.Size);
-        var radius = CornerRadius.TopLeft;
+        // Each lens sits one DIP inside its host rim. Keep all strokes concentric
+        // with the host by insetting the bounds and corner radii together.
+        var surface = new RoundedRect(rect.Inflate(1), CornerRadius).Deflate(1, 1);
         if (_sample.Source is not null && _window is { } window &&
             this.TranslatePoint(default, window) is { } origin && window.Bounds.Width > 0 && window.Bounds.Height > 0)
         {
@@ -173,18 +175,18 @@ public sealed class LiquidGlassLens : Control
             if (Tint is not null && _frost.Source is not null)
             {
                 _frost.SourceRect = Sample(.018);
-                context.DrawRectangle(_frost, null, rect, radius, radius);
-                context.DrawRectangle(Tint, null, rect, radius, radius);
+                context.DrawRectangle(_frost, null, surface);
+                context.DrawRectangle(Tint, null, surface);
             }
             _sample.SourceRect = Sample(.09);
-            context.DrawRectangle(null, _bevel, rect.Deflate(1.5), radius - 1.5, radius - 1.5);
+            context.DrawRectangle(null, _bevel, surface.Deflate(1.5, 1.5));
         }
-        context.DrawRectangle(null, _light, rect.Deflate(.5), radius - .5, radius - .5);
-        context.DrawRectangle(null, _shade, rect.Deflate(3.5), radius - 3.5, radius - 3.5);
+        context.DrawRectangle(null, _light, surface.Deflate(.5, .5));
+        context.DrawRectangle(null, _shade, surface.Deflate(3.5, 3.5));
         if (_pointer is not { } p) return;
         var center = new RelativePoint(p, RelativeUnit.Absolute);
         _shine.Center = _shine.GradientOrigin = center;
         _reflect.Center = _reflect.GradientOrigin = center;
-        context.DrawRectangle(EdgeOnly ? null : _shine, _reflection, rect.Deflate(1), radius - 1, radius - 1);
+        context.DrawRectangle(EdgeOnly ? null : _shine, _reflection, surface.Deflate(1, 1));
     }
 }

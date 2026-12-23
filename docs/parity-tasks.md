@@ -134,6 +134,22 @@ git -C C:\DATA\Code\Rust\FeiyuSerial show 000f7f4d8c784bbcd6968aa0b461c8a9821718
 
 风险复查覆盖 Avalonia 12 的命中测试、指针路由、窗口尺寸事件及位图生命周期。装饰层不接收点击，移出视觉树时解除订阅。每套主题首次生成内置背景与低分辨率模糊缓存，窗口退出释放。自定义图片沿用原有裁剪、缩放和模糊，只有内置背景使用折射采样。未改变串口传输、USB-CDC、记录队列或日志写盘。尚未在实体设备、多种 DPI 与不同 GPU 上实测帧耗时。
 
+#### G2 补验 · 液态玻璃沿用普通主题圆角
+
+参考 FeiyuSerial 1.15.14 提交 `000f7f4d8c784bbcd6968aa0b461c8a9821718be` 的 `ui/styles.css` 中的 `:root`、`.draft-inner`、`.field` 和 `select`。参考端没有液态玻璃，圆角以 C# 普通主题的同一控件为准。设置 → 外观与材质 → 主题方案或窗口材质，经 `AppearanceSettingsViewModel` → `MainWindowViewModel.ApplyAndNotifyTheme` → `ThemeService.ApplyTheme` 更新主窗口。面板与草稿卡沿用 `App.axaml` 中的 8、10，活动按钮、普通按钮及表单、图标按钮沿用 `AppStyles.axaml` 中的 7、6、5。玻璃层向内缩进 1 个逻辑像素，反光与外框同心。玻璃草稿中数据位和停止位保留 64 的宽度，避免裁掉两端圆角。
+
+Windows 10 build 19045、Avalonia 12.2.1、中文、缩放 1、1280×800，沿用上节截图命令和固定枚举。用 `tools/compare-pixels.py` 比较整窗 RGBA。`.shots/g2-glass-corners/` 下按场景名保留 `reference-` 原图、`after-` 候选图、`diff-reference-` 差异图和 `compare-reference-` 原始输出。首次采集的普通深色图有“信号线”悬停背景，结果为 `DIFFERENT 8,865/1,024,000 pixels (0.865723%); max channel delta=31; bounds=(46, 368, 338, 399)`。首轮 `before-`、`diff-` 和 `compare-` 文件均保留。下表统一对照无悬停状态，普通浅色使用本轮修改前截图，其余使用上节 G2 留存的 `after-` 原图。
+
+| 输入与操作 | 期望 | 实际与整图比较输出 |
+| --- | --- | --- |
+| `liquid-dark-draft` 选深色玻璃并新建连接 | 面板和表单使用普通圆角 | 侧栏、草稿、按钮及下拉框圆角与普通主题一致，保留玻璃边缘和阴影。`DIFFERENT 18,263/1,024,000 pixels (1.783496%); max channel delta=244; bounds=(3, 4, 1064, 799)` |
+| `liquid-light-draft` 关闭深色后选浅色玻璃并新建连接 | 深浅切换不改变圆角 | 两个短下拉框边角完整，草稿高光沿外框内缘绘制。`DIFFERENT 16,978/1,024,000 pixels (1.658008%); max channel delta=236; bounds=(3, 4, 1062, 799)` |
+| `liquid-glass-settings` 仅把窗口材质切到 LiquidGlass | 保持原预设的圆角 | 预设仍为 VS Code Dark+，设置页表单使用普通圆角。`DIFFERENT 6,827/1,024,000 pixels (0.666699%); max channel delta=244; bounds=(3, 4, 985, 799)` |
+| `liquid-terminal` 连接 MOCK-LB 并回环发送彩色状态行 | 终端边框与侧栏同弧度，字符完整 | 终端外框圆角为 8，绿色 OK、115200 8N1 和提示符正常。`DIFFERENT 7,172/1,024,000 pixels (0.700391%); max channel delta=244; bounds=(3, 4, 1277, 799)` |
+| `dark-draft`、`light-draft` 用普通深色、浅色打开草稿 | 各自与原图一致 | 两组均为 `IDENTICAL 1280x800; 1,024,000 pixels compared` |
+
+`LiquidGlassTests` 修改前复现 5 个面板圆角被覆盖，修改后验证深色 → 浅色 → 深色的实际控件圆角、装饰层命中测试与点击“打开串口”连接 Mock。`.\build\dev.ps1 -Action Build` 0 警告、0 错误，`.\build\dev.ps1 -Action Test` 通过 144 项，失败 0 项，跳过 0 项。未使用实体设备，未实测其他 DPI。
+
 ## 交付记录
 
 1. 写明参考提交、卡号与控件、参考选择器或函数、C# 正常入口、使用的数据和操作顺序。

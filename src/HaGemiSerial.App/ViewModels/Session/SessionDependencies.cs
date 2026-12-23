@@ -20,4 +20,5 @@ public sealed record SessionDependencies(
     IReadOnlyList<ISessionFrameProcessor> FrameProcessors,
     Action<string> OnHistoryAdded,
     Action<SessionDocumentViewModel> OnCloseRequested,
-    Func<string>? GetDataDirectory = null);
+    Func<string>? GetDataDirectory = null,
+    Action? WakeRenderLoop = null);

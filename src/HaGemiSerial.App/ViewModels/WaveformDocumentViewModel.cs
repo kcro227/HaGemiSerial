@@ -161,7 +161,14 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
         OnPropertyChanged(nameof(TabDisplayLabel));
     }
 
-    public void RefreshPlotFrame() => RequestPlotRefresh?.Invoke(this, EventArgs.Empty);
+    private long _lastDispatchedPlotVersion = -1;
+    internal bool HasPendingRenderData => PlotData.Version != _lastDispatchedPlotVersion;
+
+    public void RefreshPlotFrame()
+    {
+        _lastDispatchedPlotVersion = PlotData.Version;
+        RequestPlotRefresh?.Invoke(this, EventArgs.Empty);
+    }
 
     public void RefreshStatsTick()
     {

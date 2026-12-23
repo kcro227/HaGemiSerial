@@ -74,3 +74,36 @@ public sealed class OrthogonalSashHandle
 }
 
 internal readonly record struct ActiveOrthogonalDrag(OrthogonalSashHandle Handle, object State);
+
+// One instance per gesture. An uncancellable callback from an ended drag can only see
+// its own already-flushed point, even if the same splitter is pressed again immediately.
+internal sealed class SashDragFrame
+{
+    private readonly TopLevel _host;
+    private readonly Action<Point> _apply;
+    private readonly Action<TimeSpan> _onFrame;
+    private Point _pending;
+    private bool _queued;
+
+    public SashDragFrame(TopLevel host, Action<Point> apply)
+    {
+        _host = host;
+        _apply = apply;
+        _onFrame = _ => Flush();
+    }
+
+    public void Move(Point position)
+    {
+        _pending = position;
+        if (_queued) return;
+        _queued = true;
+        _host.RequestAnimationFrame(_onFrame);
+    }
+
+    public void Flush()
+    {
+        if (!_queued) return;
+        _queued = false;
+        _apply(_pending);
+    }
+}

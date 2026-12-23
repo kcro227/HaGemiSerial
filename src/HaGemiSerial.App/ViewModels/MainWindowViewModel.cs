@@ -43,7 +43,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private AppSettings _settings;
     private EditorGroupViewModel _focusedGroup;
     private SessionDocumentViewModel? _idleDraft;
-    private bool _renderLoopRunning;
+    private volatile bool _renderLoopRunning;
+    internal bool IsRenderLoopRunning => _renderLoopRunning;
+    private int _renderWakePosted;
+    private int _idleFrames;
+    private readonly Action<TimeSpan> _renderFrame;
+    private bool _glassFramePending;
+    private bool _resizingSidebar;
+    private bool _sidebarWidthChanged;
+    private bool _resizingTx;
     private long _lastTerminalRenderTimestamp;
     private bool _applyingAdaptiveSidebarWidth;
     private bool _isApplyingSettings;
@@ -64,6 +72,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
+        _renderFrame = OnAnimationFrame;
         _settings = _services.ConfigStore.Load();
         _restoreWorkspace = _settings.RestoreWorkspace;
 
@@ -107,7 +116,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             customThemes => _settings = _settings with { CustomThemes = customThemes },
             ExportAllSettingsToFileAsync,
             ImportAllSettingsFromFileAsync,
-            ApplyAndNotifyTerminalStyle);
+            ApplyAndNotifyTerminalStyle,
+            ScheduleGlassTheme,
+            SaveDebouncedSettings);
 
         // Compose extensible RX frame processing pipeline
         var processors = new List<ISessionFrameProcessor>
@@ -215,11 +226,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Sessions.CollectionChanged += (_, _) => NotifyStatusBarProperties();
 
         _sidebarSettingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        _sidebarSettingsSaveTimer.Tick += (_, _) =>
-        {
-            _sidebarSettingsSaveTimer.Stop();
-            SaveSettingsQuietly();
-        };
+        _sidebarSettingsSaveTimer.Tick += (_, _) => SaveDebouncedSettings();
 
         RestoreSavedWorkspace();
         RegisterBuiltInPaletteCommands();
@@ -437,7 +444,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         _hostWindowSizeChanged = (_, e) =>
         {
-            if (_settings.SidebarWidthUser != true)
+            if (!_resizingSidebar && _settings.SidebarWidthUser != true)
             {
                 ApplyAdaptiveSidebarWidth(e.NewSize.Width);
             }
@@ -542,9 +549,29 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         SyncSidebarSelectedPortFromActive();
     }
 
+    internal void BeginSidebarResize()
+    {
+        _resizingSidebar = true;
+        _sidebarWidthChanged = false;
+    }
+
+    internal void CommitSidebarResize()
+    {
+        if (!_resizingSidebar) return;
+        _resizingSidebar = false;
+        if (_sidebarWidthChanged) PersistSidebarWidth(SidebarWidth);
+        else ScheduleDeferredSettingsSave(); // A collapse can change visibility alone.
+    }
+
     partial void OnSidebarWidthChanged(double value)
     {
         if (_applyingAdaptiveSidebarWidth) return;
+        if (_resizingSidebar) _sidebarWidthChanged = true;
+        else PersistSidebarWidth(value);
+    }
+
+    private void PersistSidebarWidth(double value)
+    {
         _settings = _settings with
         {
             LeftDrawerWidth = Math.Clamp(value, 190, 620),
@@ -573,7 +600,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     partial void OnIsLeftDrawerOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSidebar));
-        ScheduleDeferredSettingsSave();
+        if (!_resizingSidebar) ScheduleDeferredSettingsSave();
     }
 
     partial void OnIsWindowMaximizedChanged(bool value)
@@ -586,14 +613,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
+    internal void BeginTxResize() => _resizingTx = true;
+
+    internal void CommitTxLayoutAfterResize()
+    {
+        if (!_resizingTx) return;
+        _resizingTx = false;
+        UpdateTxLayout(TxPaneHeight, !IsTxPaneHidden && IsTxPaneCollapsed, IsTxPaneHidden);
+    }
+
     public void UpdateTxLayout(double height, bool isCollapsed, bool? isHidden = null)
     {
+        var visibilityChanged = isHidden.HasValue && IsTxPaneHidden != isHidden.Value;
         var clamped = Math.Clamp(height, 52.0, 480.0);
         if (Math.Abs(TxPaneHeight - clamped) > 0.5) TxPaneHeight = clamped;
         if (IsTxPaneCollapsed != isCollapsed) IsTxPaneCollapsed = isCollapsed;
-        if (isHidden.HasValue && IsTxPaneHidden != isHidden.Value) IsTxPaneHidden = isHidden.Value;
+        if (visibilityChanged) IsTxPaneHidden = isHidden.GetValueOrDefault();
 
-        if (!_syncingTxLayout)
+        // ToolbarSession already owns the visible card height. Only mirror to other tabs on release.
+        if (!_resizingTx && !_syncingTxLayout)
         {
             _syncingTxLayout = true;
             try
@@ -611,8 +649,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             }
         }
 
-        NotifySharedTxProperties();
-        ScheduleDeferredSettingsSave();
+        if (visibilityChanged) NotifySharedTxProperties();
+        if (!_resizingTx) ScheduleDeferredSettingsSave();
     }
 
     public void UpdatePlotterHeight(double height)
@@ -635,6 +673,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         OnPropertyChanged(nameof(ShowSharedTxPane));
         OnPropertyChanged(nameof(ShowSharedTxRestoreEdge));
+    }
+
+    private void SaveDebouncedSettings()
+    {
+        _sidebarSettingsSaveTimer.Stop();
+        // An older queued save must not persist an intermediate drag. Release schedules the final save.
+        if (!_resizingSidebar && !_resizingTx && Volatile.Read(ref _uiShutdownDone) == 0)
+            SaveSettingsQuietly();
     }
 
     internal void ScheduleDeferredSettingsSave()
@@ -867,12 +913,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         if (ActiveSession is { HasTerminal: true } active)
         {
+            if (active.ShowSplitChannels && active.FocusedChannelPane is { } pane)
+            {
+                var nextPaneSize = pane.AdjustFontSize(step, Appearance.TerminalFontSize);
+                ShowToast($"{pane.BadgeText} 字号 {nextPaneSize:F0} px（Ctrl+0 复位）");
+                return nextPaneSize;
+            }
+
             var current = active.ResolveTerminalFontSize(Appearance.TerminalFontSize);
             var next = Math.Clamp(Math.Round(current + step), 8.0, 32.0);
             if (Math.Abs(next - current) > 0.1)
             {
                 active.TerminalFontSizeOverride = next;
-                var prefix = IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty;
+                var prefix = active.ShowSplitChannels ? "#1 " : (IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty);
                 ShowToast($"{prefix}字号 {next:F0} px（Ctrl+0 复位）");
             }
 
@@ -893,7 +946,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         if (ActiveSession is { HasTerminal: true } active)
         {
-            var prefix = IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty;
+            if (active.ShowSplitChannels && active.FocusedChannelPane is { } pane)
+            {
+                if (pane.HasFontSizeOverride)
+                {
+                    pane.ResetFontSize(Appearance.TerminalFontSize);
+                    ShowToast($"{pane.BadgeText} 字号已重置为 {Appearance.TerminalFontSize:F0} px");
+                    return;
+                }
+
+                ShowToast($"{pane.BadgeText} {Appearance.TerminalFontSize:F0} px");
+                return;
+            }
+
+            var prefix = active.ShowSplitChannels ? "#1 " : (IsSplitActive ? $"{active.TabDisplayLabel} " : string.Empty);
             if (active.TerminalFontSizeOverride.HasValue)
             {
                 active.TerminalFontSizeOverride = null;
@@ -1022,6 +1088,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("接收：暂停 / 继续画面刷新 (Pause / Resume)", "", () => ActiveSession?.TogglePauseCommand.Execute(null)),
             new("接收：清空终端缓冲 (Clear Terminal)", "", () => ActiveSession?.ClearTerminalCommand.Execute(null)),
             new("接收：切换 ASCII / HEX 显示", "", () => { if (ActiveSession is not null) { ActiveSession.IsHexDisplay = !ActiveSession.IsHexDisplay; } }),
+            new("接收：切换单串口规则分窗 (#1 / #2)", "", () => ActiveSession?.ToggleSplitChannelsCommand.Execute(null)),
+            new("接收：添加独立规则分窗 (#N)", "", () => ActiveSession?.AddChannelPaneCommand.Execute(null)),
             new("接收：字号增大 (+1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(+1)),
             new("接收：字号减小 (−1 px)", "Ctrl+滚轮", () => AdjustFocusedTerminalFontSize(-1)),
             new("接收：恢复默认字号 (Reset font size)", "Ctrl+0", ResetTerminalFontSize),
@@ -1042,8 +1110,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         for (var i = 0; i < Sessions.Count; i++) Sessions[i].ImmediateRenderEnabled = immediate;
     }
 
-    private long _lastRenderActivityTicks;
-
     private bool HasAnyDirtyRenderData()
     {
         for (var i = 0; i < Sessions.Count; i++)
@@ -1053,84 +1119,77 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         for (var i = 0; i < Waveforms.Count; i++)
         {
-            if (Waveforms[i].PlotData.Version != _lastWaveformRenderVersion) return true;
+            if (Waveforms[i].HasPendingRenderData) return true;
         }
 
         return false;
     }
 
-    private long _lastWaveformRenderVersion = -1;
+    // Called from the batch consumer. Never enumerate UI collections on this thread.
+    private void WakeRenderLoop()
+    {
+        if (_renderLoopRunning || Volatile.Read(ref _uiShutdownDone) != 0 ||
+            Volatile.Read(ref _hostWindow) is null || Interlocked.Exchange(ref _renderWakePosted, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _renderWakePosted, 0);
+            StartRenderLoop();
+        }, DispatcherPriority.Background);
+    }
 
     private void StartRenderLoop()
     {
-        if (_renderLoopRunning || _hostWindow is null) return;
+        if (_renderLoopRunning || _hostWindow is null || Volatile.Read(ref _uiShutdownDone) != 0 ||
+            !HasAnyDirtyRenderData()) return;
         _renderLoopRunning = true;
-        _lastRenderActivityTicks = Stopwatch.GetTimestamp();
-        _hostWindow.RequestAnimationFrame(OnAnimationFrame);
+        _idleFrames = 0;
+        _hostWindow.RequestAnimationFrame(_renderFrame);
     }
 
     private void OnAnimationFrame(TimeSpan _)
     {
         if (!_renderLoopRunning || _hostWindow is null) return;
-
-        // Pause idle 60-240Hz VSync spinning when no serial session is connected (resumes automatically on connect).
-        if (OpenedSessions.Count == 0)
+        if (HasAnyDirtyRenderData())
         {
-            _renderLoopRunning = false;
-            return;
-        }
-
-        var now = Stopwatch.GetTimestamp();
-        var hasDirty = HasAnyDirtyRenderData();
-        if (hasDirty)
-        {
-            _lastRenderActivityTicks = now;
-        }
-        else if ((now - _lastRenderActivityTicks) * 1000.0 / Stopwatch.Frequency >= 120.0)
-        {
-            // No new serial/waveform data for 120ms -> sleep VSync loop so Acrylic/compositor uses ~0% idle CPU.
-            _renderLoopRunning = false;
-            return;
-        }
-
-        var minIntervalMs = Display.GetRefreshMinIntervalMs();
-        if (minIntervalMs is null)
-        {
-            if (hasDirty) RefreshAllTerminals();
-        }
-        else
-        {
-            var elapsedMs = _lastTerminalRenderTimestamp == 0
-                ? double.MaxValue
-                : (now - _lastTerminalRenderTimestamp) * 1000.0 / Stopwatch.Frequency;
-            if (hasDirty && elapsedMs >= minIntervalMs.Value)
+            _idleFrames = 0;
+            var now = Stopwatch.GetTimestamp();
+            var minIntervalMs = Display.GetRefreshMinIntervalMs();
+            if (minIntervalMs is null || _lastTerminalRenderTimestamp == 0 ||
+                Stopwatch.GetElapsedTime(_lastTerminalRenderTimestamp, now).TotalMilliseconds >= minIntervalMs.Value)
             {
                 _lastTerminalRenderTimestamp = now;
-                RefreshAllTerminals();
+                RefreshDirtyViews();
             }
         }
+        else if (++_idleFrames >= 2)
+        {
+            _renderLoopRunning = false;
+            // Close the race with a producer that observed the loop running during the last scan.
+            StartRenderLoop();
+            return;
+        }
 
-        _hostWindow.RequestAnimationFrame(OnAnimationFrame);
+        _hostWindow.RequestAnimationFrame(_renderFrame);
     }
 
-    private void RefreshAllTerminals()
+    private void RefreshDirtyViews()
     {
-        for (var i = 0; i < Sessions.Count; i++) Sessions[i].RefreshTerminalFrame();
-        long wfVer = 0;
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            var session = Sessions[i];
+            if (session.HasPendingRenderData()) session.RefreshTerminalFrame();
+        }
         for (var i = 0; i < Waveforms.Count; i++)
         {
-            Waveforms[i].RefreshPlotFrame();
-            wfVer ^= Waveforms[i].PlotData.Version;
+            var waveform = Waveforms[i];
+            if (waveform.HasPendingRenderData) waveform.RefreshPlotFrame();
         }
-        _lastWaveformRenderVersion = wfVer;
     }
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
     {
-        if (OpenedSessions.Count > 0 && !_renderLoopRunning && _hostWindow is not null && HasAnyDirtyRenderData())
-        {
-            StartRenderLoop();
-        }
+        if (_hostWindow is null) RefreshDirtyViews();
+        else StartRenderLoop(); // Covers VT updates without a completed batch and independent plots.
 
         _suppressStatsStatusBarFanout = true;
         _statsStatusBarDirty = false;
@@ -1139,13 +1198,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             for (var i = 0; i < Sessions.Count; i++)
             {
                 Sessions[i].RefreshStatsTick();
-                if (!_renderLoopRunning) Sessions[i].RefreshTerminalFrame();
             }
 
             for (var i = 0; i < Waveforms.Count; i++)
             {
                 Waveforms[i].RefreshStatsTick();
-                if (!_renderLoopRunning) Waveforms[i].RefreshPlotFrame();
             }
         }
         finally
@@ -1200,10 +1257,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             {
                 UpdateTxLayout(active.TxBodyHeight, active.IsTxCollapsed, active.IsTxHidden);
             }
-            else
-            {
-                NotifySharedTxProperties();
-            }
         }
         else if (e.PropertyName is nameof(SessionDocumentViewModel.HasTerminal)
                  or nameof(SessionDocumentViewModel.IsTerminalMode))
@@ -1253,8 +1306,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private bool HaveTotalsChanged() =>
         GetTotalRxBytes() != _lastNotifiedTotalRxBytes || GetTotalLineCount() != _lastNotifiedTotalLineCount;
 
+    private void ScheduleGlassTheme()
+    {
+        if (_glassFramePending || Volatile.Read(ref _uiShutdownDone) != 0) return;
+        if (_hostWindow is null)
+        {
+            ApplyAndNotifyTheme();
+            return;
+        }
+        _glassFramePending = true;
+        _hostWindow.RequestAnimationFrame(_ =>
+        {
+            if (_glassFramePending && Volatile.Read(ref _uiShutdownDone) == 0) ApplyAndNotifyTheme();
+        });
+    }
+
     private void ApplyAndNotifyTheme()
     {
+        _glassFramePending = false;
         if (_isApplyingSettings) return;
         _settings = Appearance.ApplyTo(_settings);
         ThemeService.ApplyTheme(_settings, _hostWindow);

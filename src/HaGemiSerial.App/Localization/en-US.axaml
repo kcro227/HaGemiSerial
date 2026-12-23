@@ -315,4 +315,25 @@
   <sys:String x:Key="Loc.Plotter.Pause">Pause</sys:String>
   <sys:String x:Key="Loc.Plotter.Resume">Resume</sys:String>
   <sys:String x:Key="Loc.Terminal.EmptyHint">Select a port on the left and click Open Port, or create a simulated session to start streaming (Ctrl+F to search · Ctrl+wheel to zoom).</sys:String>
+  <sys:String x:Key="Loc.Channels.ToolbarToggle">Split</sys:String>
+  <sys:String x:Key="Loc.Channels.ToolbarToggleTip">Single-port rule split panes (#1 shows unmatched data, #2/#3… show rows matching each pane's rules; independent from highlight rules)</sys:String>
+  <sys:String x:Key="Loc.Channels.CatchAllTitle">Other data (unmatched)</sys:String>
+  <sys:String x:Key="Loc.Channels.OrientationBtn">↔/↕</sys:String>
+  <sys:String x:Key="Loc.Channels.OrientationTip">Toggle side-by-side / stacked layout</sys:String>
+  <sys:String x:Key="Loc.Channels.AddPane">+ Pane</sys:String>
+  <sys:String x:Key="Loc.Channels.AddPaneTip">Add another rule pane (#3, #4…, up to #6)</sys:String>
+  <sys:String x:Key="Loc.Channels.DisableTip">Close split-pane mode (rules are preserved)</sys:String>
+  <sys:String x:Key="Loc.Channels.ClosePane">Close this pane</sys:String>
+  <sys:String x:Key="Loc.Channels.PatternPlaceholder">Independent match rule…</sys:String>
+  <sys:String x:Key="Loc.Channels.RegexTip">Toggle regular expression matching</sys:String>
+  <sys:String x:Key="Loc.Channels.CaseTip">Match case</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesBtn">Rules</sys:String>
+  <sys:String x:Key="Loc.Channels.ManageRulesTip">Manage multiple independent rules for this pane</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesTitle">Pane Rules</sys:String>
+  <sys:String x:Key="Loc.Channels.RulesHint">Rows matching any enabled rule here appear in this pane; pane #1 shows rows not matched by any rule pane. Completely independent from highlight rules.</sys:String>
+  <sys:String x:Key="Loc.Channels.AddRule">+ Add Rule</sys:String>
+  <sys:String x:Key="Loc.Channels.DeleteRule">Delete rule</sys:String>
+  <sys:String x:Key="Loc.Channels.FontSizeTip">Adjust this pane's font size independently (Ctrl+wheel / Ctrl+0 to reset)</sys:String>
+  <sys:String x:Key="Loc.Channels.ResetFont">Reset</sys:String>
+  <sys:String x:Key="Loc.Channels.EmptyPaneHint">No matching rows yet (enter a rule above, or click Rules to add multiple rules).</sys:String>
 </ResourceDictionary>

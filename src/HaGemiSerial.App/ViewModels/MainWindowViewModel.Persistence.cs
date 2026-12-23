@@ -48,6 +48,7 @@ public sealed partial class MainWindowViewModel
         LineMode = session.IsLineMode,
         MockPreset = session.IsMockPort ? session.MockPreset : null,
         Recording = session.BuildRecordingOptions(),
+        SplitChannels = session.BuildSplitChannelsConfig(),
     };
 
     private void RememberPort(SessionDocumentViewModel session)

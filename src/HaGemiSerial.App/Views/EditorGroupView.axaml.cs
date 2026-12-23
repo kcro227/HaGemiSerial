@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -42,6 +43,8 @@ public partial class EditorGroupView : UserControl
         TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
         TerminalControl.TerminalPasteRequested += OnPasteRequested;
         TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
+        TerminalControl.GotFocus += OnPrimaryTerminalFocused;
+        TerminalControl.AddHandler(PointerPressedEvent, OnPrimaryTerminalPointerPressed, RoutingStrategies.Tunnel);
         PlotterControl.ViewportChanged += OnPlotterViewportChanged;
     }
 
@@ -127,11 +130,14 @@ public partial class EditorGroupView : UserControl
             _activeSession.RequestFocusFindBox -= OnVmFocusFindBox;
             _activeSession.RequestSearch -= OnVmSearch;
             _activeSession.RequestNavigateSearch -= OnVmNavigateSearch;
+            _activeSession.ChannelLayoutChanged -= OnVmChannelLayoutChanged;
         }
 
         _activeSession = session;
         if (_activeSession is null)
         {
+            ClearExtraChannelPanes();
+            TerminalControl.SetChannelRouteFilter(null, -1);
             TerminalControl.Attach(null, null, interactive: false);
             return;
         }
@@ -142,6 +148,7 @@ public partial class EditorGroupView : UserControl
         _activeSession.RequestFocusFindBox += OnVmFocusFindBox;
         _activeSession.RequestSearch += OnVmSearch;
         _activeSession.RequestNavigateSearch += OnVmNavigateSearch;
+        _activeSession.ChannelLayoutChanged += OnVmChannelLayoutChanged;
 
         if (_activeSession.HasTerminal)
         {
@@ -149,11 +156,13 @@ public partial class EditorGroupView : UserControl
         }
         else
         {
+            TerminalControl.SetChannelRouteFilter(null, -1);
             TerminalControl.Attach(null, null, interactive: false);
         }
 
         SyncTerminalFlags();
         ApplyTerminalTheme();
+        RebuildChannelSplitLayout();
         RequestTerminalFocus();
     }
 
@@ -244,6 +253,7 @@ public partial class EditorGroupView : UserControl
         if (MainVm is { } mainVm)
         {
             var s = mainVm.CurrentSettings;
+            _activeSession?.UpdatePrimaryChannelFontSizeBadge(s.TerminalFontSize);
             TerminalControl.ApplyStyle(
                 s.TerminalFontFamily,
                 _activeSession?.ResolveTerminalFontSize(s.TerminalFontSize) ?? s.TerminalFontSize,
@@ -269,6 +279,7 @@ public partial class EditorGroupView : UserControl
                 s.ShowDeltaTime,
                 s.WordWrap,
                 s.ShowFramingReason);
+            ApplyExtraChannelTheme();
         }
     }
 
@@ -284,6 +295,7 @@ public partial class EditorGroupView : UserControl
         TerminalControl.IsLineMode = _activeSession.IsLineMode;
         TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
         TerminalControl.IsPaused = _activeSession.IsPaused;
+        SyncExtraChannelFlags();
     }
 
     private void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -297,18 +309,23 @@ public partial class EditorGroupView : UserControl
         {
             case nameof(SessionDocumentViewModel.HasTerminal) when _activeSession.HasTerminal:
                 AttachTerminal(_activeSession);
+                RebuildChannelSplitLayout();
                 break;
             case nameof(SessionDocumentViewModel.IsHexDisplay):
                 TerminalControl.IsHexMode = _activeSession.IsHexDisplay;
+                SyncExtraChannelFlags();
                 break;
             case nameof(SessionDocumentViewModel.ShowTimestamp):
                 TerminalControl.ShowTimestamp = _activeSession.ShowTimestamp;
+                SyncExtraChannelFlags();
                 break;
             case nameof(SessionDocumentViewModel.IsLineMode):
                 TerminalControl.IsLineMode = _activeSession.IsLineMode;
+                SyncExtraChannelFlags();
                 break;
             case nameof(SessionDocumentViewModel.IsTerminalMode):
                 TerminalControl.IsInteractiveTerminalMode = _activeSession.IsTerminalMode;
+                RebuildChannelSplitLayout();
                 RequestTerminalFocus();
                 break;
             case nameof(SessionDocumentViewModel.TerminalLocalEcho):
@@ -316,6 +333,7 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsPaused):
                 TerminalControl.IsPaused = _activeSession.IsPaused;
+                SyncExtraChannelFlags();
                 break;
             case nameof(SessionDocumentViewModel.TerminalFontSizeOverride):
                 ApplyTerminalTheme();
@@ -340,7 +358,11 @@ public partial class EditorGroupView : UserControl
     }
 
     private void OnVmJumpToBottom(object? sender, EventArgs e) => TerminalControl.JumpToBottom();
-    private void OnVmTerminalRefresh(object? sender, EventArgs e) => TerminalControl.RefreshFromBuffer();
+    private void OnVmTerminalRefresh(object? sender, EventArgs e)
+    {
+        TerminalControl.RefreshFromBuffer();
+        RefreshExtraChannelPanes();
+    }
     private void OnWaveformPlotRefresh(object? sender, EventArgs e) => PlotterControl.Refresh();
     private void OnWaveformResetView(object? sender, EventArgs e) => PlotterControl.ResetView();
     private void OnWaveformFollowLatest(object? sender, EventArgs e) => PlotterControl.FollowLatest();
@@ -431,14 +453,53 @@ public partial class EditorGroupView : UserControl
         }
     }
 
+    private void OnPrimaryTerminalFocused(object? sender, FocusChangedEventArgs e)
+    {
+        if (_activeSession is not null) _activeSession.FocusedChannelPane = null;
+    }
+
+    private void OnPrimaryTerminalPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_activeSession is not null) _activeSession.FocusedChannelPane = null;
+    }
+
+    private void OnPrimaryFontSmallerClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeSession is not null) _activeSession.FocusedChannelPane = null;
+        AdjustPrimaryFont(-1);
+    }
+
+    private void OnPrimaryFontLargerClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeSession is not null) _activeSession.FocusedChannelPane = null;
+        AdjustPrimaryFont(+1);
+    }
+
+    private void AdjustPrimaryFont(double step)
+    {
+        if (_activeSession is null) return;
+        var defaultSize = MainVm?.Appearance.TerminalFontSize ?? 13.0;
+        var current = _activeSession.ResolveTerminalFontSize(defaultSize);
+        var next = Math.Clamp(Math.Round(current + step), 8.0, 32.0);
+        if (Math.Abs(next - current) > 0.1)
+        {
+            _activeSession.TerminalFontSizeOverride = next;
+            _activeSession.UpdatePrimaryChannelFontSizeBadge(defaultSize);
+            var prefix = _activeSession.ShowSplitChannels ? "#1 " : string.Empty;
+            MainVm?.ShowToast($"{prefix}字号 {next:F0} px（Ctrl+0 复位）");
+        }
+    }
+
     private void OnTerminalFontZoomed(object? sender, double newFontSize)
     {
         if (_activeSession is not null)
         {
+            _activeSession.FocusedChannelPane = null;
             _activeSession.TerminalFontSizeOverride = newFontSize;
+            _activeSession.UpdatePrimaryChannelFontSizeBadge(MainVm?.Appearance.TerminalFontSize ?? 13.0);
             if (MainVm is { } mainVm)
             {
-                var prefix = mainVm.IsSplitActive ? $"{_activeSession.TabDisplayLabel} " : string.Empty;
+                var prefix = _activeSession.ShowSplitChannels ? "#1 " : (mainVm.IsSplitActive ? $"{_activeSession.TabDisplayLabel} " : string.Empty);
                 mainVm.ShowToast($"{prefix}字号 {newFontSize:F0} px（Ctrl+0 复位）");
             }
         }
@@ -460,6 +521,7 @@ public partial class EditorGroupView : UserControl
         if (_activeSession is not null)
         {
             _activeSession.IsAtBottom = metrics.IsAtBottom;
+            _activeSession.PrimaryChannelMatchCountText = metrics.TotalLines.ToString("N0", CultureInfo.CurrentCulture);
         }
 
         _updatingScrollBar = true;
@@ -535,6 +597,12 @@ public partial class EditorGroupView : UserControl
         {
             MainVm?.ShowToast($"保存显示内容失败: {ex.Message}", ToastKind.Error);
         }
+    }
+
+    private void OnPrimaryResetFontClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeSession is not null) _activeSession.FocusedChannelPane = null;
+        ResetTerminalFontSize();
     }
 
     private void OnResetFontSizeClick(object? sender, RoutedEventArgs e) => ResetTerminalFontSize();
