@@ -235,6 +235,7 @@ public sealed class RiskFixesRegressionTests
         await session.ConnectAsync(new SerialPortSettings { PortName = "MOCK-LB" });
         var exclusiveByte = await session.RunExclusiveTransportAsync(async (transport, ct) =>
         {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.SendAsync(new byte[] { 0xFF }, ct).AsTask());
             await transport.WriteAsync(new byte[] { 0x43 }, ct);
             var buf = new byte[1];
             var n = await transport.ReadAsync(buf, ct);
@@ -242,6 +243,8 @@ public sealed class RiskFixesRegressionTests
         });
 
         Assert.Equal((byte)0x43, exclusiveByte);
+        await session.SendAsync(new byte[] { 0x42 });
+        Assert.Equal(1, session.SampleStats().TotalTxBytes);
         Assert.True(session.IsConnected);
     }
 }

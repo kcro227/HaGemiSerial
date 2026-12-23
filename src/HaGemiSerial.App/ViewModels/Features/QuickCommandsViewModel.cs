@@ -66,8 +66,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _newCmdLineEnding = "CRLF";
     [ObservableProperty] private string _newCmdWaitKeyword = string.Empty;
     [ObservableProperty] private int _newCmdWaitTimeoutMs = 1000;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSendOrStopAll))]
-    private bool _isSequenceRunning;
+    [ObservableProperty] private bool _isSequenceRunning;
     [ObservableProperty] private string _sequenceStatusText = string.Empty;
 
     public int EditorModeIndex
@@ -89,7 +88,6 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 
     public bool HasCommands => Commands.Count > 0;
     public bool HasFilteredCommands => FilteredCommands.Count > 0;
-    public bool CanSendOrStopAll => HasFilteredCommands || IsSequenceRunning;
     public bool IsEditingExisting => _editingCommand is not null;
 
     public string EmptyStateText => Commands.Count == 0
@@ -263,7 +261,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var items = FilteredCommands.ToArray();
+        var items = FilteredCommands.Select(item => item.ToModel()).ToArray();
         if (items.Length == 0)
         {
             _toastService.Show(
@@ -281,6 +279,13 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
         }
         var ct = cts.Token;
         var session = targetDoc.Session;
+        var generation = session.ConnectionGeneration;
+        void StopOnDisconnect(object? sender, SessionConnectionState state)
+        {
+            if (state == SessionConnectionState.Connected) return;
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        session.StateChanged += StopOnDisconnect;
 
         IsSequenceRunning = true;
         try
@@ -288,14 +293,14 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
             for (var i = 0; i < items.Length; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!targetDoc.IsConnected || !_isSessionAlive(targetDoc))
+                if (!targetDoc.IsConnected || !_isSessionAlive(targetDoc) || session.ConnectionGeneration != generation)
                 {
                     _toastService.Show("目标连接已关闭或断开，已停止顺序发送", ToastKind.Warn);
                     return;
                 }
 
                 var item = items[i];
-                SequenceStatusText = $"[{i + 1}/{items.Length}] 发送 {item.DisplayName}";
+                SequenceStatusText = $"[{i + 1}/{items.Length}] 发送 {item.Name}";
 
                 TaskCompletionSource<bool>? waitTcs = null;
                 SessionFramesBatchHandler? handler = null;
@@ -304,23 +309,26 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
                 {
                     waitTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     var rollingLock = new Lock();
-                    var rollingBuf = new StringBuilder(Math.Max(256, keyword.Length * 4));
-                    var maxKeep = Math.Max(2048, keyword.Length * 4);
+                    var decoder = Encoding.UTF8.GetDecoder();
+                    var tail = string.Empty;
                     handler = (payload, slices, direction) =>
                     {
                         if (direction != FrameDirection.Rx || payload.Length == 0 || waitTcs.Task.IsCompleted) return;
-                        var chunk = Encoding.UTF8.GetString(payload);
                         using (rollingLock.EnterScope())
                         {
-                            rollingBuf.Append(chunk);
-                            if (rollingBuf.Length > maxKeep)
+                            // Decode across batch boundaries, and search before trimming a large batch.
+                            Span<char> chars = stackalloc char[1024];
+                            while (!payload.IsEmpty)
                             {
-                                rollingBuf.Remove(0, rollingBuf.Length - maxKeep);
-                            }
-
-                            if (rollingBuf.ToString().Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                            {
-                                waitTcs.TrySetResult(true);
+                                decoder.Convert(payload, chars, false, out var consumed, out var written, out _);
+                                var text = string.Concat(tail, chars[..written]);
+                                if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    waitTcs.TrySetResult(true);
+                                    break;
+                                }
+                                tail = text[Math.Max(0, text.Length - keyword.Length + 1)..];
+                                payload = payload[consumed..];
                             }
                         }
                     };
@@ -335,7 +343,8 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
                         item.EnableEscape,
                         item.LineEnding,
                         item.ChecksumMode,
-                        recordHistory: true);
+                        recordHistory: true, expectedConnection: generation, cancellationToken: ct);
+                    ct.ThrowIfCancellationRequested();
                     if (!string.IsNullOrWhiteSpace(targetDoc.SendErrorText))
                     {
                         _toastService.Show($"步骤 {i + 1} 发送失败：{targetDoc.SendErrorText}", ToastKind.Error);
@@ -377,6 +386,7 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            session.StateChanged -= StopOnDisconnect;
             Interlocked.CompareExchange(ref _sequenceCts, null, cts);
             cts.Dispose();
             IsSequenceRunning = false;
@@ -708,7 +718,6 @@ public sealed partial class QuickCommandsViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(HasCommands));
         OnPropertyChanged(nameof(HasFilteredCommands));
-        OnPropertyChanged(nameof(CanSendOrStopAll));
         OnPropertyChanged(nameof(EmptyStateText));
     }
 

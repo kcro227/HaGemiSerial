@@ -1,48 +1,53 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:cfg="using:HaGemiSerial.Core.Configuration"
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.PluginsView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="10,9" Spacing="8">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="插件" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
-                   Foreground="{DynamicResource Brush.TextPrimary}" />
-        <Button Grid.Column="1" Classes="compact" Padding="10,2" Content="设置"
-                Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="打开外观与高级设置" />
-      </Grid>
-
-      <TextBlock Text="仅显示外部安装的插件；应用内置核心功能不在此列。" FontSize="11.5" TextWrapping="Wrap"
-                 Foreground="{DynamicResource Brush.TextMuted}" />
-
-      <!-- External Plugins Empty State (no plugin framework integrated yet) -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="14,18">
-        <StackPanel Spacing="6" HorizontalAlignment="Center">
-          <TextBlock Text="暂无外部插件" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"
-                     Foreground="{DynamicResource Brush.TextSecondary}" />
-          <TextBlock Text="当前尚未接入外部插件框架，待插件宿主就绪后，外部安装的插件将显示在此处。"
-                     FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center"
-                     Foreground="{DynamicResource Brush.TextMuted}" />
-        </StackPanel>
-      </Border>
-
-      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-
-      <TextBlock Text="宿主" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="10,8">
-        <StackPanel Spacing="4">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="宿主版本" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBlock Grid.Column="1" Text="{Binding VersionBadge}" FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="运行时" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBlock Grid.Column="1" Text=".NET 11 (Windows)" FontFamily="{DynamicResource Font.Terminal}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" />
-          </Grid>
-        </StackPanel>
-      </Border>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="12,14" Spacing="12">
+      <TextBlock Text="{DynamicResource Loc.Pack.Title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{DynamicResource Loc.Pack.Note}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" />
+      <Button Classes="accent" Content="{DynamicResource Loc.Pack.New}" HorizontalAlignment="Stretch" Command="{Binding OpenExtensionCommand}" />
+      <TextBlock Text="{DynamicResource Loc.Pack.Empty}" IsVisible="{Binding !Protocols.Rules.Count}" />
+      <ItemsControl ItemsSource="{Binding Protocols.Rules}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="cfg:ProtocolRuleConfig">
+            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" FontSize="11">
+                  <Run Text="{Binding HeaderHex}" /> · <Run Text="{Binding ChecksumMode}" />
+                </TextBlock>
+                <WrapPanel ItemSpacing="4" LineSpacing="5">
+                  <Button Classes="compact" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Protocols.ToggleExtensionCommand}" CommandParameter="{Binding}">
+                    <Panel>
+                      <TextBlock IsVisible="{Binding IsEnabled}" Foreground="{DynamicResource Brush.Receive}" Text="{DynamicResource Loc.Pack.Disable}" />
+                      <TextBlock IsVisible="{Binding !IsEnabled}" Text="{DynamicResource Loc.Pack.Enable}" />
+                    </Panel>
+                  </Button>
+                  <Button Classes="compact" Content="{DynamicResource Loc.Highlight.Export}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Protocols.ExportExtensionCommand}" CommandParameter="{Binding}" />
+                  <Button Classes="ghost" IsEnabled="{Binding !IsEnabled}" Content="{DynamicResource Loc.Quick.Delete}"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Protocols.RequestRemovalCommand}" CommandParameter="{Binding}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Spacing="6" IsVisible="{Binding Protocols.PendingRemoval, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Protocols.PendingRemoval.Name}" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="6">
+          <Button Classes="accent danger" Content="{DynamicResource Loc.Pack.Remove}" Command="{Binding Protocols.RemoveExtensionCommand}" />
+          <Button Classes="compact" Content="{DynamicResource Loc.Quick.Cancel}" Command="{Binding Protocols.RequestRemovalCommand}" />
+        </WrapPanel>
+      </StackPanel>
+      <TextBlock IsVisible="{Binding Protocols.Exported}" Foreground="{DynamicResource Brush.Receive}" Text="{DynamicResource Loc.Pack.Exported}" />
+      <TextBlock IsVisible="{Binding Protocols.FileError}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" Text="{DynamicResource Loc.Pack.FileError}" />
+      <Button Classes="compact" Content="{DynamicResource Loc.Nav.Protocols}" Command="{Binding SelectActivityCommand}" CommandParameter="Protocols" HorizontalAlignment="Stretch" />
+      <Button Classes="ghost" Content="{DynamicResource Loc.Nav.Settings}" Command="{Binding SelectActivityCommand}" CommandParameter="Settings" HorizontalAlignment="Stretch" />
+      <TextBlock Text="{Binding VersionBadge}" FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextMuted}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

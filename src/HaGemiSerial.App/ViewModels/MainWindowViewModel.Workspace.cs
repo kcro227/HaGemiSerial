@@ -27,6 +27,29 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private SerialPortInfo? _sidebarSelectedPort;
     [ObservableProperty] private string _sidebarPortAliasInput = string.Empty;
 
+    // A duplicate draft must never mask an open port or divert another draft's edits.
+    private SessionDocumentViewModel? FindSidebarTarget(string portName)
+    {
+        bool Matches(SessionDocumentViewModel session) =>
+            string.Equals(session.SelectedPort?.PortName, portName, StringComparison.OrdinalIgnoreCase);
+        return Sessions.FirstOrDefault(s => Matches(s) && (s.IsConnected || s.ConnectionState == SessionConnectionState.Reconnecting))
+            ?? (ActiveSession is { } current && Matches(current) ? current : Sessions.FirstOrDefault(Matches));
+    }
+
+    [RelayCommand]
+    private void PreparePort(SerialPortInfo? port)
+    {
+        if (port is null || !AvailablePorts.Contains(port)) return;
+        if (FindSidebarTarget(port.PortName) is { } existing)
+        {
+            ActivateSession(existing);
+            return;
+        }
+
+        SidebarSelectedPort = port;
+        AddNewSession();
+    }
+
     public string SidebarOpenCloseButtonLabel
     {
         get
@@ -34,8 +57,7 @@ public sealed partial class MainWindowViewModel
             var picked = SidebarSelectedPort?.PortName;
             if (!string.IsNullOrWhiteSpace(picked))
             {
-                var existing = Sessions.FirstOrDefault(s =>
-                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                var existing = FindSidebarTarget(picked);
                 if (existing is not null && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting))
                 {
                     if (existing == ActiveSession)
@@ -60,8 +82,7 @@ public sealed partial class MainWindowViewModel
             var picked = SidebarSelectedPort?.PortName;
             if (!string.IsNullOrWhiteSpace(picked))
             {
-                var existing = Sessions.FirstOrDefault(s =>
-                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                var existing = FindSidebarTarget(picked);
                 return existing is not null
                     && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting)
                     && existing == ActiveSession;
@@ -78,8 +99,7 @@ public sealed partial class MainWindowViewModel
             var picked = SidebarSelectedPort?.PortName;
             if (!string.IsNullOrWhiteSpace(picked))
             {
-                var existing = Sessions.FirstOrDefault(s =>
-                    string.Equals(s.SelectedPort?.PortName, picked, StringComparison.OrdinalIgnoreCase));
+                var existing = FindSidebarTarget(picked);
                 return existing is not null
                     && (existing.IsConnected || existing.ConnectionState == SessionConnectionState.Reconnecting)
                     && existing != ActiveSession;
@@ -249,8 +269,7 @@ public sealed partial class MainWindowViewModel
         var picked = SidebarSelectedPort ?? SidebarSession.SelectedPort;
         if (picked is null) return;
 
-        var existing = Sessions.FirstOrDefault(s =>
-            string.Equals(s.SelectedPort?.PortName, picked.PortName, StringComparison.OrdinalIgnoreCase));
+        var existing = FindSidebarTarget(picked.PortName);
 
         if (existing is not null)
         {

@@ -12,8 +12,8 @@ namespace HaGemiSerial.App.ViewModels;
 
 public sealed partial class SessionDocumentViewModel
 {
-    private readonly Channel<AutoReplyAction> _autoReplyChannel =
-        Channel.CreateBounded<AutoReplyAction>(
+    private readonly Channel<(long Generation, AutoReplyAction Action)> _autoReplyChannel =
+        Channel.CreateBounded<(long, AutoReplyAction)>(
             new BoundedChannelOptions(64)
             {
                 SingleReader = true,
@@ -100,6 +100,7 @@ public sealed partial class SessionDocumentViewModel
         RingBuffer.Clear();
         Session.TerminalScreen.Clear();
         Session.ResetStats();
+        ResetRates();
         LineCount = 0;
         StatusRxBytes = 0;
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
@@ -284,13 +285,13 @@ public sealed partial class SessionDocumentViewModel
     private void EnqueueAutoReplyAction(string ruleName, int delayMs, byte[] payload)
     {
         EnsureAutoReplyWorkerStarted();
-        _autoReplyChannel.Writer.TryWrite(new AutoReplyAction(ruleName, delayMs, payload));
+        _autoReplyChannel.Writer.TryWrite((Session.ConnectionGeneration, new AutoReplyAction(ruleName, delayMs, payload)));
     }
 
     private void EnqueueDeferredAutoReplyAction(string ruleName, int delayMs, Func<byte[]?> payloadFactory)
     {
         EnsureAutoReplyWorkerStarted();
-        _autoReplyChannel.Writer.TryWrite(new AutoReplyAction(ruleName, delayMs, [], payloadFactory));
+        _autoReplyChannel.Writer.TryWrite((Session.ConnectionGeneration, new AutoReplyAction(ruleName, delayMs, [], payloadFactory)));
     }
 
     private void EnsureAutoReplyWorkerStarted()
@@ -306,22 +307,24 @@ public sealed partial class SessionDocumentViewModel
         {
             try
             {
-                await foreach (var act in _autoReplyChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+                await foreach (var (generation, act) in _autoReplyChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                 {
                     try
                     {
+                        if (generation != Session.ConnectionGeneration) continue;
                         if (act.DelayMs > 0)
                         {
                             await Task.Delay(act.DelayMs, ct).ConfigureAwait(false);
                         }
 
+                        if (generation != Session.ConnectionGeneration || !Session.IsConnected) continue;
                         var payloadToSend = act.ResolvePayload();
                         if (payloadToSend is { Length: > 0 } && Session.IsConnected)
                         {
-                            await Session.SendAsync(payloadToSend, ct).ConfigureAwait(false);
+                            await Session.SendOnConnectionAsync(payloadToSend, generation, ct).ConfigureAwait(false);
                         }
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
                         break;
                     }

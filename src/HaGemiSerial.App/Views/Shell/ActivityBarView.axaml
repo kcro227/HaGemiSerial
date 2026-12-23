@@ -43,15 +43,15 @@
       </Border>
 
       <Grid RowDefinitions="*,Auto" Margin="0,3">
-        <StackPanel Grid.Row="0" Spacing="2">
-          <Button Name="BtnConnections" Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="连接">
+        <StackPanel Grid.Row="0" Spacing="5">
+          <Button Name="BtnConnections" Classes="activity" Classes.active="{Binding IsConnectionsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="0" ToolTip.Tip="{DynamicResource Loc.Nav.Connections}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.Connection}" Stroke="{Binding $parent[Button].Foreground}" />
               </Canvas>
             </Viewbox>
           </Button>
-          <Button Name="BtnFiles" Classes="activity" Classes.active="{Binding IsFilesTab}" Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="记录到文件">
+          <Button Name="BtnFiles" Classes="activity" Classes.active="{Binding IsFilesTab}" Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="{DynamicResource Loc.Nav.FilesAndLogs}">
             <Panel Width="36" Height="36">
               <Viewbox Width="20" Height="20">
                 <Canvas Width="24" Height="24">
@@ -62,14 +62,14 @@
                        Margin="0,0,4,4" IsVisible="{Binding StatusIsLoggingToDisk}" />
             </Panel>
           </Button>
-          <Button Name="BtnHighlights" Classes="activity" Classes.active="{Binding IsHighlightsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="4" ToolTip.Tip="显示：编码与关键词">
+          <Button Name="BtnHighlights" Classes="activity" Classes.active="{Binding IsHighlightsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="4" ToolTip.Tip="{DynamicResource Loc.Home.Display}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.Display}" Stroke="{Binding $parent[Button].Foreground}" />
               </Canvas>
             </Viewbox>
           </Button>
-          <Button Name="BtnWaveform" Classes="activity" Classes.active="{Binding IsWaveformTab}" Command="{Binding SelectActivityCommand}" CommandParameter="9" ToolTip.Tip="波形视图与配置">
+          <Button Name="BtnWaveform" Classes="activity" Classes.active="{Binding IsWaveformTab}" Command="{Binding SelectActivityCommand}" CommandParameter="9" ToolTip.Tip="{DynamicResource Loc.Home.Plot}">
             <Panel Width="36" Height="36">
               <Viewbox Width="20" Height="20">
                 <Canvas Width="24" Height="24">
@@ -80,21 +80,29 @@
                        Margin="0,0,4,4" IsVisible="{Binding HasWaveforms}" />
             </Panel>
           </Button>
-          <Button Name="BtnPlugins" Classes="activity" Classes.active="{Binding IsPluginsTab}" Command="{Binding OpenPluginsCommand}" ToolTip.Tip="插件">
+          <Button Name="BtnProtocols" Classes="activity" Classes.active="{Binding IsProtocolsTab}"
+                  Command="{Binding SelectActivityCommand}" CommandParameter="Protocols" ToolTip.Tip="{DynamicResource Loc.Nav.Protocols}">
+            <Viewbox Width="20" Height="20">
+              <Canvas Width="24" Height="24">
+                <Path Classes="activity-icon" Data="M7 6L2 12L7 18M17 6L22 12L17 18M14 3L10 21" Stroke="{Binding $parent[Button].Foreground}" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Name="BtnPlugins" Classes="activity" Classes.active="{Binding IsPluginSection}" Command="{Binding OpenPluginsCommand}" ToolTip.Tip="{DynamicResource Loc.Pack.Title}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.Plugins}" Stroke="{Binding $parent[Button].Foreground}" />
               </Canvas>
             </Viewbox>
           </Button>
-          <Button Name="BtnCommands" Classes="activity" Classes.active="{Binding IsQuickCommandsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="1" ToolTip.Tip="快捷指令">
+          <Button Name="BtnCommands" Classes="activity" Classes.active="{Binding IsQuickCommandsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="1" ToolTip.Tip="{DynamicResource Loc.Nav.QuickCommands}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.Commands}" Stroke="{Binding $parent[Button].Foreground}" />
               </Canvas>
             </Viewbox>
           </Button>
-          <Button Name="BtnAbout" Classes="activity" Classes.active="{Binding IsAboutTab}" Command="{Binding OpenAboutCommand}" ToolTip.Tip="关于">
+          <Button Name="BtnAbout" Classes="activity" Classes.active="{Binding IsAboutTab}" Command="{Binding OpenAboutCommand}" ToolTip.Tip="{DynamicResource Loc.Home.About}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.About}" Stroke="{Binding $parent[Button].Foreground}" />
@@ -105,7 +113,7 @@
 
         <!-- Bottom-pinned VS Code Settings & Theme Gear Icon -->
         <StackPanel Grid.Row="1" Spacing="2">
-          <Button Name="BtnSettings" Classes="activity" Classes.active="{Binding IsSettingsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="设置与主题">
+          <Button Name="BtnSettings" Classes="activity" Classes.active="{Binding IsSettingsTab}" Command="{Binding SelectActivityCommand}" CommandParameter="5" ToolTip.Tip="{DynamicResource Loc.Nav.Settings}">
             <Viewbox Width="20" Height="20">
               <Canvas Width="24" Height="24">
                 <Path Classes="activity-icon" Data="{StaticResource Activity.Settings}" Stroke="{Binding $parent[Button].Foreground}" />

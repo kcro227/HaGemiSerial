@@ -10,7 +10,7 @@
              Classes.terminal-mode="{Binding ActiveSessionTab.IsTerminalMode, FallbackValue=False}">
   <UserControl.Styles>
     <Style Selector="Border.editor-group-toolbar">
-      <Setter Property="Height" Value="28" />
+      <Setter Property="Height" Value="32" />
       <Setter Property="Margin" Value="0,0,0,3" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgSidebar}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
@@ -43,7 +43,7 @@
   </UserControl.Styles>
   <Panel Background="Transparent" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*" Margin="0">
-      <!-- ==================== 1. AUTO-COLLAPSING 28px TAB STRIP (hidden in single-pane single-tab mode) ==================== -->
+      <!-- ==================== 1. TAB STRIP (collapsed for a single terminal) ==================== -->
       <Border Name="PaneTabBar" x:FieldModifier="internal" Classes="editor-group-toolbar" Classes.focused-pane="{Binding ShowFocusedPaneAccent}" Padding="4,0"
               IsVisible="{Binding ShowTabBar}"
               BorderThickness="1" CornerRadius="7"
@@ -155,6 +155,10 @@
           </StackPanel>
         </Grid>
       </Border>
+
+      <Panel Grid.Row="1" IsVisible="{Binding !Tabs.Count}">
+        <views:WorkspaceHomeView DataContext="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext)}" />
+      </Panel>
 
       <!-- ==================== 2A. DRAFT CONNECTION VIEW ==================== -->
       <views:DraftConnectionView Grid.Row="1"

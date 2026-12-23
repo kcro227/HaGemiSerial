@@ -1414,6 +1414,8 @@ public sealed class ParityBehaviorTests
             vm.Protocols.AddAutoReplyRule();
             var rule = vm.Protocols.AutoReplyRules.Last();
             rule.UseScript = false;
+            Assert.False(rule.IsEnabled);
+            rule.IsEnabled = true;
             rule.MatchPattern = "LIVE_PING";
             rule.ReplyPayload = "LIVE_PONG";
             var liveActions = vm.Services.AutoResponder.EvaluateRxFrame("LIVE_PING\r\n"u8);

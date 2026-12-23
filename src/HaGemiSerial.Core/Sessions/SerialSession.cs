@@ -49,6 +49,8 @@ public sealed class SerialSession : IAsyncDisposable
     private readonly SlabRingBuffer _ringBuffer;
     private readonly StreamFramer _framer;
     private readonly Channel<PooledFrameBatch> _batchChannel;
+    // Normal sends may overlap. File transfers own both directions and reject unrelated writes.
+    private int _activeWrites;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _reconnectWakeSignal = new(0, 1);
     private readonly SemaphoreSlim _logLifecycle = new(1, 1);
@@ -176,6 +178,11 @@ public sealed class SerialSession : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(operation);
         await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (Interlocked.CompareExchange(ref _activeWrites, -1, 0) != 0)
+        {
+            _lifecycleLock.Release();
+            throw new InvalidOperationException("A serial write is in progress. Retry after it completes.");
+        }
         try
         {
             var transport = _transport;
@@ -220,6 +227,7 @@ public sealed class SerialSession : IAsyncDisposable
         }
         finally
         {
+            Volatile.Write(ref _activeWrites, 0);
             _lifecycleLock.Release();
         }
     }
@@ -282,7 +290,21 @@ public sealed class SerialSession : IAsyncDisposable
             throw new InvalidOperationException("Serial session is not connected.");
         }
 
-        await transport.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        int writers;
+        do
+        {
+            writers = Volatile.Read(ref _activeWrites);
+            if (writers < 0) throw new InvalidOperationException("File transfer in progress.");
+        } while (Interlocked.CompareExchange(ref _activeWrites, writers + 1, writers) != writers);
+
+        try
+        {
+            await transport.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeWrites);
+        }
         if (expectedConnection != ConnectionGeneration)
         {
             // A late completion from an old handle must not enter the new session log.

@@ -63,9 +63,9 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     /// <summary>
     /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.
-    /// Automatically appears when 2+ tabs exist, multi-pane split mode is active, or a waveform view is active.
+    /// Keep drafts and waveforms closable even when they are the only document.
     /// </summary>
-    public bool ShowTabBar => IsSplitActive || Tabs.Count > 1;
+    public bool ShowTabBar => IsSplitActive || Tabs.Count > 1 || IsActiveTabDraft || IsActiveTabWaveform;
 
     /// <summary>
     /// Any pane in a multi-pane split layout can be collapsed/merged into its neighbor.
@@ -82,6 +82,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     public bool IsActiveTabWaveform => ActiveTab is WaveformDocumentViewModel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTabBar))]
     [NotifyPropertyChangedFor(nameof(ToolbarSession))]
     [NotifyPropertyChangedFor(nameof(ActiveSessionTab))]
     [NotifyPropertyChangedFor(nameof(ActiveWaveformTab))]
@@ -118,6 +119,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     {
         if (e.PropertyName is nameof(SessionDocumentViewModel.IsDraft) or nameof(SessionDocumentViewModel.HasTerminal))
         {
+            OnPropertyChanged(nameof(ShowTabBar));
             OnPropertyChanged(nameof(IsActiveTabDraft));
             OnPropertyChanged(nameof(IsActiveTabTerminal));
         }

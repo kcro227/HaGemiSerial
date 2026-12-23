@@ -384,6 +384,7 @@ public sealed class ArchitectureRefactoringTests
             {
                 IsDarkTheme = true,
                 BackdropMode = AppBackdropMode.Solid,
+                ThemePreset = "VS Code Dark+",
                 CustomEditorHex = "#FFFFFF",
             };
             Assert.Equal("#1E1E1E", ThemeService.ResolveEditorBackgroundHex(mismatched));

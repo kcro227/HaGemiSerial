@@ -44,7 +44,7 @@
             BorderBrush="Transparent"
             BorderThickness="{Binding WindowFrameBorderThickness}">
       <Grid RowDefinitions="Auto,*,Auto">
-        <!-- ==================== ROW 0: COMPACT 34px TITLE BAR WITH INTEGRATED RX TOOLBAR ==================== -->
+        <!-- ==================== ROW 0: COMPACT TITLE BAR WITH INTEGRATED RX TOOLBAR ==================== -->
         <Border Name="TitleBarHost" Grid.Row="0" Height="{Binding TitleBarHeight}"
                 Classes.focus="{Binding IsFocusMode}"
                 Background="{DynamicResource Brush.BgTitlebar}"
@@ -285,7 +285,7 @@
         <!-- ==================== ROW 1: VS CODE 4-ZONE BODY ON DEEP CANVAS (#181818) ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" Background="Transparent">
           <!-- 1. Left VS Code Activity Bar (rounded floating rail, hidden in Focus Mode) -->
-          <shell:ActivityBarView Grid.Column="0" Width="42" IsVisible="{Binding !IsFocusMode}" />
+          <shell:ActivityBarView Grid.Column="0" Width="48" IsVisible="{Binding !IsFocusMode}" />
 
           <!-- 2. Sidebar Card (iOS Liquid Glass rim + soft shadow + fluid reveal) -->
           <Border Name="SidebarCard" Grid.Column="1" Width="{Binding SidebarWidth}" MinWidth="200" MaxWidth="620"

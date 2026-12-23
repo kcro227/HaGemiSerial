@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.App.Services;
 using HaGemiSerial.Core.Configuration;
 using HaGemiSerial.Protocols.Automation;
 using HaGemiSerial.Protocols.Parsing;
@@ -25,11 +26,13 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     public ProtocolsViewModel(
         ProtocolParserEngine protocolParser,
         AutoResponderService autoResponder,
-        Action saveSettings)
+        Action saveSettings,
+        IDialogService dialogs)
     {
         _protocolParser = protocolParser;
         _autoResponder = autoResponder;
         _saveSettings = saveSettings;
+        _dialogs = dialogs;
     }
 
     public ObservableCollection<AutoReplyRuleItemViewModel> AutoReplyRules { get; } = [];
@@ -44,7 +47,11 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
         _suppressRuleSync = true;
         try
         {
-            _protocolParser.UpdateRules(settings.ProtocolRules);
+            Rules.Clear();
+            foreach (var rule in settings.ProtocolRules) Rules.Add(rule);
+            _protocolParser.UpdateRules(Rules);
+            ResetPreview();
+            ClearParsedFields();
             foreach (var existing in AutoReplyRules)
             {
                 existing.PropertyChanged -= OnAutoReplyRuleItemChanged;
@@ -89,24 +96,32 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
 
     public void DrainPendingParsedFields()
     {
-        var drained = 0;
-        while (drained < 40 && _pendingParsedFrames.TryDequeue(out var parsed))
+        if (_pendingParsedFrames.IsEmpty) return;
+        // Bound UI notifications by rows as well as frames. A single plugin may define 64 fields.
+        var frames = new Stack<ParsedFrameResult>(MaxPendingParsedFrames);
+        while (frames.Count < MaxPendingParsedFrames && _pendingParsedFrames.TryDequeue(out var pending))
         {
             Interlocked.Decrement(ref _pendingCount);
-            drained++;
+            frames.Push(pending);
+        }
+
+        var rows = new List<ParsedFieldRowDisplay>(200);
+        foreach (var parsed in frames)
+        {
             var stamp = parsed.TimestampLocal.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             var crc = parsed.ChecksumValid ? "OK" : "BAD";
             foreach (var f in parsed.Fields)
             {
                 var val = string.IsNullOrEmpty(f.Unit) ? f.DisplayValue : $"{f.DisplayValue} {f.Unit}";
-                ParsedFields.Insert(0, new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
+                rows.Add(new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
+                if (rows.Count == 200) break;
             }
+            if (rows.Count == 200) break;
         }
 
-        while (ParsedFields.Count > 200)
-        {
-            ParsedFields.RemoveAt(ParsedFields.Count - 1);
-        }
+        if (rows.Count == 200) ParsedFields.Clear();
+        while (ParsedFields.Count + rows.Count > 200) ParsedFields.RemoveAt(ParsedFields.Count - 1);
+        for (var i = rows.Count - 1; i >= 0; i--) ParsedFields.Insert(0, rows[i]);
     }
 
     [RelayCommand]
@@ -114,13 +129,13 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     {
         var item = new AutoReplyRuleItemViewModel(new AutoReplyRuleConfig
         {
-            Name = "Script Echo Rule",
-            IsEnabled = true,
+            Name = "STATUS → OK",
+            IsEnabled = false,
             MatchMode = "PlainText",
             MatchPattern = "STATUS",
             DelayMs = 10,
             UseScript = true,
-            ScriptCode = "return 'OK: ' + text.trim() + '\\r\\n';",
+            ScriptCode = "return 'OK' + '\\r\\n';",
             MaxTriggersPerSecond = 10,
         });
         item.PropertyChanged += OnAutoReplyRuleItemChanged;
@@ -149,7 +164,20 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    public void ClearParsedFields() => ParsedFields.Clear();
+    public void ClearParsedFields()
+    {
+        // Drop the bounded backlog too, otherwise cleared rows reappear on the next UI tick.
+        var backlog = Math.Min(MaxPendingParsedFrames, Volatile.Read(ref _pendingCount));
+        for (var i = 0; i < backlog && _pendingParsedFrames.TryDequeue(out _); i++)
+            Interlocked.Decrement(ref _pendingCount);
+        ParsedFields.Clear();
+    }
 
-    public void ApplyToEngine() => _autoResponder.UpdateRules(AutoReplyRules.Select(r => r.ToModel()));
+    [ObservableProperty] private bool _hasInvalidReplies;
+
+    public void ApplyToEngine()
+    {
+        _autoResponder.UpdateRules(AutoReplyRules.Select(r => r.ToModel()));
+        HasInvalidReplies = _autoResponder.ActiveRuleCount != AutoReplyRules.Count(r => r.IsEnabled);
+    }
 }

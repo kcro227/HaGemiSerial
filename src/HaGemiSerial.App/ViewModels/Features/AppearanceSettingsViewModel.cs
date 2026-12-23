@@ -38,7 +38,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     private bool _disposed;
 
     public static string[] AccentPresetNames { get; } =
-        ["TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
+        ["SignalBlue", "TechBlue", "iOSBlue", "CyanTeal", "AmberWarm", "AuroraViolet", "NordicBlue", "RoseQuartz", "Custom"];
     public static AppBackdropMode[] BackdropModes { get; } = Enum.GetValues<AppBackdropMode>();
     public static string[] BackgroundStretchOptions { get; } = ["UniformToFill", "Uniform", "Fill", "None"];
     public static double[] AvailableFontSizes { get; } = Enumerable.Range(8, 25).Select(size => (double)size).ToArray();

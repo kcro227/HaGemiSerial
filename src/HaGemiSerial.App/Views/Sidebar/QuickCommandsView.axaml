@@ -222,21 +222,13 @@
                    Foreground="{DynamicResource Brush.TextMuted}" />
       </Panel>
 
-      <!-- Running Sequence Status -->
-      <TextBlock Text="{Binding SequenceStatusText}"
-                 FontSize="11" Foreground="{DynamicResource Brush.Focus}"
-                 TextTrimming="CharacterEllipsis"
-                 IsVisible="{Binding SequenceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-
-      <!-- Footer: Full-Width Send All + Hint -->
-      <Button Classes="cmd-sendall"
-              IsEnabled="{Binding CanSendOrStopAll}"
-              Command="{Binding SendAllFilteredQuickCommandsCommand}">
-        <Panel>
-          <TextBlock Text="{DynamicResource Loc.Quick.SendAll}" IsVisible="{Binding !IsSequenceRunning}" />
-          <TextBlock Text="{DynamicResource Loc.Quick.StopSequence}" IsVisible="{Binding IsSequenceRunning}"
-                     Foreground="#F14C4C" FontWeight="SemiBold" />
-        </Panel>
+      <!-- Cancellation must stay enabled while the async send command is busy. -->
+      <TextBlock Text="{Binding SequenceStatusText}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
+                 TextTrimming="CharacterEllipsis" IsVisible="{Binding IsSequenceRunning}" />
+      <Button Classes="cmd-sendall" IsVisible="{Binding !IsSequenceRunning}" IsEnabled="{Binding HasFilteredCommands}"
+              Command="{Binding SendAllFilteredQuickCommandsCommand}" Content="{DynamicResource Loc.Quick.SendAll}" />
+      <Button Classes="cmd-sendall" IsVisible="{Binding IsSequenceRunning}" Command="{Binding CancelQuickCommandSequenceCommand}">
+        <TextBlock Text="{DynamicResource Loc.Quick.StopSequence}" Foreground="{DynamicResource Brush.Failure}" FontWeight="SemiBold" />
       </Button>
 
       <TextBlock Text="{DynamicResource Loc.Quick.Hint}"

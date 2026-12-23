@@ -150,6 +150,33 @@ Windows 10 build 19045、Avalonia 12.2.1、中文、缩放 1、1280×800，沿�
 
 `LiquidGlassTests` 修改前复现 5 个面板圆角被覆盖，修改后验证深色 → 浅色 → 深色的实际控件圆角、装饰层命中测试与点击“打开串口”连接 Mock。`.\build\dev.ps1 -Action Build` 0 警告、0 错误，`.\build\dev.ps1 -Action Test` 通过 144 项，失败 0 项，跳过 0 项。未使用实体设备，未实测其他 DPI。
 
+### G3 · Signal 工作台、协议入口与收发闭环（v0.2.50）
+
+本卡为用户指定的工作区改版。视觉参考 [Ray-lea/Argus](https://github.com/Ray-lea/Argus/tree/96e4fb65a419dd0ecd2be22035bba2c7ff62efea) 的导航和实时指标曲线。C# 修改前提交 `8b684840045e1052b4c6a64206c7c91cc3da9fd4`。兼容性基线为 FeiyuSerial 1.15.14 `000f7f4d8c784bbcd6968aa0b461c8a9821718be`，核对了 `ui/styles.css` 中的 `:root`、`.draft-inner`、`.field`、`select` 和 `ui/core/` 下的 `setEditorMode`、`refreshConns`、`initPluginPanel`。本次未标记 A1、A2 或其余逐像素卡通过。
+
+| 输入 | 操作及入口 | 期望 | 实际 |
+| --- | --- | --- | --- |
+| 新配置、固定枚举、Mock | MainWindow → EditorGroupView → WorkspaceHomeView，点击设备、关闭唯一草稿、新建波形 | 不擅自打开设备，关闭可返回工作台 | 无头窗口点击后只有一份草稿，已打开列表为空。关闭后可创建独立波形。 |
+| 两个 MOCK-LB 草稿 | 第二份改为 57600，从 ConnectionsView 打开，切回第一份再点侧栏按钮 | 优先使用当前草稿参数，已连接时切换到已开会话 | 仅第二份连接，切换保持连接，再点断开。 |
+| 新、旧和最小配置 | AppearanceSettingsViewModel → ThemeService，切换明暗并保存重读 | 新用户使用 Signal，旧配置保留 | 新建为 Signal Dark，切到 Signal Light。旧 VS Code Light+ 和显式空规则保留，缺主题字段仍取经典默认值。 |
+| A5 E4 0C | PluginsView → ExtensionView → ProtocolsViewModel → ProtocolParserEngine，试解析、安装、启用、回环、重启、停用和删除 | 试解析离线，启用后真实 RX 产生字段 | 试算和 MOCK-LB 收到的电压均为 3.300 V。重启保留启用状态，停用后不再命中。重复帧头、无效 HEX、越界字段与超限文件均被拒绝。替身文件选择器配合真实临时 JSON 验证导出、移除、重新导入。 |
+| STATUS 与 HEX F、41 42 | 代码图标 → ProtocolsView → AutoResponderService，启用、修正、删除 | 无效规则有反馈，删除后丢弃待发回复 | 无效 HEX 不产生动作，修正后回复 AB，删除后待解析动作失效。500 帧合成输入仅显示最近 200 行，清空不回填。 |
+| 两条指令 A、B | QuickCommandsView → QuickCommandsViewModel，发送 A 并等待 NEVER，点停止或断开 | 不发送 B | 两轮 MOCK-LB 累积 TX 分别为 1 和 2 字节。 |
+| Mock 文件 TEST | FilesView → StartFileTransferAsync → RunExclusiveTransportAsync，取消 XModem 后以 Raw 重试 | 无串写，结束可继续发送 | 取消后释放独占，Raw 进度 100%，普通发送 OK 成功。独占期普通写入被拒绝，独占读取仅收到 43。 |
+| MOCK-LB 回环 | 连接页查看 RX、TX，波形视图读取 VOLT、CURR | 速率按会话更新，关闭清空，波形不串通道 | 28 行收发各 812 B，另测 2 通道各 24 点。趋势窗口 64 点并验证峰值缩放、淘汰和重置。 |
+
+回归见 [SignalWorkspaceTests.cs](../tests/HaGemiSerial.Tests/App/SignalWorkspaceTests.cs) 和 [RiskFixesRegressionTests.cs](../tests/HaGemiSerial.Tests/RiskFixesRegressionTests.cs)。初次 Debug 构建因正在运行的程序占用 DLL 报 MSB3027，保留原进程，设置 `$env:BaseOutputPath='bin\argus50\'` 后在根目录执行 `.\build\dev.ps1 -Action Build` 和 `.\build\dev.ps1 -Action Test`。构建 0 警告、0 错误，全量 184 项通过，0 失败，0 跳过。测试器提示 VSTEST_ARTIFACTS_DIRECTORY 未设置，已使用临时目录。首轮点击测试因两个入口共用命令而匹配不唯一，已按活动栏按钮定位。传输取消后重试一度进度为 0，补了完成态、过期回调和连接事件检查。
+
+Windows 10 build 19045，Avalonia 12.2.1，zh-CN，1280×800，缩放 1。使用 `tools/capture-candidate.ps1` 和 `docs/golden/ports.json`。本机 `.shots/argus50/` 的 `before` 与 `after` 目录包含整窗候选、与黄金图的差异图及 `verification-report.md`。同目录另有 `tools/compare-pixels.py` 生成的改版前后整窗 RGBA 比较 `compare-<场景>.txt` 与 `diff-<场景>.png`，以及 `traffic.png`、`meter-loopback.png`、`protocols.png`、`plugins.png`、`extension.png`。额外场景使用同名不带后缀的 `--capture-scene`。差异涉及全窗背景、导航、表单、标题和状态栏，均非零。
+
+| 场景 | 相对黄金图的差异像素，改版前 → 后 | 改版后与黄金图比较器输出 |
+| --- | --- | --- |
+| dark-empty | 143,355 → 1,024,000 | `DIFFERENT 1,024,000/1,024,000 pixels (100.000000%); max channel delta=255; bounds=(0, 0, 1280, 800)` |
+| dark-draft | 201,967 → 1,024,000 | `DIFFERENT 1,024,000/1,024,000 pixels (100.000000%); max channel delta=255; bounds=(0, 0, 1280, 800)` |
+| light-draft | 195,955 → 1,002,959 | `DIFFERENT 1,002,959/1,024,000 pixels (97.945215%); max channel delta=255; bounds=(0, 0, 1280, 800)` |
+
+风险复查覆盖 Win32/USB-CDC、Avalonia 路由、配置和写盘。串口独占不等待在途写入，繁忙时返回失败，可在当前写入完成后重试。批量发送退订连接与帧事件，重连代次隔离旧指令和应答。图表复用 UI 节拍，不创建定时器。协议显示限制队列和行数，仍沿用每批前 8 帧的采样策略，不能保证高负载下逐帧触发应答。日志仍走原队列，压力测试使用模拟传输。未测试实体设备、不同 DPI、完整外部脚本宿主或各驱动与硬件的文件协议互通。文件传输仍整文件读入内存，超大文件需预留空间。
+
 ## 交付记录
 
 1. 写明参考提交、卡号与控件、参考选择器或函数、C# 正常入口、使用的数据和操作顺序。

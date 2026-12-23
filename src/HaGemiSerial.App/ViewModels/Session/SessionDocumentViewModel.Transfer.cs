@@ -53,6 +53,9 @@ public sealed partial class SessionDocumentViewModel
             return;
         }
 
+        var filePath = TransferFilePath;
+        var protocol = TransferProtocol;
+        StopLoopSend();
         IsTransferring = true;
         TransferPercent = 0;
         TransferStatusText = LocalizationService.IsChinese ? "正在传输..." : "Transferring...";
@@ -63,6 +66,7 @@ public sealed partial class SessionDocumentViewModel
 
         var progress = new Progress<FileTransferProgress>(p =>
         {
+            if (!ReferenceEquals(Volatile.Read(ref _transferCts), cts) || cts.IsCancellationRequested) return;
             TransferPercent = p.Percent;
             TransferStatusText = $"{p.StatusText} ({p.Percent:F1}% · {DisplayFormatters.FormatRate(p.BytesPerSecond)} · Retries:{p.Retries})";
         });
@@ -72,11 +76,13 @@ public sealed partial class SessionDocumentViewModel
             await Session.RunExclusiveTransportAsync(
                 (transport, ct) => SerialFileTransferEngine.SendFileAsync(
                     transport,
-                    TransferFilePath,
-                    TransferProtocol,
+                    filePath,
+                    protocol,
                     progress,
                     ct),
                 cts.Token);
+            TransferPercent = 100;
+            TransferStatusText = LocalizationService.IsChinese ? "传输完成" : "Transfer complete";
         }
         catch (OperationCanceledException)
         {
@@ -88,11 +94,11 @@ public sealed partial class SessionDocumentViewModel
         }
         finally
         {
-            IsTransferring = false;
             if (ReferenceEquals(Interlocked.CompareExchange(ref _transferCts, null, cts), cts))
             {
                 cts.Dispose();
             }
+            IsTransferring = false;
         }
     }
 

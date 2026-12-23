@@ -236,9 +236,10 @@
           </Expander.Header>
           <StackPanel Spacing="6">
             <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                      IsEnabled="{Binding !IsTransferring}"
                       ItemsSource="{x:Static vm:SessionDocumentViewModel.TransferProtocolOptions}"
                       SelectedItem="{Binding TransferProtocol}" />
-            <Grid ColumnDefinitions="*,5,Auto">
+            <Grid ColumnDefinitions="*,5,Auto" IsEnabled="{Binding !IsTransferring}">
               <TextBox Grid.Column="0" Classes="compact" Text="{Binding TransferFilePath}" PlaceholderText="..." />
               <Button Grid.Column="2" Classes="icon-btn" Command="{Binding BrowseTransferFileCommand}">
                 <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />

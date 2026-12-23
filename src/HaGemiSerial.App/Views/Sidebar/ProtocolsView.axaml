@@ -8,7 +8,7 @@
     <StackPanel Spacing="8" Margin="10,9">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Text="{DynamicResource Loc.Proto.ParserTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="compact" Padding="8,2" Content="清空"
+        <Button Grid.Column="1" Classes="compact" Padding="8,2" Content="{DynamicResource Loc.Terminal.Clear}"
                 IsEnabled="{Binding ParsedFields.Count}"
                 Command="{Binding ClearParsedFieldsCommand}" />
       </Grid>
@@ -16,7 +16,7 @@
       <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
               BorderThickness="1" CornerRadius="8" Padding="8" MinHeight="96" MaxHeight="210">
         <Panel>
-          <TextBlock Text="暂无解析字段（收到匹配协议帧后自动显示）" FontSize="11" TextWrapping="Wrap"
+          <TextBlock Text="{DynamicResource Loc.Proto.Empty}" FontSize="11" TextWrapping="Wrap"
                      HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                      Foreground="{DynamicResource Brush.TextMuted}"
                      IsVisible="{Binding !ParsedFields.Count}" />
@@ -24,11 +24,11 @@
             <ItemsControl ItemsSource="{Binding ParsedFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ParsedFieldRowDisplay">
-                  <Grid ColumnDefinitions="56,*,Auto,Auto" Margin="0,2">
-                    <TextBlock Grid.Column="0" Text="{Binding Time}" FontSize="10.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#6A9955" />
+                  <Grid ColumnDefinitions="78,*,*,Auto" ToolTip.Tip="{Binding RuleName}" Margin="0,2">
+                    <TextBlock Grid.Column="0" Text="{Binding Time}" FontSize="10.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextMuted}" />
                     <TextBlock Grid.Column="1" Text="{Binding FieldName}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding ValueWithUnit}" FontSize="11.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="#4EC9B0" Margin="6,0" />
-                    <TextBlock Grid.Column="3" Text="{Binding CrcStatus}" FontSize="10.5" Foreground="#89D185" />
+                    <TextBlock Grid.Column="2" Text="{Binding ValueWithUnit}" FontSize="11.5" FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.Transmit}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ValueWithUnit}" Margin="6,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding CrcStatus}" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}" ToolTip.Tip="{Binding RawHex}" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -37,24 +37,27 @@
         </Panel>
       </Border>
 
-      <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+      <Button Classes="compact" Content="{DynamicResource Loc.Pack.Title}" HorizontalAlignment="Stretch"
+              Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenPluginsCommand}" />
+      <StackPanel Spacing="6">
         <StackPanel>
           <TextBlock Text="{DynamicResource Loc.Proto.AutoReplyTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock FontSize="11" Foreground="{DynamicResource Brush.TextMuted}">
-            <Run Text="已触发: " />
+            <Run Text="{DynamicResource Loc.Proto.Count}" />
             <Run Text="{Binding AutoReplyTriggerCount}" FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.Focus}" />
           </TextBlock>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-          <Button Classes="compact" Padding="7,3" Content="+ 规则" Command="{Binding AddAutoReplyRuleCommand}" />
-          <Button Classes="accent" Padding="9,3" FontSize="11.5" Content="应用" Command="{Binding ApplyAutoReplyRulesCommand}" />
+        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Classes="compact" Padding="7,3" Content="{DynamicResource Loc.Highlight.Add}" Command="{Binding AddAutoReplyRuleCommand}" />
+          <Button Classes="accent" Padding="9,3" FontSize="11.5" Content="{DynamicResource Loc.Proto.Apply}" Command="{Binding ApplyAutoReplyRulesCommand}" />
         </StackPanel>
-      </Grid>
-
+      </StackPanel>
+      <TextBlock Text="{DynamicResource Loc.Proto.Live}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+      <TextBlock IsVisible="{Binding HasInvalidReplies}" Text="{DynamicResource Loc.Proto.Invalid}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
       <Panel IsVisible="{Binding !AutoReplyRules.Count}">
         <Rectangle Stroke="{DynamicResource Brush.BorderStrong}" StrokeThickness="1"
                    StrokeDashArray="4,3" RadiusX="6" RadiusY="6" IsHitTestVisible="False" />
-        <TextBlock Text="暂无自动回复规则，点击「+ 规则」添加" FontSize="11.5" Margin="10,14"
+        <TextBlock Text="{DynamicResource Loc.Proto.NoReplies}" FontSize="11.5" Margin="10,14"
                    TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
       </Panel>
 
@@ -73,17 +76,22 @@
                     <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
                   </Button>
                 </Grid>
-                <Grid ColumnDefinitions="86,4,*">
-                  <ComboBox Grid.Column="0" Classes="compact" ItemsSource="{x:Static vm:AutoReplyRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
-                  <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MatchPattern}" PlaceholderText="匹配模式" />
-                </Grid>
-                <Grid ColumnDefinitions="Auto,58,8,Auto">
-                  <TextBlock Grid.Column="0" Text="延迟(ms)" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                <StackPanel Spacing="4">
+                  <ComboBox HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{x:Static vm:AutoReplyRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
+                  <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MatchPattern}" PlaceholderText="{DynamicResource Loc.Proto.Pattern}" />
+                </StackPanel>
+                <WrapPanel ItemSpacing="6">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Proto.Delay}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextMuted}" />
                   <TextBox Grid.Column="1" Classes="compact" Text="{Binding DelayMs}" />
-                  <CheckBox Grid.Column="3" IsChecked="{Binding UseScript}" Content="Jint JS" FontSize="11.5" />
-                </Grid>
+                  <CheckBox IsChecked="{Binding UseScript}" Content="Jint JS" FontSize="11.5" />
+                </WrapPanel>
+                <WrapPanel ItemSpacing="6">
+                  <TextBlock Text="{DynamicResource Loc.Proto.Limit}" VerticalAlignment="Center" FontSize="11" />
+                  <TextBox Classes="compact" Width="58" Text="{Binding MaxTriggersPerSecond}" />
+                  <CheckBox IsVisible="{Binding !UseScript}" Content="HEX" IsChecked="{Binding ReplyIsHex}" />
+                </WrapPanel>
                 <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" IsVisible="{Binding !UseScript}"
-                         Text="{Binding ReplyPayload}" PlaceholderText="静态回复内容" />
+                         Text="{Binding ReplyPayload}" PlaceholderText="{DynamicResource Loc.Proto.Reply}" />
                 <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" IsVisible="{Binding UseScript}"
                          AcceptsReturn="True" MinHeight="52" TextWrapping="Wrap"
                          Text="{Binding ScriptCode}" PlaceholderText="return 'ACK:' + text;" />

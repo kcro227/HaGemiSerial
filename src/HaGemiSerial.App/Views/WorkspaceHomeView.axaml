@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:HaGemiSerial.App.ViewModels"
+             xmlns:models="using:HaGemiSerial.Core.Models"
+             x:Class="HaGemiSerial.App.Views.WorkspaceHomeView" x:DataType="vm:MainWindowViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel MaxWidth="596" Margin="22,64,22,24" Spacing="16">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+        <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="12" Width="48" Height="48">
+          <Path Stroke="{DynamicResource Brush.Focus}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"
+                HorizontalAlignment="Center" VerticalAlignment="Center" Width="28" Height="24" Stretch="Uniform"
+                Data="M1 15H6V4H12V20H18V9H23V15H28" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+          <TextBlock Text="{DynamicResource Loc.Home.Title}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="{DynamicResource Loc.Home.Hint}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" />
+        </StackPanel>
+      </Grid>
+      <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <Button Classes="accent" Content="{DynamicResource Loc.Draft.Title}" Command="{Binding AddNewSessionCommand}" Height="32" Padding="18,0" />
+        <Button Classes="compact" Content="{DynamicResource Loc.Home.Wave}" Command="{Binding OpenWaveformInCurrentPaneCommand}" Height="32" Padding="14,0" />
+        <Button Classes="compact" Command="{Binding OpenCommandPaletteCommand}" Height="32" Padding="14,0">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{DynamicResource Loc.Home.Palette}" VerticalAlignment="Center" />
+            <TextBlock Text="Ctrl+Shift+P" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}"
+              BorderThickness="1" CornerRadius="10" Padding="0,0,0,5" Margin="0,10,0,0">
+        <StackPanel>
+          <Border Padding="16,10" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <TextBlock Text="{DynamicResource Loc.Home.Ports}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Background="{DynamicResource Brush.AccentSoft}" CornerRadius="6" Padding="7,2" Margin="8,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <TextBlock Text="{Binding AvailablePorts.Count}" Foreground="{DynamicResource Brush.Focus}" FontWeight="SemiBold" />
+              </Border>
+              <Button Grid.Column="2" Classes="ghost" Content="{DynamicResource Loc.Home.Refresh}" Command="{Binding RefreshAvailablePortsCommand}" />
+            </Grid>
+          </Border>
+          <TextBlock Margin="16,18" Text="{DynamicResource Loc.Home.None}" IsVisible="{Binding !AvailablePorts.Count}"
+                     TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" />
+          <ItemsControl ItemsSource="{Binding AvailablePorts}" Margin="6,5,6,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:SerialPortInfo">
+                <Button Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,10"
+                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PreparePortCommand}" CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextPrimary}" />
+                      <TextBlock Text="{Binding DeviceIdentityKey}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsMock}" />
+                      <TextBlock Text="{DynamicResource Loc.Home.Mock}" FontSize="11" Foreground="{DynamicResource Brush.Receive}" IsVisible="{Binding IsMock}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Home.Prepare}" Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

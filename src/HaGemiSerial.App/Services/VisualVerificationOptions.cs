@@ -14,6 +14,10 @@ namespace HaGemiSerial.App.Services;
 
 internal enum VisualVerificationScene
 {
+    Traffic,
+    Protocols,
+    Plugins,
+    Extension,
     DarkEmpty,
     DarkDraft,
     LightDraft,
@@ -140,6 +144,7 @@ internal sealed class VisualVerificationOptions
         var settings = AppSettings.CreateDefault() with
         {
             Language = "zh-CN",
+            ThemePreset = Scene == VisualVerificationScene.LightDraft ? "Signal Light" : "Signal Dark",
             IsDarkTheme = Scene is not (VisualVerificationScene.LightDraft or VisualVerificationScene.LiquidLightDraft),
             BackdropMode = AppBackdropMode.Solid,
             SidebarWidthUser = false,
@@ -174,6 +179,13 @@ internal sealed class VisualVerificationOptions
         {
             viewModel.SelectThemePreset(Scene == VisualVerificationScene.LiquidLightDraft
                 ? "iOS Liquid Glass Light" : "iOS Liquid Glass Dark");
+        }
+        else if (Scene == VisualVerificationScene.Protocols) viewModel.SelectActivity("Protocols");
+        else if (Scene == VisualVerificationScene.Plugins) viewModel.OpenPlugins();
+        else if (Scene == VisualVerificationScene.Extension)
+        {
+            viewModel.OpenExtension();
+            viewModel.Protocols.LoadExampleCommand.Execute(null);
         }
         else if (Scene == VisualVerificationScene.FilesEmpty)
         {
@@ -302,6 +314,23 @@ internal sealed class VisualVerificationOptions
                     window.UpdateLayout();
                 }
 
+                if (Scene == VisualVerificationScene.Traffic)
+                {
+                    var source = viewModel.ActiveSession ?? throw new InvalidOperationException("Missing draft");
+                    var port = new SerialPortInfo { PortName = "MOCK-LB", IsMock = true };
+                    viewModel.AvailablePorts.Add(port);
+                    source.SelectedPort = port;
+                    await source.ToggleConnectionCommand.ExecuteAsync(null);
+                    if (!source.IsConnected) throw new InvalidOperationException(source.ConnectionErrorText);
+                    for (var i = 0; i < 28; i++)
+                    {
+                        await source.SendCustomPayloadAsync(FormattableString.Invariant($"VOLT={3.3 + Math.Sin(i * .4) * .12:F3} V   TEMP={23.5 + Math.Cos(i * .2):F2} C"),
+                            false, false, "CRLF", "None");
+                        await Task.Delay(40 + (i % 4) * 25);
+                    }
+                    source.RefreshUiTick();
+                    window.UpdateLayout();
+                }
                 if (Scene == VisualVerificationScene.LiquidTerminal)
                 {
                     var session = viewModel.ActiveSession ?? throw new InvalidOperationException("Missing draft");

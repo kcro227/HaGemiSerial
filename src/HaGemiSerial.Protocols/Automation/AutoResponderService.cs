@@ -42,6 +42,7 @@ public sealed class AutoResponderService
     private volatile CompiledAutoRule[] _rules = [];
     private long _totalTriggered;
 
+    public int ActiveRuleCount => _rules.Length;
     public long TotalTriggered => Volatile.Read(ref _totalTriggered);
 
     public void UpdateRules(IEnumerable<AutoReplyRuleConfig> rules)
@@ -119,6 +120,7 @@ public sealed class AutoResponderService
                 }
             }
 
+            if (cfg.UseScript ? preparedScript is null : staticReply is not { Length: > 0 }) continue;
             list.Add(new CompiledAutoRule
             {
                 Config = cfg,
@@ -204,7 +206,9 @@ public sealed class AutoResponderService
                         entry.Config.Name,
                         Math.Clamp(entry.Config.DelayMs, 0, 30_000),
                         [],
-                        () => ExecuteSandboxedScript(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)));
+                        () => ReferenceEquals(rules, _rules)
+                            ? ExecuteSandboxedScript(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)
+                            : null));
                 }
                 else
                 {
@@ -230,7 +234,8 @@ public sealed class AutoResponderService
                 actions.Add(new AutoReplyAction(
                     entry.Config.Name,
                     Math.Clamp(entry.Config.DelayMs, 0, 30_000),
-                    replyPayload));
+                    replyPayload,
+                    deferScriptExecution ? () => ReferenceEquals(rules, _rules) ? replyPayload : null : null));
             }
         }
 

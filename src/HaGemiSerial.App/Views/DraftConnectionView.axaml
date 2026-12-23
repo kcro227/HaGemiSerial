@@ -8,13 +8,13 @@
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="TextBlock.field-label">
-      <Setter Property="MinWidth" Value="56" />
+      <Setter Property="MinWidth" Value="70" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
     </Style>
     <Style Selector="ComboBox.compact">
-      <Setter Property="Height" Value="26" />
+      <Setter Property="Height" Value="31" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="Padding" Value="7,0,0,0" />
@@ -51,14 +51,14 @@
               BorderBrush="{DynamicResource Brush.GlassRim}"
               BorderThickness="1" CornerRadius="{DynamicResource Radius.Draft}" Padding="20,18"
               BoxShadow="{DynamicResource Shadow.Draft}"
-              MaxWidth="480" HorizontalAlignment="Center" VerticalAlignment="Top">
+              MaxWidth="500" HorizontalAlignment="Stretch" VerticalAlignment="Top">
       <Panel>
         <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgCardDark}"
                               CornerRadius="{DynamicResource Radius.Draft}" Margin="-20,-18" />
-      <StackPanel Spacing="9">
-        <TextBlock Text="{DynamicResource Loc.Draft.Title}" FontSize="17" FontWeight="SemiBold" LineHeight="22"
+      <StackPanel Spacing="14">
+        <TextBlock Text="{DynamicResource Loc.Draft.Title}" FontSize="20" FontWeight="SemiBold" LineHeight="22"
                    Foreground="{DynamicResource Brush.TextPrimary}" />
-        <TextBlock Text="{DynamicResource Loc.Draft.Hint}" FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
+        <TextBlock Text="{DynamicResource Loc.Home.Hint}" FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
                    Foreground="{DynamicResource Brush.TextMuted}" />
         <Grid ColumnDefinitions="Auto,8,*,5,Auto" Margin="0,2,0,4">
           <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.PortSection}" />
@@ -66,9 +66,9 @@
                     AutomationProperties.Name="{DynamicResource Loc.Connections.PortSection}"
                     ItemsSource="{Binding AvailablePorts}"
                     SelectedItem="{Binding SelectedPort, Mode=TwoWay}" />
-          <Button Grid.Column="4" Classes="icon-btn" Height="26" Width="26"
+          <Button Grid.Column="4" Classes="icon-btn" Height="31" Width="31"
                   Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RefreshAvailablePortsCommand}"
-                  ToolTip.Tip="刷新端口列表">
+                  ToolTip.Tip="{DynamicResource Loc.Home.Refresh}">
             <Viewbox Width="13" Height="13">
               <Canvas Width="16" Height="16">
                 <Path Data="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" Fill="Transparent" Stretch="None"
@@ -80,37 +80,37 @@
         </Grid>
         <StackPanel>
           <WrapPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,6,7">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,16,12">
               <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.BaudRate}" />
-              <ComboBox Classes="compact" Width="92" ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}"
+              <ComboBox Classes="compact" Width="128" ItemsSource="{x:Static vm:SessionDocumentViewModel.BaudRatePresets}"
                         AutomationProperties.Name="{DynamicResource Loc.Connections.BaudRate}"
                         SelectedItem="{Binding SelectedBaudPreset, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7" IsVisible="{Binding IsCustomBaudSelected}">
               <TextBlock Classes="field-label" Text="{DynamicResource Loc.Draft.Custom}" />
-              <TextBox Classes="compact" Width="125" Height="26" FontFamily="{DynamicResource Font.Terminal}"
+              <TextBox Classes="compact" Width="110" Height="31" FontFamily="{DynamicResource Font.Terminal}"
                        AutomationProperties.Name="{DynamicResource Loc.Draft.Custom}" Text="{Binding CustomBaudText}"
                        KeyDown="OnDraftInputKeyDown" />
             </StackPanel>
           </WrapPanel>
-          <WrapPanel ItemSpacing="6" LineSpacing="6">
+          <WrapPanel ItemSpacing="16" LineSpacing="5">
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
               <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.DataBits}" />
-              <ComboBox Classes="compact" Width="{DynamicResource Draft.BitsWidth}" Padding="{DynamicResource Draft.BitsPadding}"
+              <ComboBox Classes="compact" Width="128"
                         AutomationProperties.Name="{DynamicResource Loc.Connections.DataBits}"
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.DraftDataBitsOptions}"
                         SelectedItem="{Binding DraftDataBits, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
               <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.StopBits}" />
-              <ComboBox Classes="compact" Width="{DynamicResource Draft.BitsWidth}" Padding="{DynamicResource Draft.BitsPadding}"
+              <ComboBox Classes="compact" Width="128"
                         AutomationProperties.Name="{DynamicResource Loc.Connections.StopBits}"
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.DraftStopBitsOptions}"
                         SelectedItem="{Binding DraftStopBits, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
               <TextBlock Classes="field-label" Text="{DynamicResource Loc.Connections.Parity}" />
-              <ComboBox Classes="compact" Width="75" AutomationProperties.Name="{DynamicResource Loc.Connections.Parity}"
+              <ComboBox Classes="compact" Width="128" AutomationProperties.Name="{DynamicResource Loc.Connections.Parity}"
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.ParityOptions}" SelectedItem="{Binding Parity, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,7">
@@ -119,7 +119,7 @@
                         ItemsSource="{x:Static vm:SessionDocumentViewModel.FlowControlOptions}" SelectedItem="{Binding FlowControl, Mode=TwoWay}" />
             </StackPanel>
           </WrapPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,4">
+          <StackPanel Orientation="Horizontal" Spacing="22" Margin="74,6,0,0">
             <CheckBox Classes="signal" Content="DTR" IsChecked="{Binding DtrEnabled}" />
             <CheckBox Classes="signal" Content="RTS" IsChecked="{Binding RtsEnabled}" IsEnabled="{Binding IsRtsManualControlEnabled}" />
           </StackPanel>
@@ -127,11 +127,11 @@
         <Border Background="{DynamicResource Brush.BgEditor}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                 BorderThickness="1" CornerRadius="6" Padding="9,6">
           <TextBlock Text="{Binding DraftSummary}" FontSize="11.5" MinHeight="14.4" TextWrapping="Wrap"
-                     FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextMuted}" />
+                     FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextSecondary}" />
         </Border>
-        <Button Classes="accent" HorizontalAlignment="Left" Padding="20,0" Height="28" FontSize="13"
+        <Button Classes="accent" HorizontalAlignment="Stretch" Padding="20,0" Height="34" FontSize="13"
                 Content="{DynamicResource Loc.Draft.Open}" Command="{Binding ToggleConnectionCommand}" />
-        <TextBlock Text="{Binding ConnectionErrorText}" FontSize="12" TextWrapping="Wrap" Foreground="#F14C4C"
+        <TextBlock Text="{Binding ConnectionErrorText}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}"
                    IsVisible="{Binding ConnectionErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
       </Panel>

@@ -225,7 +225,9 @@ public sealed partial class SessionDocumentViewModel
         bool enableEscape,
         string lineEnding,
         string checksumMode,
-        bool recordHistory = false)
+        bool recordHistory = false,
+        long? expectedConnection = null,
+        CancellationToken cancellationToken = default)
     {
         SendErrorText = string.Empty;
         if (!IsConnected)
@@ -242,7 +244,7 @@ public sealed partial class SessionDocumentViewModel
                 return;
             }
 
-            await Session.SendAsync(bytes);
+            await Session.SendOnConnectionAsync(bytes, expectedConnection ?? Session.ConnectionGeneration, cancellationToken);
             if (recordHistory && !string.IsNullOrWhiteSpace(payloadText))
             {
                 _deps.OnHistoryAdded(payloadText);
@@ -252,6 +254,10 @@ public sealed partial class SessionDocumentViewModel
             var hexPrev = PayloadCodec.ToSpacedHex(bytes, 12) + (bytes.Length > 12 ? " …" : string.Empty);
             TxPreviewText = (LocalizationService.IsChinese ? "已发送 " : "Sent ") + $"{bytes.Length} B: {hexPrev}";
             TxPreviewBrush = BrushPreviewSuccess;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

@@ -34,13 +34,13 @@
       <Setter Property="IsVisible" Value="True" />
     </Style>
     <Style Selector="Expander.accordion">
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="MinHeight" Value="38" />
     </Style>
   </UserControl.Styles>
   <ScrollViewer IsVisible="True">
     <StackPanel Spacing="0">
       <!-- Open Connections Header -->
-      <Border Padding="8,8,6,8" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+      <Border Padding="10,11,8,11" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Viewbox Width="13" Height="13">
@@ -50,7 +50,7 @@
                       StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
               </Canvas>
             </Viewbox>
-            <TextBlock Text="{DynamicResource Loc.Connections.OpenList}" FontSize="12" FontWeight="SemiBold"
+            <TextBlock Text="{DynamicResource Loc.Connections.OpenList}" FontSize="13" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
@@ -112,9 +112,35 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="没有打开的串口" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="6,3,6,7" IsVisible="{Binding !HasOpenedSessions}" />
+          <TextBlock Text="{DynamicResource Loc.Home.NoOpen}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" Margin="6,3,6,7" IsVisible="{Binding !HasOpenedSessions}" />
         </StackPanel>
       </Border>
+
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="6" Margin="8,10,8,2" IsVisible="{Binding StatusIsConnected}"
+            ToolTip.Tip="{DynamicResource Loc.Home.Trend}">
+        <Border Grid.Column="0" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,6">
+          <StackPanel Spacing="5">
+            <WrapPanel ItemSpacing="6">
+              <TextBlock Text="RX" Foreground="{DynamicResource Brush.Receive}" FontSize="11" FontWeight="Bold" />
+              <TextBlock Text="{Binding ActiveSession.RxRateText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+            </WrapPanel>
+            <Viewbox Height="28" Stretch="Fill" IsHitTestVisible="False">
+              <Polyline Width="128" Height="28" Points="{Binding ActiveSession.ReceiveHistory.Points}" Stroke="{DynamicResource Brush.Receive}" StrokeThickness="1.6" />
+            </Viewbox>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,6">
+          <StackPanel Spacing="5">
+            <WrapPanel ItemSpacing="6">
+              <TextBlock Text="TX" Foreground="{DynamicResource Brush.Transmit}" FontSize="11" FontWeight="Bold" />
+              <TextBlock Text="{Binding ActiveSession.TxRateText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
+            </WrapPanel>
+            <Viewbox Height="28" Stretch="Fill" IsHitTestVisible="False">
+              <Polyline Width="128" Height="28" Points="{Binding ActiveSession.TransmitHistory.Points}" Stroke="{DynamicResource Brush.Transmit}" StrokeThickness="1.6" />
+            </Viewbox>
+          </StackPanel>
+        </Border>
+      </Grid>
 
       <!-- Active Session Flat Accordion Panels -->
       <StackPanel DataContext="{Binding SidebarSession}">
@@ -157,7 +183,7 @@
               </ComboBox>
               <Button Grid.Column="2" Classes="icon-btn"
                       Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RefreshAvailablePortsCommand}"
-                      ToolTip.Tip="刷新端口列表">
+                      ToolTip.Tip="{DynamicResource Loc.Home.Refresh}">
                 <Viewbox Width="14" Height="14">
                   <Canvas Width="16" Height="16">
                     <Path Data="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V6h-3.5" Fill="Transparent" Stretch="None"
@@ -197,11 +223,12 @@
                     Classes.danger="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarCloseAction}"
                     Classes.success="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSidebarSwitchAction}"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    Height="26" Margin="0,1,0,6"
+                    Height="30" Margin="0,1,0,8"
+                    IsEnabled="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarSelectedPort, Converter={x:Static ObjectConverters.IsNotNull}}"
                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarToggleConnectionCommand}"
                     Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SidebarOpenCloseButtonLabel}" />
 
-            <TextBlock Text="{Binding ConnectionErrorText}" FontSize="11" Foreground="#F14C4C" TextWrapping="Wrap"
+            <TextBlock Text="{Binding ConnectionErrorText}" FontSize="11" Foreground="{DynamicResource Brush.Failure}" TextWrapping="Wrap"
                        Margin="0,0,0,4"
                        IsVisible="{Binding ConnectionErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 

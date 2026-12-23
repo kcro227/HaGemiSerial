@@ -97,7 +97,8 @@ public partial class ActivityBarView : UserControl
         if (_vm.IsFilesTab) return BtnFiles;
         if (_vm.IsHighlightsTab) return BtnHighlights;
         if (_vm.IsWaveformTab) return BtnWaveform;
-        if (_vm.IsPluginsTab) return BtnPlugins;
+        if (_vm.IsProtocolsTab) return BtnProtocols;
+        if (_vm.IsPluginSection) return BtnPlugins;
         if (_vm.IsQuickCommandsTab) return BtnCommands;
         if (_vm.IsAboutTab) return BtnAbout;
         if (_vm.IsSettingsTab) return BtnSettings;

@@ -82,7 +82,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Protocols = new ProtocolsViewModel(
             _services.ProtocolParser,
             _services.AutoResponder,
-            SaveSettingsQuietly);
+            ScheduleDeferredSettingsSave,
+            _services.DialogService);
 
         Highlights = new HighlightRulesViewModel(
             _services.HighlightEngine,
@@ -365,11 +366,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsFilesTab => ActiveActivity == SidebarActivity.Files;
     public bool IsHighlightsTab => ActiveActivity == SidebarActivity.Highlights;
     public bool IsSettingsTab => ActiveActivity == SidebarActivity.Settings;
+    public bool IsPluginSection => IsPluginsTab || IsExtensionTab;
     public bool IsPluginsTab => ActiveActivity == SidebarActivity.Plugins;
     public bool IsExtensionTab => ActiveActivity == SidebarActivity.Extensions;
     public bool IsAboutTab => ActiveActivity == SidebarActivity.About;
     public bool IsWaveformTab => ActiveActivity == SidebarActivity.Waveform;
-    public double TitleBarHeight => IsFocusMode ? 28.0 : 34.0;
+    public double TitleBarHeight => IsFocusMode ? 28.0 : 38.0;
     public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
     public bool ShowSharedTxPane =>
         !IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false, IsTxHidden: false };
@@ -489,6 +491,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         OnPropertyChanged(nameof(IsFilesTab));
         OnPropertyChanged(nameof(IsHighlightsTab));
         OnPropertyChanged(nameof(IsSettingsTab));
+        OnPropertyChanged(nameof(IsPluginSection));
         OnPropertyChanged(nameof(IsPluginsTab));
         OnPropertyChanged(nameof(IsExtensionTab));
         OnPropertyChanged(nameof(IsAboutTab));
@@ -1081,6 +1084,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("布局：合并全部分栏为单栏 (Reset to Single Pane)", "", ResetToSinglePane),
             new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
             new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
+            new("协议解析与自动应答 (Protocols & Auto Reply)", "", () => SelectActivity(nameof(SidebarActivity.Protocols))),
             new("插件：打开插件管理 (Plugins)", "", OpenPlugins),
             new("扩展：打开扩展视图 (Extensions)", "", OpenExtension),
             new("帮助：关于 HaGemiSerial (About)", "", OpenAbout),
@@ -1383,6 +1387,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 HighlightRules = Highlights.ExportFlatModels(),
                 QuickCommands = QuickCommandsPanel.ExportModels(),
                 PlotExtractor = (ActiveWaveform?.Extractor ?? PlotExtractorPanel).BuildConfig(),
+                ProtocolRules = [.. Protocols.Rules],
                 AutoReplyRules = Protocols.ExportAutoReplyModels(),
                 SendHistory = [.. SendHistory],
             };

@@ -207,6 +207,8 @@ public sealed record AppSettings
 
     public static AppSettings CreateDefault() => new()
     {
+        ThemePreset = "Signal Dark",
+        AccentPreset = "SignalBlue",
         HighlightRulesEnabled = true,
         HighlightRuleGroups =
         [

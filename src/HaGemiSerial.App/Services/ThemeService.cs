@@ -13,6 +13,7 @@ public static class ThemeService
     public static readonly IReadOnlyDictionary<string, (string Accent, string Hover, string Focus)> AccentPresets =
         new Dictionary<string, (string, string, string)>
         {
+            ["SignalBlue"] = ("#2563D9", "#1C55BF", "#69ABFF"),
             ["TechBlue"] = ("#0E639C", "#1177BB", "#007ACC"),      // Classic VS Code Dark+ Blue
             ["iOSBlue"] = ("#0A84FF", "#3399FF", "#0A84FF"),       // Apple iOS System Blue
             ["CyanTeal"] = ("#1F8A7C", "#27A393", "#2BB8A6"),      // Eye-care Teal
@@ -57,6 +58,10 @@ public static class ThemeService
 
     public static readonly IReadOnlyList<ThemePresetDefinition> ThemePresets =
     [
+        new("Signal Dark", "Signal · Dark", true, "SignalBlue", AppBackdropMode.Solid, 0.94,
+            "#141B26", "#1B2330", "#2563D9", "#101620", "#1B2330", "#141B26", "#19212D", "#202A39"),
+        new("Signal Light", "Signal · Light", false, "SignalBlue", AppBackdropMode.Solid, 0.96,
+            "#FFFFFF", "#FAFBFE", "#2563D9", "#EDF1F7", "#FAFBFE", "#FFFFFF", "#F6F8FC", "#FFFFFF"),
         new("VS Code Dark+", "经典深色", true, "TechBlue", AppBackdropMode.Solid, 0.94,
             "#1E1E1E", "#252526", "#0E639C"),
         new("VS Code Light+", "经典浅色", false, "TechBlue", AppBackdropMode.Solid, 0.96,
@@ -84,6 +89,12 @@ public static class ThemeService
         if (string.IsNullOrWhiteSpace(name))
         {
             return null;
+        }
+
+        if (string.Equals(name, "Signal Dark", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Signal Light", StringComparison.OrdinalIgnoreCase))
+        {
+            return wantDark ? "Signal Dark" : "Signal Light";
         }
 
         if (string.Equals(name, "VS Code Dark+", StringComparison.OrdinalIgnoreCase)
@@ -277,6 +288,10 @@ public static class ThemeService
 
         var res = Application.Current.Resources;
         var (accent, accentHover, focus) = ResolveAccentTriplet(settings);
+        if (!settings.IsDarkTheme && settings.AccentPreset == "SignalBlue") focus = accent;
+        SetBrush(res, "Brush.Receive", Color.Parse(settings.IsDarkTheme ? "#5CDBBE" : "#00775E"));
+        SetBrush(res, "Brush.Transmit", Color.Parse(settings.IsDarkTheme ? "#82B8FF" : "#185DC2"));
+        SetBrush(res, "Brush.Failure", Color.Parse(settings.IsDarkTheme ? "#FF9595" : "#B72839"));
         var accentSoft = Color.FromArgb(44, focus.R, focus.G, focus.B);
         var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
 
@@ -516,9 +531,6 @@ public static class ThemeService
             ApplyBackdrop(mainWindow, settings, cDeepForBackdrop);
         }
 
-        // Keep the short glass selectors wide enough to show both rounded edges.
-        res["Draft.BitsWidth"] = isLiquidGlass ? 64d : 44d;
-        res["Draft.BitsPadding"] = new Thickness(isLiquidGlass ? 9 : 2, 0, 0, 0);
         res["Shadow.Draft"] = default(BoxShadows);
         res["Brush.GlassAccent"] = res["Brush.Accent"];
         if (isLiquidGlass)

@@ -115,6 +115,37 @@ public sealed class ProtocolParserEngine
         return false;
     }
 
+    // Keep legacy settings readable. Apply strict checks to newly installed extensions only.
+    public static bool IsValidExtension(ProtocolRuleConfig rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (string.IsNullOrWhiteSpace(rule.Name) || rule.Name.Length > 128 ||
+            rule.MinFrameLength is < 1 or > 1048576 || rule.Fields is not { Count: > 0 and <= 64 } ||
+            !ChecksumCalculator.SupportedModes.Contains(rule.ChecksumMode, StringComparer.OrdinalIgnoreCase))
+            return false;
+
+        var payloadLength = rule.MinFrameLength - ChecksumCalculator.GetChecksumByteLength(rule.ChecksumMode);
+        try
+        {
+            var header = PayloadCodec.ParseHex(rule.HeaderHex);
+            if (header.Length == 0 || header.Length > payloadLength) return false;
+        }
+        catch (FormatException) { return false; }
+
+        var decodedBytes = 0;
+        foreach (var field in rule.Fields)
+        {
+            if (field is null || string.IsNullOrWhiteSpace(field.Name) || field.Name.Length > 128 ||
+                field.DataType?.ToLowerInvariant() is not ("uint8" or "int8" or "uint16" or "int16" or
+                    "uint32" or "int32" or "float32" or "float64" or "ascii" or "hex") ||
+                field.ByteOffset < 0 || field.Length <= 0 || ResolveFieldLength(field) > payloadLength - field.ByteOffset ||
+                field.Unit?.Length > 64 || (decodedBytes += ResolveFieldLength(field)) > 4096 ||
+                !double.IsFinite(field.Scale) || Math.Abs(field.Scale) < 1e-12) return false;
+        }
+
+        return true;
+    }
+
     private static int ResolveFieldLength(ProtocolFieldConfig field) => (field.DataType ?? string.Empty).ToLowerInvariant() switch
     {
         "uint8" or "int8" => 1,

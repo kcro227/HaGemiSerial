@@ -236,6 +236,10 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     [ObservableProperty] private string _pinsSummary = string.Empty;
     [ObservableProperty] private string _framingSummary = string.Empty;
 
+    // Updated only on the existing UI statistics tick. No per-frame allocations.
+    public RateHistory ReceiveHistory { get; } = new();
+    public RateHistory TransmitHistory { get; } = new();
+
     // Throughput Stats
     [ObservableProperty] private string _rxRateText = "0 B/s";
     [ObservableProperty] private string _txRateText = "0 B/s";
@@ -285,8 +289,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
 
     public string DraftSummary => SelectedPort is null
         ? (LocalizationService.IsChinese ? "未检测到串口，插入设备后自动刷新" : "No port detected; the list refreshes when one is plugged in")
-        : (LocalizationService.IsChinese ? $"将以 {SelectedPort.PortName} {ParamsSummary} 打开（参数在左侧）"
-            : $"Open {SelectedPort.PortName} {ParamsSummary} (parameters in the sidebar)");
+        : $"{SelectedPort.PortName}  ·  {ParamsSummary}";
 
     public string OpenCloseButtonLabel => ConnectionState switch
     {
@@ -504,13 +507,25 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         RefreshTerminalFrame();
     }
 
+    private void ResetRates()
+    {
+        ReceiveHistory.Clear();
+        TransmitHistory.Clear();
+        RxRateText = TxRateText = "0 B/s";
+    }
+
     public void RefreshStatsTick()
     {
         if (IsDraft) return;
         var st = Session.SampleStats();
         LineCount = RingBuffer.GetStats().Count;
-        RxRateText = DisplayFormatters.FormatRate(st.RxBytesPerSecond);
-        TxRateText = DisplayFormatters.FormatRate(st.TxBytesPerSecond);
+        if (IsConnected)
+        {
+            RxRateText = DisplayFormatters.FormatRate(st.RxBytesPerSecond);
+            TxRateText = DisplayFormatters.FormatRate(st.TxBytesPerSecond);
+            ReceiveHistory.Push(st.RxBytesPerSecond);
+            TransmitHistory.Push(st.TxBytesPerSecond);
+        }
         StatusRxBytes = st.TotalRxBytes;
         StatusRxBytesText = DisplayFormatters.FormatBytes(st.TotalRxBytes);
         StatusTxBytesText = DisplayFormatters.FormatBytes(st.TotalTxBytes);
@@ -650,7 +665,9 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         if (Volatile.Read(ref _disposed) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
-            if (Volatile.Read(ref _disposed) == 0) UpdateConnectionState(state);
+            // A synchronous open may have finished before its queued Connecting event.
+            if (Volatile.Read(ref _disposed) == 0 && Session.State == state && ConnectionState != state)
+                UpdateConnectionState(state);
         });
     }
 
@@ -677,6 +694,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     {
         ConnectionState = state;
         IsConnected = state == SessionConnectionState.Connected;
+        if (!IsConnected) ResetRates();
         if (!IsConnected && IsLoopSending)
         {
             StopLoopSend();
