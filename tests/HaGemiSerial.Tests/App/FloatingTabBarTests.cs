@@ -91,7 +91,7 @@ public sealed class FloatingTabBarTests
                 vm.UseFloatingTabs = true;
                 window.UpdateLayout();
                 Assert.Equal(1, Grid.GetRow(tabBar));
-                Assert.Equal(8.0, tabBar.Margin.Top);
+                Assert.Equal(7.0, tabBar.Margin.Top);
                 Assert.Equal(18.0, tabBar.Margin.Right);
 
                 // 2. Collision avoidance: FindBar shifts floating pill down below SearchBox
@@ -113,10 +113,10 @@ public sealed class FloatingTabBarTests
                 window.UpdateLayout();
                 Assert.True(tabBar.Margin.Top >= 34.0);
 
-                // Disable split channels -> returns to compact 8px top offset
+                // Disable split channels -> returns to compact 7px top offset
                 s2.DisableSplitChannelsCommand.Execute(null);
                 window.UpdateLayout();
-                Assert.Equal(8.0, tabBar.Margin.Top);
+                Assert.Equal(7.0, tabBar.Margin.Top);
 
                 // 3. Hover over floating pill reveals pane action buttons to the LEFT without shifting existing tab positions
                 var closeBtnBeforeHover = tabBar.GetVisualDescendants().OfType<Button>().Last(b => b.Name == "TabCloseBtn");
@@ -164,15 +164,37 @@ public sealed class FloatingTabBarTests
                 Assert.True(vm.SecondaryGroup.IsFloatingTabBar);
                 Assert.Same(s2, vm.ActiveSession);
 
-                // 6. Waveform tab collision avoidance: floating pill clears 34px WaveformHeaderBar
+                // 6. Waveform tab collision avoidance: floating pill sits cleanly inside PlotterControl's 26px PadTop strip,
+                // reserves TopRightLegendInset so legend chips never collide, and drops below WaveformCursorBar when A/B cursors open.
                 vm.OpenWaveformInCurrentPane();
+                var wf = vm.Waveforms[0];
+                for (var i = 0; i < 40; i++) wf.PlotData.FeedNamedValue("CH1", Math.Sin(i * 0.2));
                 window.UpdateLayout();
                 var secondaryView = Assert.IsType<EditorGroupView>(splitHost.FindViewForGroup(vm.SecondaryGroup));
                 var wfHeader = secondaryView.FindControl<Border>("WaveformHeaderBar")!;
+                var wfPlotter = secondaryView.FindControl<SerialPlotterControl>("PlotterControl")!;
                 var wfHeaderBottom = wfHeader.TranslatePoint(new Point(0, wfHeader.Bounds.Height), secondaryView)!.Value.Y;
+                var wfPlotterTop = wfPlotter.TranslatePoint(new Point(0, 0), secondaryView)!.Value.Y;
                 var wfTabBarTop = secondaryView.PaneTabBar.TranslatePoint(new Point(0, 0), secondaryView)!.Value.Y;
+                var wfTabBarBottom = wfTabBarTop + secondaryView.PaneTabBar.Bounds.Height;
                 Assert.True(wfTabBarTop >= wfHeaderBottom,
                     $"Waveform floating pill top ({wfTabBarTop}) should stay below WaveformHeaderBar bottom ({wfHeaderBottom})");
+                Assert.True(wfTabBarBottom <= wfPlotterTop + 26.5,
+                    $"Waveform floating pill bottom ({wfTabBarBottom}) should fit inside Plotter PadTop ({wfPlotterTop + 26.0})");
+                Assert.True(wfPlotter.TopRightLegendInset >= secondaryView.PaneTabBar.Bounds.Width,
+                    $"Plotter TopRightLegendInset ({wfPlotter.TopRightLegendInset}) should clear floating pill width ({secondaryView.PaneTabBar.Bounds.Width})");
+
+                // Open A/B measurement cursors -> WaveformCursorBar appears with ResetCursors button on the right;
+                // floating pill MUST shift dynamically below WaveformCursorBar without overlapping the button.
+                wf.ToggleCursorsCommand.Execute(null);
+                wf.UpdateCursorReadout(new PlotCursorReadout(5, 25, "#5", "#25", 0.2, [new PlotCursorChannelDelta(0, "CH1", true, 0.5, true, -0.5)]));
+                window.UpdateLayout();
+                var wfCursorBar = secondaryView.FindControl<Border>("WaveformCursorBar")!;
+                Assert.True(wfCursorBar.IsVisible);
+                var wfCursorBarBottom = wfCursorBar.TranslatePoint(new Point(0, wfCursorBar.Bounds.Height), secondaryView)!.Value.Y;
+                var wfTabBarTopWithCursors = secondaryView.PaneTabBar.TranslatePoint(new Point(0, 0), secondaryView)!.Value.Y;
+                Assert.True(wfTabBarTopWithCursors >= wfCursorBarBottom,
+                    $"Waveform floating pill top ({wfTabBarTopWithCursors}) should stay below WaveformCursorBar bottom ({wfCursorBarBottom})");
 
                 // 7. Middle-click on floating waveform tab closes it cleanly
                 var wfTab = secondaryView.PaneTabBar.GetVisualDescendants()
@@ -183,6 +205,17 @@ public sealed class FloatingTabBarTests
                 window.MouseUp(wfTabCenter, MouseButton.Middle);
                 window.UpdateLayout();
                 Assert.Empty(vm.Waveforms);
+
+                // 8. Draft card in split pane clears floating pill cleanly without border overlap
+                vm.AddNewSession();
+                window.UpdateLayout();
+                var draftView = secondaryView.GetVisualDescendants().OfType<DraftConnectionView>().Single(d => d.IsEffectivelyVisible);
+                var draftInset = draftView.FindControl<Border>("ViewportInset")!;
+                var draftCard = Assert.IsType<Border>(draftInset.Child);
+                var draftCardTop = draftCard.TranslatePoint(new Point(0, 0), secondaryView)!.Value.Y;
+                var draftTabBarBottom = secondaryView.PaneTabBar.TranslatePoint(new Point(0, secondaryView.PaneTabBar.Bounds.Height), secondaryView)!.Value.Y;
+                Assert.True(draftCardTop >= draftTabBarBottom + 4.0,
+                    $"Draft card top ({draftCardTop}) should clear floating pill bottom ({draftTabBarBottom})");
             }
             finally
             {

@@ -46,7 +46,7 @@
     </Style>
   </UserControl.Styles>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <Border Name="ViewportInset" Padding="20,20,20,20">
+    <Border Name="ViewportInset" Padding="20,40,20,20">
       <Border Background="{DynamicResource Brush.BgCardDark}"
               BorderBrush="{DynamicResource Brush.GlassRim}"
               BorderThickness="1" CornerRadius="{DynamicResource Radius.Draft}" Padding="20,18"

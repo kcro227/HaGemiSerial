@@ -232,6 +232,8 @@ public sealed class SerialPlotterControl : Control
         AvaloniaProperty.Register<SerialPlotterControl, bool>(nameof(ShowCursors));
     public static readonly StyledProperty<bool> IsDarkThemeProperty =
         AvaloniaProperty.Register<SerialPlotterControl, bool>(nameof(IsDarkTheme), true);
+    public static readonly StyledProperty<double> TopRightLegendInsetProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, double>(nameof(TopRightLegendInset));
 
     private const int MaxAxisTicks = 12;
 
@@ -417,6 +419,15 @@ public sealed class SerialPlotterControl : Control
     {
         get => GetValue(IsDarkThemeProperty);
         set => SetValue(IsDarkThemeProperty, value);
+    }
+
+    /// <summary>
+    /// Right-edge horizontal clearance reserved inside the top legend strip (e.g. for a floating tab pill).
+    /// </summary>
+    public double TopRightLegendInset
+    {
+        get => GetValue(TopRightLegendInsetProperty);
+        set => SetValue(TopRightLegendInsetProperty, value);
     }
 
 
@@ -614,9 +625,9 @@ public sealed class SerialPlotterControl : Control
             _viewportDirty = true;
             InvalidateVisual();
         }
-        else if (change.Property == ShowRightEdgeValuesProperty)
+        else if (change.Property == ShowRightEdgeValuesProperty || change.Property == TopRightLegendInsetProperty)
         {
-            _lastLiveTextRebuildTicks = 0;
+            if (change.Property == ShowRightEdgeValuesProperty) _lastLiveTextRebuildTicks = 0;
             InvalidateVisual();
         }
         else if (change.Property == ShowCursorsProperty)
@@ -1834,6 +1845,7 @@ public sealed class SerialPlotterControl : Control
 
         // Top interactive pill legend bar (click to toggle channel visibility, Ctrl+click to solo)
         Array.Clear(_legendHitRects);
+        var legendRightLimit = Math.Max(PadLeft + 32.0, bounds.Width - Math.Max(0.0, TopRightLegendInset));
         var legendX = PadLeft;
         if (hoverSampleIdx >= 0)
         {
@@ -1877,7 +1889,7 @@ public sealed class SerialPlotterControl : Control
                 ref liveTextSkipped);
             var chipWidth = tag.Width + 20;
             var reserveOverflow = s < _cachedChannelCount - 1 ? 30.0 : 6.0;
-            if (legendX + chipWidth < bounds.Width - reserveOverflow)
+            if (legendX + chipWidth < legendRightLimit - reserveOverflow)
             {
                 var chipRect = new Rect(legendX - 2, 3, chipWidth, Math.Max(18, tag.Height + 4));
                 _legendHitRects[s] = chipRect;
@@ -1919,7 +1931,7 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (overflowChannels > 0 && legendX + 24 < bounds.Width - 2)
+        if (overflowChannels > 0 && legendX + 24 < legendRightLimit - 2)
         {
             var moreLbl = _legendOverflowLabel.Update($"+{overflowChannels}", 9.5, labelBrush, MonoBoldTypeface);
             var moreRect = new Rect(legendX - 2, 3, moreLbl.Width + 10, 18);

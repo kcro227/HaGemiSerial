@@ -42,12 +42,12 @@
     <Style Selector="Border.editor-group-toolbar.floating">
       <Setter Property="Grid.Row" Value="1" />
       <Setter Property="ZIndex" Value="30" />
-      <Setter Property="Height" Value="26" />
+      <Setter Property="Height" Value="24" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Top" />
       <Setter Property="Margin" Value="0,8,18,0" />
       <Setter Property="Padding" Value="3,0" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
       <Setter Property="BoxShadow" Value="0 4 14 0 #48000000" />
@@ -68,28 +68,16 @@
       <Setter Property="Opacity" Value="0.16" />
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <!-- Context-aware top-right offsets so the floating pill never collides with Draft, FindBar, #1 Channel Header, or Waveform Header -->
-    <Style Selector="UserControl.draft-active Border.editor-group-toolbar.floating">
-      <Setter Property="Margin" Value="0,10,12,0" />
-    </Style>
-    <Style Selector="UserControl.find-open Border.editor-group-toolbar.floating">
-      <Setter Property="Margin" Value="0,46,18,0" />
-    </Style>
-    <Style Selector="UserControl.split-channels Border.editor-group-toolbar.floating">
-      <Setter Property="Margin" Value="0,36,18,0" />
-    </Style>
-    <Style Selector="UserControl.find-open.split-channels Border.editor-group-toolbar.floating">
-      <Setter Property="Margin" Value="0,74,18,0" />
-    </Style>
-    <Style Selector="UserControl.waveform-active Border.editor-group-toolbar.floating">
-      <Setter Property="Margin" Value="0,40,14,0" />
-    </Style>
     <!-- Compact tabs + hover-reveal pane actions inside floating pill to keep resting footprint minimal -->
     <Style Selector="Border.editor-group-toolbar.floating Border.feiyu-tab">
-      <Setter Property="Height" Value="20" />
+      <Setter Property="Height" Value="18" />
       <Setter Property="Padding" Value="6,0,4,0" />
       <Setter Property="Margin" Value="0,0,2,0" />
-      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="CornerRadius" Value="4.5" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating StackPanel.pane-actions Button">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="18" />
     </Style>
     <Style Selector="Border.editor-group-toolbar.floating Border.feiyu-tab:pointerover">
       <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
@@ -298,7 +286,7 @@
           <Grid RowDefinitions="Auto,*" DataContext="{Binding ActiveSessionTab}" x:DataType="vm:SessionDocumentViewModel">
             <ctrl:LiquidGlassLens Grid.RowSpan="2" EdgeOnly="True" Tint="{DynamicResource Brush.BgEditor}" />
             <!-- On-Demand VS Code Find Bar (Ctrl+F / Esc) -->
-            <Border Grid.Row="0" Classes="anim-slide-down" IsVisible="{Binding IsFindBarOpen, FallbackValue=False}"
+            <Border Name="FindBarHost" Grid.Row="0" Classes="anim-slide-down" IsVisible="{Binding IsFindBarOpen, FallbackValue=False}"
                     Background="{DynamicResource Brush.BgSidebar}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                     Padding="10,6">
@@ -323,7 +311,7 @@
             <Grid Name="SplitChannelsHost" Grid.Row="1">
               <Grid Name="PrimaryChannelPane" RowDefinitions="Auto,*">
                 <!-- #1 Catch-all Header Bar (shown only when independent rule split mode is enabled) -->
-                <Border Grid.Row="0" Height="28" Padding="6,0"
+                <Border Name="PrimaryChannelHeader" Grid.Row="0" Height="28" Padding="6,0"
                         IsVisible="{Binding ShowSplitChannels, FallbackValue=False}"
                         Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
@@ -724,7 +712,7 @@
             </Border>
 
             <!-- A/B Measurement Cursors Readout Strip -->
-            <Border Grid.Row="1"
+            <Border Name="WaveformCursorBar" Grid.Row="1"
                     IsVisible="{Binding ShowCursorReadoutBar, FallbackValue=False}"
                     Background="{DynamicResource Brush.BgPanelElevated}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
