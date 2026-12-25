@@ -7,13 +7,10 @@
 
   <Grid RowDefinitions="Auto,Auto,Auto,*">
     <!-- ==================== 1. PINNED STUDIO HEADER ==================== -->
-    <Border Grid.Row="0" Padding="10,9,8,8"
-            BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+    <Border Grid.Row="0" Classes="sidebar-header">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-          <Border Width="22" Height="22" CornerRadius="6"
-                  Background="{DynamicResource Brush.AccentSoft}"
-                  BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1">
+          <Border Classes="sidebar-icon-badge">
             <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Canvas Width="16" Height="16">
                 <Path Data="M1.5 8.5h2.5l2-4.5 2.5 8 2-4.5 1.5 1h2.5"
@@ -179,10 +176,10 @@
               <Grid ColumnDefinitions="*,Auto,Auto">
                 <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.RulesSection}" FontSize="11" FontWeight="SemiBold"
                            Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="#1F89D185" CornerRadius="4" Padding="5,1" Margin="0,0,6,0"
+                <Border Grid.Column="1" Background="{DynamicResource Brush.SuccessSoft}" BorderBrush="{DynamicResource Brush.SuccessBorder}" BorderThickness="1" CornerRadius="4" Padding="5,1" Margin="0,0,6,0"
                         VerticalAlignment="Center" IsVisible="{Binding !HasValidationError}">
                   <TextBlock Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="9.5" FontWeight="SemiBold"
-                             Foreground="#89D185" VerticalAlignment="Center" />
+                             Foreground="{DynamicResource Brush.Success}" VerticalAlignment="Center" />
                 </Border>
                 <Button Grid.Column="2" Classes="wf-chip" Height="20" MinHeight="20" Padding="7,0"
                         IsEnabled="{Binding CanAddRule}"
@@ -215,7 +212,7 @@
                             <TextBlock Grid.Column="2" Text="{Binding DisplayTitle}" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center" />
-                            <Ellipse Grid.Column="3" Width="6" Height="6" Fill="#F14C4C" Margin="4,0,0,0" VerticalAlignment="Center"
+                            <Ellipse Grid.Column="3" Width="6" Height="6" Fill="{DynamicResource Brush.Failure}" Margin="4,0,0,0" VerticalAlignment="Center"
                                      IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ValidationError}" />
                           </Grid>
                         </Button>
@@ -239,9 +236,9 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
 
-              <Border Background="#26F14C4C" BorderBrush="#66F14C4C" BorderThickness="1" CornerRadius="5" Padding="7,5"
+              <Border Background="{DynamicResource Brush.FailureSoft}" BorderBrush="{DynamicResource Brush.FailureBorder}" BorderThickness="1" CornerRadius="5" Padding="7,5"
                       IsVisible="{Binding HasValidationError}">
-                <TextBlock Text="{Binding ValidationError}" FontSize="10.5" Foreground="#F14C4C" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ValidationError}" FontSize="10.5" Foreground="{DynamicResource Brush.Failure}" TextWrapping="Wrap" />
               </Border>
             </StackPanel>
           </Border>
@@ -609,9 +606,9 @@
                   </StackPanel>
                 </Grid>
 
-                <Border Background="#26E58852" BorderBrush="#66E58852" BorderThickness="1" CornerRadius="5" Padding="7,5"
+                <Border Background="{DynamicResource Brush.WarningSoft}" BorderBrush="{DynamicResource Brush.WarningBorder}" BorderThickness="1" CornerRadius="5" Padding="7,5"
                         IsVisible="{Binding HasRangeError}">
-                  <TextBlock Text="{DynamicResource Loc.Plotter.RangeError}" FontSize="10.5" Foreground="#E58852" TextWrapping="Wrap" />
+                  <TextBlock Text="{DynamicResource Loc.Plotter.RangeError}" FontSize="10.5" Foreground="{DynamicResource Brush.Warning}" TextWrapping="Wrap" />
                 </Border>
               </StackPanel>
             </StackPanel>

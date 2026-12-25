@@ -12,7 +12,8 @@ public sealed record ParsedFieldValue(
     string DataType,
     string RawHex,
     string DisplayValue,
-    string Unit);
+    string Unit,
+    double? NumericValue = null);
 
 public sealed record ParsedFrameResult(
     DateTime TimestampLocal,
@@ -94,13 +95,14 @@ public sealed class ProtocolParserEngine
                 }
 
                 var slice = frame.Slice(f.ByteOffset, fieldLen);
-                var valueText = DecodeFieldValue(slice, f);
+                var valueText = DecodeFieldValue(slice, f, out var numericValue);
                 fields.Add(new ParsedFieldValue(
                     f.Name ?? string.Empty,
                     f.DataType ?? "hex",
                     PayloadCodec.ToSpacedHex(slice),
                     valueText,
-                    f.Unit ?? string.Empty));
+                    f.Unit ?? string.Empty,
+                    numericValue));
             }
 
             result = new ParsedFrameResult(
@@ -155,23 +157,35 @@ public sealed class ProtocolParserEngine
         _ => Math.Max(1, field.Length),
     };
 
-    private static string DecodeFieldValue(ReadOnlySpan<byte> slice, ProtocolFieldConfig field)
+    private static string DecodeFieldValue(ReadOnlySpan<byte> slice, ProtocolFieldConfig field, out double? numericValue)
     {
+        numericValue = null;
         var type = (field.DataType ?? string.Empty).ToLowerInvariant();
-        var scale = Math.Abs(field.Scale) < 1e-12 ? 1.0 : field.Scale;
+        var scale = !double.IsFinite(field.Scale) || Math.Abs(field.Scale) < 1e-12 ? 1.0 : field.Scale;
         var hasScale = Math.Abs(scale - 1.0) > 1e-12;
 
         switch (type)
         {
             case "uint8":
+            {
+                var scaled = slice[0] * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
                 return FormatNumeric(slice[0], scale, hasScale);
+            }
             case "int8":
-                return FormatNumeric((sbyte)slice[0], scale, hasScale);
+            {
+                var raw = (sbyte)slice[0];
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
+                return FormatNumeric(raw, scale, hasScale);
+            }
             case "uint16":
             {
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadUInt16BigEndian(slice)
                     : BinaryPrimitives.ReadUInt16LittleEndian(slice);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
                 return FormatNumeric(raw, scale, hasScale);
             }
             case "int16":
@@ -179,6 +193,8 @@ public sealed class ProtocolParserEngine
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadInt16BigEndian(slice)
                     : BinaryPrimitives.ReadInt16LittleEndian(slice);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
                 return FormatNumeric(raw, scale, hasScale);
             }
             case "uint32":
@@ -186,6 +202,8 @@ public sealed class ProtocolParserEngine
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadUInt32BigEndian(slice)
                     : BinaryPrimitives.ReadUInt32LittleEndian(slice);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
                 return FormatNumeric(raw, scale, hasScale);
             }
             case "int32":
@@ -193,6 +211,8 @@ public sealed class ProtocolParserEngine
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadInt32BigEndian(slice)
                     : BinaryPrimitives.ReadInt32LittleEndian(slice);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
                 return FormatNumeric(raw, scale, hasScale);
             }
             case "float32":
@@ -200,14 +220,18 @@ public sealed class ProtocolParserEngine
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadSingleBigEndian(slice)
                     : BinaryPrimitives.ReadSingleLittleEndian(slice);
-                return (raw * scale).ToString("F3", CultureInfo.InvariantCulture);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
+                return scaled.ToString("F3", CultureInfo.InvariantCulture);
             }
             case "float64":
             {
                 var raw = field.BigEndian
                     ? BinaryPrimitives.ReadDoubleBigEndian(slice)
                     : BinaryPrimitives.ReadDoubleLittleEndian(slice);
-                return (raw * scale).ToString("F4", CultureInfo.InvariantCulture);
+                var scaled = raw * scale;
+                if (double.IsFinite(scaled)) numericValue = scaled;
+                return scaled.ToString("F4", CultureInfo.InvariantCulture);
             }
             case "ascii":
                 return Encoding.UTF8.GetString(slice).TrimEnd('\0');

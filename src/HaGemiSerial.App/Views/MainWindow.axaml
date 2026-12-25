@@ -24,13 +24,7 @@
         KeyDown="OnWindowKeyDown">
 
   <Border Name="RootFrameBorder" Background="{DynamicResource Brush.BgCanvasBase}">
-  <Panel Name="WindowContentHost" RenderTransformOrigin="50%,50%" RenderTransform="scale(1)" Opacity="1">
-    <Panel.Transitions>
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-      </Transitions>
-    </Panel.Transitions>
+  <Panel Name="WindowContentHost">
     <!-- ==================== LAYER 0: OPTIONAL CUSTOM BACKGROUND IMAGE (Pre-blurred offline for 0 per-frame shader overhead) ==================== -->
     <Border Background="{DynamicResource Brush.BgCanvasBase}" IsHitTestVisible="False">
       <Image Source="{Binding BackgroundImageBitmap}"
@@ -64,8 +58,8 @@
                       Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                       BorderThickness="1" CornerRadius="5" Padding="8,1" VerticalAlignment="Center" Margin="4,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <Ellipse Width="6" Height="6" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
-                  <Ellipse Width="6" Height="6" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
+                  <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Success}" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
+                  <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.StatusIdle}" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding StatusConnectionText}" FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="110" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
                              Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -138,7 +132,7 @@
                                                   Click="OnTitleBarTabMergePaneClick" />
                                         <Separator />
                                         <MenuItem Header="{DynamicResource Loc.Tab.Close}"
-                                                  Foreground="#F14C4C"
+                                                  Foreground="{DynamicResource Brush.Failure}"
                                                   Click="OnTitleBarTabCloseClick" />
                                       </ContextMenu>
                                     </Border.ContextMenu>
@@ -174,7 +168,7 @@
               <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                           Spacing="5" Margin="4,0,4,0">
                 <!-- Compact Multi-Pane Split Menu (always accessible: split right/down + sync actions when split) -->
-                <Button Classes="compact" Focusable="False" Height="22" Padding="7,0" FontSize="11"
+                <Button Classes="compact toolbar-btn" Focusable="False"
                         ToolTip.Tip="多分栏布局与同步操作">
                   <Button.Flyout>
                     <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -225,7 +219,7 @@
                     </StackPanel>
                   </Border>
 
-                  <Button Classes="icon-btn" Focusable="False" Width="24" Height="22" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
+                  <Button Classes="icon-btn" Focusable="False" Width="24" Height="22" CornerRadius="5" Command="{Binding ToggleFindBarCommand}" ToolTip.Tip="搜索接收区 (Ctrl+F)">
                     <Viewbox Width="13" Height="13">
                       <Canvas Width="16" Height="16">
                         <Path Data="M11.2 7a4.2 4.2 0 1 1-8.4 0 4.2 4.2 0 0 1 8.4 0zM10.2 10.2L14 14"
@@ -235,14 +229,14 @@
                     </Viewbox>
                   </Button>
 
-                  <Button Classes="compact" Focusable="False" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
+                  <Button Classes="compact toolbar-btn" Focusable="False" Command="{Binding TogglePauseCommand}" ToolTip.Tip="暂停 / 继续接收">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsPaused}" VerticalAlignment="Center" />
-                      <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsPaused}" Foreground="{DynamicResource Brush.Warning}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
 
-                  <Button Classes="compact" Focusable="False" Padding="7,0" Height="22" FontSize="11.5" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
+                  <Button Classes="compact toolbar-btn" Focusable="False" Command="{Binding ClearTerminalCommand}" Content="{DynamicResource Loc.Terminal.Clear}" />
 
                   <Border Background="{DynamicResource Brush.OverlayChip2}" BorderBrush="{DynamicResource Brush.BorderStrong}"
                           BorderThickness="1" CornerRadius="5" Padding="2" Height="22">
@@ -252,22 +246,20 @@
                     </StackPanel>
                   </Border>
 
-                  <Button Classes="compact terminal-toggle" Focusable="False"
+                  <Button Classes="compact toolbar-btn terminal-toggle" Focusable="False"
                           Classes.active="{Binding IsSplitChannelsEnabled}"
                           IsVisible="{Binding HasTerminal}"
-                          Padding="7,0" Height="22" FontSize="11.5"
                           Command="{Binding ToggleSplitChannelsCommand}"
                           ToolTip.Tip="{DynamicResource Loc.Channels.ToolbarToggleTip}"
                           Content="{DynamicResource Loc.Channels.ToolbarToggle}" />
 
-                  <Button Classes="compact terminal-toggle tx-toggle-btn" Focusable="False"
+                  <Button Classes="compact toolbar-btn terminal-toggle tx-toggle-btn" Focusable="False"
                           Classes.active="{Binding IsTxVisible}"
                           IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTitleBarTxToggle}"
-                          Padding="7,0" Height="22" FontSize="11.5"
                           Command="{Binding ToggleTxHiddenCommand}"
                           ToolTip.Tip="显示 / 完全隐藏发送区 (Ctrl+J)">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                      <Ellipse Width="6" Height="6" Fill="#CCA700" VerticalAlignment="Center"
+                      <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Warning}" VerticalAlignment="Center"
                                IsVisible="{Binding IsLoopSendingWhileTxHidden}" />
                       <TextBlock Text="发送" VerticalAlignment="Center" />
                     </StackPanel>
@@ -279,26 +271,25 @@
                   <Border BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="4" Padding="5,1" Height="22" VerticalAlignment="Center">
                     <TextBlock Text="VT · ANSI" FontFamily="{DynamicResource Font.Terminal}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                   </Border>
-                  <Button Classes="compact terminal-toggle" Focusable="False"
+                  <Button Classes="compact toolbar-btn terminal-toggle" Focusable="False"
                           Classes.active="{Binding TerminalLocalEcho}"
-                          Height="22" Padding="7,0" FontSize="11"
                           Command="{Binding ToggleTerminalLocalEchoCommand}"
                           ToolTip.Tip="点击切换本地回显（默认关闭；仅在远端设备不回显时开启，避免字符重复）">
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                      <Ellipse Width="6" Height="6" Fill="#89D185" IsVisible="{Binding TerminalLocalEcho}" VerticalAlignment="Center" />
-                      <Ellipse Width="6" Height="6" Fill="#7A7A7A" IsVisible="{Binding !TerminalLocalEcho}" VerticalAlignment="Center" />
+                      <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Success}" IsVisible="{Binding TerminalLocalEcho}" VerticalAlignment="Center" />
+                      <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.StatusIdle}" IsVisible="{Binding !TerminalLocalEcho}" VerticalAlignment="Center" />
                       <TextBlock Text="本地回显" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
                 </StackPanel>
 
-                <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding IsTerminalMode}" Padding="8,0" Height="22" FontSize="11.5"
+                <Button Classes="compact toolbar-btn terminal-toggle" Focusable="False" Classes.active="{Binding IsTerminalMode}" Padding="8,0"
                         Command="{Binding ToggleTerminalModeCommand}"
                         ToolTip.Tip="切换交互式 VT/ANSI 串口终端"
                         Content="终端" />
               </StackPanel>
 
-              <Button Classes="compact terminal-toggle" Focusable="False" Classes.active="{Binding HasWaveforms}" Padding="7,0" Height="22" FontSize="11.5"
+              <Button Classes="compact toolbar-btn terminal-toggle" Focusable="False" Classes.active="{Binding HasWaveforms}"
                       Command="{Binding OpenWaveformWorkspaceCommand}"
                       ToolTip.Tip="打开 / 配置独立波形分栏视图"
                       Content="波形" />
@@ -309,7 +300,7 @@
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
               <Button Classes="tb-btn" Width="44" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
-                <TextBlock Text="中/EN" FontSize="11.5" FontWeight="Normal" />
+                <TextBlock Text="中/EN" FontSize="11.5" FontWeight="Normal" VerticalAlignment="Center" Margin="0,1,0,0" />
               </Button>
               <Button Classes="tb-btn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="快速切换深浅模式（更多毛玻璃主题请在左侧「设置 → 外观与主题」切换）">
                 <Viewbox Width="15" Height="15">
@@ -338,7 +329,7 @@
                   </Canvas>
                 </Viewbox>
               </Button>
-              <Border Width="1" Height="18" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
+              <Border Width="1" Height="16" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0" />
               <Button Classes="win-caption" Focusable="False" Click="OnMinimizeClick" ToolTip.Tip="最小化">
                 <Viewbox Width="15" Height="15" IsHitTestVisible="False">
                   <Canvas Width="16" Height="16">
@@ -490,14 +481,14 @@
                   <DockPanel LastChildFill="True">
                     <!-- Right-pinned: Clear + Send Button + Collapse Chevron + Hide Close -->
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4" Margin="6,0,0,0">
-                      <Button Classes="icon-btn" Focusable="False"
+                      <Button Classes="icon-btn" Focusable="False" Width="24" Height="24"
                               IsVisible="{Binding SendText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                               Command="{Binding ClearSendInputCommand}"
                               ToolTip.Tip="清空发送输入">
                         <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
                       </Button>
 
-                      <Button Classes="accent" Focusable="False" Height="24" Padding="8,0"
+                      <Button Classes="accent" Focusable="False" MinHeight="24" Height="24" Padding="9,0"
                               IsEnabled="{Binding IsConnected}"
                               Command="{Binding SendPrimaryPayloadCommand}"
                               ToolTip.Tip="发送到当前焦点串口 (Ctrl+Enter)">
@@ -514,14 +505,14 @@
                         </StackPanel>
                       </Button>
 
-                      <Button Classes="icon-btn" Focusable="False" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="精简折叠 / 展开发送区">
+                      <Button Classes="icon-btn" Focusable="False" Width="24" Height="24" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="精简折叠 / 展开发送区">
                         <Panel>
                           <TextBlock Text="⌄" FontSize="13" IsVisible="{Binding !IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-3,0,0" />
                           <TextBlock Text="⌃" FontSize="13" IsVisible="{Binding IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,3,0,0" />
                         </Panel>
                       </Button>
 
-                      <Button Classes="icon-btn" Focusable="False" Command="{Binding HideTxPaneCommand}" ToolTip.Tip="完全隐藏发送区 (Ctrl+J，可从标题栏「发送」重新打开)">
+                      <Button Classes="icon-btn" Focusable="False" Width="24" Height="24" Command="{Binding HideTxPaneCommand}" ToolTip.Tip="完全隐藏发送区 (Ctrl+J，可从标题栏「发送」重新打开)">
                         <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
                       </Button>
                     </StackPanel>
@@ -549,13 +540,13 @@
                         </StackPanel>
                       </Border>
 
-                      <Button Classes="compact" Height="24" Padding="6,0" Margin="0,0,6,0" FontSize="11"
+                      <Button Classes="compact" MinHeight="24" Height="24" Padding="7,0" Margin="0,0,6,0" FontSize="11"
                               IsVisible="{Binding SendIsHex}" Command="{Binding FormatHexSendInputCommand}"
                               Content="格式化" ToolTip.Tip="自动整理 HEX 字节为两位大写空格分隔格式" />
 
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
                         <TextBlock Text="{DynamicResource Loc.Send.LineEnding}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                        <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.LineEndingOptions}"
+                        <ComboBox Classes="compact" MinHeight="24" Height="24" ItemsSource="{x:Static vm:SessionDocumentViewModel.LineEndingOptions}"
                                   SelectedItem="{Binding SelectedLineEnding}" Width="70" />
                       </StackPanel>
 
@@ -565,30 +556,30 @@
 
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
                         <TextBlock Text="{DynamicResource Loc.Send.Checksum}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-                        <ComboBox Classes="compact" ItemsSource="{x:Static vm:SessionDocumentViewModel.ChecksumOptions}"
+                        <ComboBox Classes="compact" MinHeight="24" Height="24" ItemsSource="{x:Static vm:SessionDocumentViewModel.ChecksumOptions}"
                                   SelectedItem="{Binding SelectedChecksum}" Width="104" />
                       </StackPanel>
 
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,6,0">
                         <CheckBox IsChecked="{Binding IsLoopSending}" Content="{DynamicResource Loc.Send.Loop}" FontSize="11.5" VerticalAlignment="Center" />
-                        <TextBox Classes="compact" Text="{Binding LoopIntervalMs}" Width="48" ToolTip.Tip="循环发送间隔 (ms，20 ~ 60000)" />
+                        <TextBox Classes="compact" MinHeight="24" Height="24" Text="{Binding LoopIntervalMs}" Width="48" ToolTip.Tip="循环发送间隔 (ms，20 ~ 60000)" />
                         <TextBlock Text="ms" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
                                    Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                       </StackPanel>
 
-                      <Button Classes="icon-btn" Margin="0,0,6,0" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
+                      <Button Classes="icon-btn" Width="24" Height="24" Margin="0,0,6,0" Command="{Binding ToggleHistoryPopoverCommand}" ToolTip.Tip="发送历史（发送框内支持 ↑ / ↓ 调出）">
                         <TextBlock Text="↺" FontSize="13" />
                       </Button>
 
                       <Border IsVisible="{Binding !IsConnected}"
-                              Background="#26CCA700" BorderBrush="#59CCA700" BorderThickness="1"
+                              Background="{DynamicResource Brush.WarningSoft}" BorderBrush="{DynamicResource Brush.WarningBorder}" BorderThickness="1"
                               CornerRadius="4" Padding="6,1" Height="20" Margin="0,0,6,0" VerticalAlignment="Center">
-                        <TextBlock Text="未连接" FontSize="10.5" Foreground="#CCA700" VerticalAlignment="Center" />
+                        <TextBlock Text="未连接" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource Brush.Warning}" VerticalAlignment="Center" />
                       </Border>
 
                       <TextBox Name="SharedQuickSendBox" Classes="compact"
                                IsVisible="{Binding IsTxCollapsed}"
-                               Width="148" Height="24"
+                               Width="148" MinHeight="24" Height="24"
                                FontFamily="{DynamicResource Font.Terminal}" FontSize="12"
                                Text="{Binding QuickSendText}"
                                PlaceholderText="快速发送（回车）"
@@ -649,7 +640,7 @@
                     Background="{DynamicResource Brush.BgPanelElevated}"
                     BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
                     CornerRadius="8" ClipToBounds="True"
-                    BoxShadow="0 8 26 0 #88000000">
+                    BoxShadow="{DynamicResource Shadow.Popover}">
               <Grid RowDefinitions="Auto,*">
                 <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
                         BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
@@ -696,13 +687,13 @@
     </Border>
 
     <!-- ==================== OVERLAY 1: VS CODE COMMAND PALETTE (Ctrl+Shift+P) ==================== -->
-    <Border IsVisible="{Binding CommandPalette.IsOpen}" Background="#72000000"
+    <Border IsVisible="{Binding CommandPalette.IsOpen}" Background="{DynamicResource Brush.ModalBackdrop}"
             PointerPressed="OnPaletteBackdropPointerPressed">
       <Border Classes="anim-palette-card" Width="540" MaxHeight="420" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,68,0,0"
               Background="{DynamicResource Brush.BgPanelElevated}"
               BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
               CornerRadius="8" Padding="10"
-              BoxShadow="0 12 36 0 #70000000">
+              BoxShadow="{DynamicResource Shadow.Palette}">
         <Grid RowDefinitions="Auto,*">
           <TextBox Name="CommandPaletteInput" Grid.Row="0" Classes="compact" Margin="0,0,0,8"
                    Text="{Binding CommandPalette.Query}"
@@ -748,9 +739,9 @@
         <DataTemplate x:DataType="vm:ToastNotificationItem">
           <Border Classes="ios-toast"
                   Background="{DynamicResource Brush.BgPanelElevated}"
-                  BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
-                  CornerRadius="10" Padding="10,8"
-                  BoxShadow="0 8 24 0 #55000000">
+                  BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                  CornerRadius="8" Padding="10,8"
+                  BoxShadow="{DynamicResource Shadow.Toast}">
             <Grid ColumnDefinitions="Auto,9,*,6,Auto">
               <Border Grid.Column="0" Width="3" MinHeight="16" CornerRadius="2"
                       Background="{Binding AccentBrush}" VerticalAlignment="Stretch" />

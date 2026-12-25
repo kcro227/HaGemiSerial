@@ -13,7 +13,7 @@ public static class ThemeService
     public static readonly IReadOnlyDictionary<string, (string Accent, string Hover, string Focus)> AccentPresets =
         new Dictionary<string, (string, string, string)>
         {
-            ["SignalBlue"] = ("#2563D9", "#1C55BF", "#69ABFF"),
+            ["SignalBlue"] = ("#2D6AE0", "#3E7BF2", "#6AA8FF"),
             ["TechBlue"] = ("#0E639C", "#1177BB", "#007ACC"),      // Classic VS Code Dark+ Blue
             ["iOSBlue"] = ("#0A84FF", "#3399FF", "#0A84FF"),       // Apple iOS System Blue
             ["CyanTeal"] = ("#1F8A7C", "#27A393", "#2BB8A6"),      // Eye-care Teal
@@ -59,9 +59,9 @@ public static class ThemeService
     public static readonly IReadOnlyList<ThemePresetDefinition> ThemePresets =
     [
         new("Signal Dark", "Signal · Dark", true, "SignalBlue", AppBackdropMode.Solid, 0.94,
-            "#141B26", "#1B2330", "#2563D9", "#101620", "#1B2330", "#141B26", "#19212D", "#202A39"),
+            "#121925", "#17202E", "#2D6AE0", "#0D131D", "#17202E", "#121925", "#161E2B", "#1A2434"),
         new("Signal Light", "Signal · Light", false, "SignalBlue", AppBackdropMode.Solid, 0.96,
-            "#FFFFFF", "#FAFBFE", "#2563D9", "#EDF1F7", "#FAFBFE", "#FFFFFF", "#F6F8FC", "#FFFFFF"),
+            "#FFFFFF", "#F6F8FB", "#2563D9", "#EAF0F6", "#F6F8FB", "#FFFFFF", "#F1F4F9", "#FFFFFF"),
         new("VS Code Dark+", "经典深色", true, "TechBlue", AppBackdropMode.Solid, 0.94,
             "#1E1E1E", "#252526", "#0E639C"),
         new("VS Code Light+", "经典浅色", false, "TechBlue", AppBackdropMode.Solid, 0.96,
@@ -246,6 +246,11 @@ public static class ThemeService
 
     public static (Color Accent, Color Hover, Color Focus) ResolveAccentTriplet(AppSettings settings)
     {
+        if (string.Equals(settings.AccentPreset, "SignalBlue", StringComparison.Ordinal) && !settings.IsDarkTheme)
+        {
+            return (Color.Parse("#2563D9"), Color.Parse("#1D52BA"), Color.Parse("#2563D9"));
+        }
+
         if (string.Equals(settings.AccentPreset, "TechBlue", StringComparison.Ordinal) && !settings.IsDarkTheme)
         {
             return (Color.Parse("#007ACC"), Color.Parse("#0062A3"), Color.Parse("#0090F1"));
@@ -291,10 +296,33 @@ public static class ThemeService
         var res = Application.Current.Resources;
         var (accent, accentHover, focus) = ResolveAccentTriplet(settings);
         if (!settings.IsDarkTheme && settings.AccentPreset == "SignalBlue") focus = accent;
-        SetBrush(res, "Brush.Receive", Color.Parse(settings.IsDarkTheme ? "#5CDBBE" : "#00775E"));
-        SetBrush(res, "Brush.Transmit", Color.Parse(settings.IsDarkTheme ? "#82B8FF" : "#185DC2"));
-        SetBrush(res, "Brush.Failure", Color.Parse(settings.IsDarkTheme ? "#FF9595" : "#B72839"));
-        var accentSoft = Color.FromArgb(44, focus.R, focus.G, focus.B);
+        var darkTheme = settings.IsDarkTheme;
+        SetBrush(res, "Brush.Receive", Color.Parse(darkTheme ? "#45D9B5" : "#006B52"));
+        SetBrush(res, "Brush.Transmit", Color.Parse(darkTheme ? "#7CB6FF" : "#1A5EC4"));
+        SetBrush(res, "Brush.Failure", Color.Parse(darkTheme ? "#F87171" : "#C42B3A"));
+        SetBrush(res, "Brush.FailureSoft", darkTheme ? Color.FromArgb(34, 248, 113, 113) : Color.FromArgb(26, 196, 43, 58));
+        SetBrush(res, "Brush.FailureBorder", darkTheme ? Color.FromArgb(92, 248, 113, 113) : Color.FromArgb(84, 196, 43, 58));
+        SetBrush(res, "Brush.FailureHover", darkTheme ? Color.FromArgb(52, 248, 113, 113) : Color.FromArgb(42, 196, 43, 58));
+        SetBrush(res, "Brush.Success", Color.Parse(darkTheme ? "#3FD48F" : "#12805C"));
+        SetBrush(res, "Brush.SuccessSoft", darkTheme ? Color.FromArgb(31, 63, 212, 143) : Color.FromArgb(26, 18, 128, 92));
+        SetBrush(res, "Brush.SuccessBorder", darkTheme ? Color.FromArgb(89, 63, 212, 143) : Color.FromArgb(77, 18, 128, 92));
+        SetBrush(res, "Brush.SuccessHover", darkTheme ? Color.FromArgb(46, 63, 212, 143) : Color.FromArgb(40, 18, 128, 92));
+        SetBrush(res, "Brush.Warning", Color.Parse(darkTheme ? "#F0B429" : "#B4690E"));
+        SetBrush(res, "Brush.WarningSoft", darkTheme ? Color.FromArgb(34, 240, 180, 41) : Color.FromArgb(31, 180, 105, 14));
+        SetBrush(res, "Brush.WarningBorder", darkTheme ? Color.FromArgb(92, 240, 180, 41) : Color.FromArgb(85, 180, 105, 14));
+        SetBrush(res, "Brush.WarningHover", darkTheme ? Color.FromArgb(52, 240, 180, 41) : Color.FromArgb(46, 180, 105, 14));
+        SetBrush(res, "Brush.StatusIdle", Color.Parse(darkTheme ? "#6E7B8F" : "#94A3B8"));
+        SetBrush(res, "Brush.Danger", Color.Parse(darkTheme ? "#D63E4B" : "#C92A37"));
+        SetBrush(res, "Brush.DangerHover", Color.Parse(darkTheme ? "#E64B58" : "#DC3644"));
+        SetBrush(res, "Brush.DangerPressed", Color.Parse(darkTheme ? "#B02C38" : "#A61E2A"));
+        SetBrush(res, "Brush.DangerBorder", Color.Parse(darkTheme ? "#F06874" : "#E04A57"));
+        SetBrush(res, "Brush.Positive", Color.Parse(darkTheme ? "#1D8F5A" : "#16804F"));
+        SetBrush(res, "Brush.PositiveHover", Color.Parse(darkTheme ? "#24A86B" : "#1C965E"));
+        SetBrush(res, "Brush.PositivePressed", Color.Parse(darkTheme ? "#157045" : "#11663E"));
+        SetBrush(res, "Brush.PositiveBorder", Color.Parse(darkTheme ? "#3EC484" : "#2EA870"));
+        SetBrush(res, "Brush.SurfaceInset", darkTheme ? Color.FromArgb(38, 6, 11, 18) : Color.FromArgb(14, 15, 23, 42));
+        SetBrush(res, "Brush.ModalBackdrop", darkTheme ? Color.FromArgb(107, 5, 9, 18) : Color.FromArgb(61, 15, 23, 42));
+        var accentSoft = Color.FromArgb(darkTheme ? (byte)42 : (byte)28, focus.R, focus.G, focus.B);
         var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
 
         string? ResolveSurfaceHex(string? customHex, string? presetHex)
@@ -399,28 +427,36 @@ public static class ThemeService
             SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(16, 255, 255, 255));
             SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)62 : (byte)44, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)96 : (byte)72, 255, 255, 255) : cBorderStrong);
+            SetBrush(res, "Brush.ControlBorder", isTranslucent ? Color.FromArgb(148, 255, 255, 255) : BlendToward(cBorderStrong, Colors.White, 0.24));
             SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)96 : (byte)48, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.FrameTop", BlendToward(cTitlebar, Colors.White, 0.14));
             SetBrush(res, "Brush.FrameLeft", BlendToward(cDeep, Colors.White, 0.14));
             SetBrush(res, "Brush.FrameRight", BlendToward(cDeep, Colors.White, 0.08));
             SetBrush(res, "Brush.FrameBottom", BlendToward(cDeep, Colors.White, 0.08));
-            SetBrush(res, "Brush.TextPrimary", Color.Parse("#F0F2F5"));
-            SetBrush(res, "Brush.TextNormal", Color.Parse("#D0D4DC"));
-            SetBrush(res, "Brush.TextSecondary", Color.Parse("#B8BEC8"));
-            SetBrush(res, "Brush.TextMuted", Color.Parse("#8E96A4"));
-            SetBrush(res, "TextControlForeground", Color.Parse("#F0F2F5"));
+            SetBrush(res, "Brush.TextPrimary", Color.Parse("#EDF2FA"));
+            SetBrush(res, "Brush.TextNormal", Color.Parse("#CBD5E4"));
+            SetBrush(res, "Brush.TextSecondary", Color.Parse("#B0BED2"));
+            SetBrush(res, "Brush.TextMuted", Color.Parse("#8E9FB8"));
+            SetBrush(res, "TextControlForeground", Color.Parse("#EDF2FA"));
             SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#FFFFFF"));
             SetBrush(res, "TextControlForegroundFocused", Color.Parse("#FFFFFF"));
+            SetBrush(res, "TextControlPlaceholderForeground", Color.Parse("#8898B0"));
+            SetBrush(res, "TextControlPlaceholderForegroundPointerOver", Color.Parse("#9AA9C0"));
+            SetBrush(res, "TextControlPlaceholderForegroundFocused", Color.Parse("#9AA9C0"));
             SetBrush(res, "TextControlBackground", (isTranslucent || hasBgImage) ? WithAlpha(cInput, inputAlpha) : cInput);
             SetBrush(res, "TextControlBackgroundPointerOver", cInputHover);
             SetBrush(res, "TextControlBackgroundFocused", cInputHover);
-            SetBrush(res, "ComboBoxForeground", Color.Parse("#F0F2F5"));
+            SetBrush(res, "ComboBoxForeground", Color.Parse("#EDF2FA"));
             SetBrush(res, "ComboBoxDropDownBackground", cElevated);
             SetBrush(res, "MenuFlyoutPresenterBackground", cElevated);
-            SetBrush(res, "CheckBoxForeground", Color.Parse("#D0D4DC"));
+            SetBrush(res, "CheckBoxForeground", Color.Parse("#CBD5E4"));
             res["Shadow.Sidebar"] = isTranslucent
                 ? BoxShadows.Parse(isLiquidGlass ? "0 14 36 0 #68000000, 0 0 1 0 #66FFFFFF" : "0 12 32 0 #52000000")
                 : BoxShadows.Parse("0 8 24 0 #38000000");
+            res["Shadow.Popover"] = BoxShadows.Parse("0 10 28 0 #64000000, 0 2 8 0 #36000000");
+            res["Shadow.Floating"] = BoxShadows.Parse("0 6 18 0 #50000000, 0 1 4 0 #2C000000");
+            res["Shadow.Toast"] = BoxShadows.Parse("0 8 24 0 #58000000");
+            res["Shadow.Palette"] = BoxShadows.Parse("0 18 48 0 #74000000, 0 2 10 0 #3A000000");
         }
         else
         {
@@ -467,28 +503,36 @@ public static class ThemeService
             SetBrush(res, "Brush.ScrollTrackHover", Color.FromArgb(14, 0, 0, 0));
             SetBrush(res, "Brush.BorderSubtle", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)44 : (byte)28, 0, 0, 0) : cBorderSubtle);
             SetBrush(res, "Brush.BorderStrong", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)76 : (byte)52, 0, 0, 0) : cBorderStrong);
+            SetBrush(res, "Brush.ControlBorder", isTranslucent ? Color.FromArgb(110, 15, 23, 42) : Color.Parse("#8294AC"));
             SetBrush(res, "Brush.GlassRim", isTranslucent ? Color.FromArgb(isLiquidGlass ? (byte)230 : (byte)190, 255, 255, 255) : cBorderSubtle);
             SetBrush(res, "Brush.FrameTop", BlendToward(cTitlebar, Colors.Black, 0.12));
             SetBrush(res, "Brush.FrameLeft", BlendToward(cDeep, Colors.Black, 0.12));
             SetBrush(res, "Brush.FrameRight", BlendToward(cDeep, Colors.Black, 0.08));
             SetBrush(res, "Brush.FrameBottom", BlendToward(cDeep, Colors.Black, 0.12));
-            SetBrush(res, "Brush.TextPrimary", Color.Parse("#1B1F24"));
-            SetBrush(res, "Brush.TextNormal", Color.Parse("#2B3038"));
-            SetBrush(res, "Brush.TextSecondary", Color.Parse("#424A54"));
-            SetBrush(res, "Brush.TextMuted", Color.Parse("#59636E"));
-            SetBrush(res, "TextControlForeground", Color.Parse("#1B1F24"));
-            SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#1B1F24"));
-            SetBrush(res, "TextControlForegroundFocused", Color.Parse("#1B1F24"));
+            SetBrush(res, "Brush.TextPrimary", Color.Parse("#0F172A"));
+            SetBrush(res, "Brush.TextNormal", Color.Parse("#243042"));
+            SetBrush(res, "Brush.TextSecondary", Color.Parse("#425268"));
+            SetBrush(res, "Brush.TextMuted", Color.Parse("#526075"));
+            SetBrush(res, "TextControlForeground", Color.Parse("#0F172A"));
+            SetBrush(res, "TextControlForegroundPointerOver", Color.Parse("#0F172A"));
+            SetBrush(res, "TextControlForegroundFocused", Color.Parse("#0F172A"));
+            SetBrush(res, "TextControlPlaceholderForeground", Color.Parse("#64748B"));
+            SetBrush(res, "TextControlPlaceholderForegroundPointerOver", Color.Parse("#526075"));
+            SetBrush(res, "TextControlPlaceholderForegroundFocused", Color.Parse("#526075"));
             SetBrush(res, "TextControlBackground", cInput);
             SetBrush(res, "TextControlBackgroundPointerOver", Color.Parse("#FFFFFF"));
             SetBrush(res, "TextControlBackgroundFocused", Color.Parse("#FFFFFF"));
-            SetBrush(res, "ComboBoxForeground", Color.Parse("#1B1F24"));
+            SetBrush(res, "ComboBoxForeground", Color.Parse("#0F172A"));
             SetBrush(res, "ComboBoxDropDownBackground", cElevated);
             SetBrush(res, "MenuFlyoutPresenterBackground", cElevated);
-            SetBrush(res, "CheckBoxForeground", Color.Parse("#1B1F24"));
+            SetBrush(res, "CheckBoxForeground", Color.Parse("#243042"));
             res["Shadow.Sidebar"] = isTranslucent
                 ? BoxShadows.Parse(isLiquidGlass ? "0 14 36 0 #28000000, 0 0 1 0 #A0FFFFFF" : "0 12 32 0 #1A000000")
-                : BoxShadows.Parse("0 8 24 0 #0D000000");
+                : BoxShadows.Parse("0 8 24 0 #0D0F172A");
+            res["Shadow.Popover"] = BoxShadows.Parse("0 10 28 0 #1E0F172A, 0 2 6 0 #100F172A");
+            res["Shadow.Floating"] = BoxShadows.Parse("0 6 18 0 #1A0F172A, 0 1 4 0 #0E0F172A");
+            res["Shadow.Toast"] = BoxShadows.Parse("0 8 24 0 #180F172A");
+            res["Shadow.Palette"] = BoxShadows.Parse("0 18 48 0 #240F172A, 0 2 8 0 #120F172A");
         }
 
         var accentPressed = settings.IsDarkTheme

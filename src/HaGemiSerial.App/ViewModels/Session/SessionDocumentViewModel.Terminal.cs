@@ -21,6 +21,7 @@ public sealed partial class SessionDocumentViewModel
                 FullMode = BoundedChannelFullMode.DropOldest,
             });
     private readonly CancellationTokenSource _autoReplyCts = new();
+    private readonly SemaphoreSlim _delayedAutoReplyGate = new(16, 16);
     private int _autoReplyWorkerStarted;
     private Task? _autoReplyWorkerTask;
     private int _immediateRefreshQueued;
@@ -268,8 +269,49 @@ public sealed partial class SessionDocumentViewModel
         }
     }
 
+    private void OnTerminalScreenUpdated()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _deps.WakeRenderLoop?.Invoke();
+        if (ImmediateRenderEnabled && !UseHostFramePacing && !IsDraft && !IsUiRenderingPaused)
+        {
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            var last = Volatile.Read(ref _lastImmediatePostTicks);
+            if ((now - last) * 1000.0 / System.Diagnostics.Stopwatch.Frequency >= 8.0
+                && Interlocked.CompareExchange(ref _immediateRefreshQueued, 1, 0) == 0)
+            {
+                Volatile.Write(ref _lastImmediatePostTicks, now);
+                Dispatcher.UIThread.Post(FlushImmediateTerminalRefresh, DispatcherPriority.Background);
+            }
+        }
+    }
+
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
     {
+        if (direction == FrameDirection.Rx && _deps.FrameProcessors.Count > 0)
+        {
+            // Process up to 256 slices within a 2.5ms per-batch budget so 1kHz–10kHz MCU telemetry / waveforms / protocols
+            // never lose samples under USB-CDC coalesced reads, while 10 MB/s stress streams remain bounded.
+            var context = new SessionFrameContext(Id, PlotData, IsPlotterOpen, EnqueueAutoReplyAction, EnqueueDeferredAutoReplyAction);
+            var limit = Math.Min(slices.Length, 256);
+            var deadlineTicks = System.Diagnostics.Stopwatch.GetTimestamp() + (System.Diagnostics.Stopwatch.Frequency * 5 / 2000);
+            for (var i = 0; i < limit; i++)
+            {
+                if (i >= 16 && (i & 7) == 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= deadlineTicks)
+                {
+                    break;
+                }
+
+                var slice = slices[i];
+                var frame = payload.Slice(slice.Offset, slice.Length);
+                for (var p = 0; p < _deps.FrameProcessors.Count; p++)
+                {
+                    _deps.FrameProcessors[p].ProcessRxFrame(frame, in context);
+                }
+            }
+        }
+
+        // Wake render loop AFTER frame processors finish so waveforms & terminal both catch the current VSync frame.
         _deps.WakeRenderLoop?.Invoke();
         // When a host Window is open, VSync RequestAnimationFrame drives frame pacing cleanly without
         // a competing 125 Hz Dispatcher.Post loop. Keep immediate post only for headless/no-window VMs.
@@ -283,24 +325,6 @@ public sealed partial class SessionDocumentViewModel
             {
                 Volatile.Write(ref _lastImmediatePostTicks, now);
                 Dispatcher.UIThread.Post(FlushImmediateTerminalRefresh, DispatcherPriority.Background);
-            }
-        }
-
-        if (direction != FrameDirection.Rx || _deps.FrameProcessors.Count == 0)
-        {
-            return;
-        }
-
-        // Sample up to 8 frames per batch for protocol/plotter/auto-reply to preserve 10 MB/s pipeline headroom
-        var context = new SessionFrameContext(Id, PlotData, IsPlotterOpen, EnqueueAutoReplyAction, EnqueueDeferredAutoReplyAction);
-        var limit = Math.Min(slices.Length, 8);
-        for (var i = 0; i < limit; i++)
-        {
-            var slice = slices[i];
-            var frame = payload.Slice(slice.Offset, slice.Length);
-            for (var p = 0; p < _deps.FrameProcessors.Count; p++)
-            {
-                _deps.FrameProcessors[p].ProcessRxFrame(frame, in context);
             }
         }
     }
@@ -332,29 +356,18 @@ public sealed partial class SessionDocumentViewModel
             {
                 await foreach (var (generation, act) in _autoReplyChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                 {
-                    try
+                    if (generation != Session.ConnectionGeneration) continue;
+                    if (act.DelayMs > 0)
                     {
-                        if (generation != Session.ConnectionGeneration) continue;
-                        if (act.DelayMs > 0)
+                        // Offload delayed auto-replies so a long-delay rule never head-of-line blocks 0ms rules behind it.
+                        if (_delayedAutoReplyGate.Wait(0))
                         {
-                            await Task.Delay(act.DelayMs, ct).ConfigureAwait(false);
+                            _ = DispatchDelayedAutoReplyAsync(generation, act, ct);
                         }
+                        continue;
+                    }
 
-                        if (generation != Session.ConnectionGeneration || !Session.IsConnected) continue;
-                        var payloadToSend = act.ResolvePayload();
-                        if (payloadToSend is { Length: > 0 } && Session.IsConnected)
-                        {
-                            await Session.SendOnConnectionAsync(payloadToSend, generation, ct).ConfigureAwait(false);
-                        }
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                    {
-                        break;
-                    }
-                    catch
-                    {
-                        // Ignore transient send faults from background auto-reply
-                    }
+                    await ExecuteAutoReplyOnceAsync(generation, act, ct).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -362,6 +375,48 @@ public sealed partial class SessionDocumentViewModel
                 // Normal shutdown
             }
         }, CancellationToken.None);
+    }
+
+    private async Task DispatchDelayedAutoReplyAsync(long generation, AutoReplyAction act, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(act.DelayMs, ct).ConfigureAwait(false);
+            await ExecuteAutoReplyOnceAsync(generation, act, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal cancel
+        }
+        catch
+        {
+            // Ignore transient send faults from delayed auto-reply
+        }
+        finally
+        {
+            _delayedAutoReplyGate.Release();
+        }
+    }
+
+    private async Task ExecuteAutoReplyOnceAsync(long generation, AutoReplyAction act, CancellationToken ct)
+    {
+        try
+        {
+            if (generation != Session.ConnectionGeneration || !Session.IsConnected) return;
+            var payloadToSend = act.ResolvePayload();
+            if (payloadToSend is { Length: > 0 } && generation == Session.ConnectionGeneration && Session.IsConnected)
+            {
+                await Session.SendOnConnectionAsync(payloadToSend, generation, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Ignore transient send faults from background auto-reply
+        }
     }
 
     private async Task DisposeAutoReplyWorkerAsync()

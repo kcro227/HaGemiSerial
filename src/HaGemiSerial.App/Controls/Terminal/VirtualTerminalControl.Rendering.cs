@@ -177,7 +177,7 @@ public sealed partial class VirtualTerminalControl
         var channelRules = _channelRouter?.Version ?? 0;
         var channelPane = _channelPaneIndex;
         var (selStartRow, selStartCol, selEndRow, selEndCol) = NormalizeSelection();
-        var activeSearchRow = ActiveSearchRow;
+        var activeSearchSeq = ActiveSearchSequence;
         long prevRenderedTicks = 0;
         for (var idx = firstIdx; idx <= lastIdx && y <= bounds.Height; idx++)
         {
@@ -224,11 +224,9 @@ public sealed partial class VirtualTerminalControl
                     context.FillRectangle(_selectionBrush, new Rect(LeftPadding + c0 * _charWidth, y, (c1 - c0) * _charWidth, _lineHeight));
             }
 
-            DrawMatches(context, line, row == activeSearchRow, y);
+            DrawMatches(context, line, seq == activeSearchSeq, y);
             PrepareBody(line, bounds.Width, bounds.Height - y);
             var cx = DrawRuns(context, line, y);
-            // Whole-line highlighting anchors the framing marker at the original body origin.
-            if (line.WholeLine is not null) cx = line.BodyX;
             y += line.LastLine * _lineHeight;
             if (_showFramingReason && !line.EndedWithNewline && !_isInteractiveTerminalMode && record.Direction == FrameDirection.Rx && cx < bounds.Width - 20)
             {
@@ -244,8 +242,8 @@ public sealed partial class VirtualTerminalControl
         }
     }
 
-    private int ActiveSearchRow => _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
-        ? _searchMatches[_currentSearchMatchIdx] : -1;
+    private long ActiveSearchSequence => _currentSearchMatchIdx >= 0 && _currentSearchMatchIdx < _searchMatches.Count
+        ? _searchMatches[_currentSearchMatchIdx] : -1L;
 
     private CachedRow? GetFrameRow(RowKey key, int row)
     {
@@ -281,7 +279,7 @@ public sealed partial class VirtualTerminalControl
         line.Highlights.Clear();
         line.WholeLine = null;
         var filtered = false;
-        if (record.Direction != FrameDirection.Tx)
+        if (record.Direction != FrameDirection.Tx && record.Direction != FrameDirection.System)
             _highlightEngine?.EvaluateLine(body, line.Highlights, out line.WholeLine, out filtered);
         if (_channelRouter is { } router)
         {
@@ -432,14 +430,14 @@ public sealed partial class VirtualTerminalControl
         if (_terminalScreen is null) return;
 
         var visibleLines = GetVisibleLineCount();
-        var total = _terminalScreen.GetTotalLineCount();
+        var (vtBaseIndex, total) = _terminalScreen.GetHistoryRange();
         var (firstRow, lastRow, startY) = ComputeViewportRows(total, visibleLines, bounds.Height);
         var rowCount = Math.Max(1, lastRow - firstRow + 1);
         _terminalScreen.SnapshotViewport(firstRow, rowCount, _vtSnapshot, out _, out var cursorAbsRow, out var cursorCol,
             reuseRows: true);
         var (startRow, startCol, endRow, endCol) = NormalizeSelection();
 
-        var activeSearchRow = ActiveSearchRow;
+        var activeSearchSeq = ActiveSearchSequence;
         var y = startY;
         for (var idx = 0; idx < _vtSnapshot.Count; idx++)
         {
@@ -459,7 +457,7 @@ public sealed partial class VirtualTerminalControl
                 line.LastNonSpace = BuildVtRuns(line, cells);
             }
 
-            DrawMatches(context, line, absRow == activeSearchRow, y);
+            DrawMatches(context, line, vtBaseIndex + absRow == activeSearchSeq, y);
             DrawRuns(context, line, y);
             var lastNonSpace = line.LastNonSpace;
 

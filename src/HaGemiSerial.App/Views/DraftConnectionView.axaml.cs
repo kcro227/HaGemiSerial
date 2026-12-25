@@ -16,15 +16,15 @@ public partial class DraftConnectionView : UserControl
     public DraftConnectionView()
     {
         InitializeComponent();
-        SizeChanged += (_, e) => UpdateViewportInset(e.NewSize.Height);
+        SizeChanged += (_, e) => UpdateViewportInset(e.NewSize);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
-        var h = Bounds.Height > 0 ? Bounds.Height : (_window?.ClientSize.Height ?? 600);
-        UpdateViewportInset(h);
+        var sz = Bounds.Height > 0 ? Bounds.Size : new Size(_window?.ClientSize.Width ?? 600, _window?.ClientSize.Height ?? 600);
+        UpdateViewportInset(sz);
         if (_window is not null)
         {
             _window.SizeChanged += OnWindowSizeChanged;
@@ -39,12 +39,13 @@ public partial class DraftConnectionView : UserControl
     }
 
     private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) =>
-        UpdateViewportInset(Bounds.Height > 0 ? Bounds.Height : e.NewSize.Height);
+        UpdateViewportInset(Bounds.Height > 0 ? Bounds.Size : e.NewSize);
 
-    private void UpdateViewportInset(double paneHeight)
+    private void UpdateViewportInset(Size paneSize)
     {
-        var top = paneHeight < 440 ? 12.0 : Math.Clamp(paneHeight * 0.08, 16.0, 64.0);
-        var side = paneHeight < 440 ? 16.0 : 24.0;
+        // Always reserve at least 40px at top so floating tab bar (height 24 + 8px top margin) never overlaps the card header
+        var top = paneSize.Height < 440 ? 40.0 : Math.Clamp(paneSize.Height * 0.08, 40.0, 64.0);
+        var side = paneSize.Width is > 0 and < 460 ? 14.0 : 24.0;
         ViewportInset.Padding = new Thickness(side, top, side, 16);
     }
 

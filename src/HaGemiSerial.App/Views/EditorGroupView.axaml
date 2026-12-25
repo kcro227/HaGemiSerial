@@ -3,6 +3,7 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              xmlns:views="using:HaGemiSerial.App.Views"
+             xmlns:cfg="using:HaGemiSerial.Core.Configuration"
              x:Class="HaGemiSerial.App.Views.EditorGroupView"
              x:DataType="vm:EditorGroupViewModel"
              Classes.focus="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsFocusMode}"
@@ -38,7 +39,7 @@
     <Style Selector="Border.editor-group-toolbar.focused-pane">
       <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
     </Style>
-    <!-- Floating top-right overlay pill mode (reclaims the entire 35px top row for workspace content) -->
+    <!-- Floating overlay pill mode (reclaims the entire 35px top row for workspace content; dockable to 6 anchors) -->
     <Style Selector="Border.editor-group-toolbar.floating">
       <Setter Property="Grid.Row" Value="1" />
       <Setter Property="ZIndex" Value="30" />
@@ -50,8 +51,23 @@
       <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgPanelElevated}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
-      <Setter Property="BoxShadow" Value="0 4 14 0 #48000000" />
-      <Setter Property="Opacity" Value="0.84" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.Floating}" />
+      <Setter Property="Opacity" Value="0.86" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-left">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-center">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-right">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-top">
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-bottom">
+      <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
     <Style Selector="Border.editor-group-toolbar.floating.split-pane:not(.focused-pane)">
       <Setter Property="Opacity" Value="0.64" />
@@ -64,11 +80,15 @@
       <Setter Property="Opacity" Value="1" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
     </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dragging-dock">
+      <Setter Property="Opacity" Value="0.96" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    </Style>
     <Style Selector="Border.editor-group-toolbar.floating.selecting-ghost">
       <Setter Property="Opacity" Value="0.16" />
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <!-- Compact tabs + hover-reveal pane actions inside floating pill to keep resting footprint minimal -->
+    <!-- Compact tabs + hover-reveal pane actions + grip handle inside floating pill -->
     <Style Selector="Border.editor-group-toolbar.floating Border.feiyu-tab">
       <Setter Property="Height" Value="18" />
       <Setter Property="Padding" Value="6,0,4,0" />
@@ -79,11 +99,25 @@
       <Setter Property="Width" Value="20" />
       <Setter Property="Height" Value="18" />
     </Style>
-    <Style Selector="Border.editor-group-toolbar.floating Border.feiyu-tab:pointerover">
-      <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
-    </Style>
     <Style Selector="Border.editor-group-toolbar.floating.focused-pane Border.feiyu-tab.active">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    </Style>
+    <Style Selector="Border.floating-dock-handle">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating Border.floating-dock-handle">
+      <Setter Property="IsVisible" Value="True" />
+      <Setter Property="DockPanel.Dock" Value="Right" />
+      <Setter Property="Margin" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-left Border.floating-dock-handle, Border.editor-group-toolbar.floating.dock-center Border.floating-dock-handle">
+      <Setter Property="DockPanel.Dock" Value="Left" />
+      <Setter Property="Margin" Value="0,0,2,0" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating Border.floating-dock-handle:pointerover">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip2}" />
     </Style>
     <Style Selector="Border.editor-group-toolbar StackPanel.pane-actions">
       <Setter Property="DockPanel.Dock" Value="Right" />
@@ -94,13 +128,20 @@
       <Setter Property="Margin" Value="0,0,4,0" />
       <Setter Property="IsVisible" Value="False" />
     </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-left StackPanel.pane-actions, Border.editor-group-toolbar.floating.dock-center StackPanel.pane-actions">
+      <Setter Property="DockPanel.Dock" Value="Right" />
+      <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
     <Style Selector="Border.editor-group-toolbar.floating:pointerover StackPanel.pane-actions">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Border.pane-actions-sep">
+    <Style Selector="Border.pane-actions-sep-right, Border.pane-actions-sep-left">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Border.editor-group-toolbar.floating Border.pane-actions-sep">
+    <Style Selector="Border.editor-group-toolbar.floating.dock-right Border.pane-actions-sep-right">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Border.editor-group-toolbar.floating.dock-left Border.pane-actions-sep-left, Border.editor-group-toolbar.floating.dock-center Border.pane-actions-sep-left">
       <Setter Property="IsVisible" Value="True" />
     </Style>
     <Style Selector="Border.rx-terminal-card">
@@ -147,10 +188,18 @@
   </UserControl.Styles>
   <Panel Background="Transparent" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*" Margin="0">
-      <!-- ==================== 1. TAB STRIP (floating top-right overlay pill by default; classic top bar optional) ==================== -->
+      <!-- ==================== 1. TAB STRIP (floating 6-anchor overlay pill by default; classic top bar optional) ==================== -->
+      <Canvas Name="FloatingDockPreviewLayer" x:FieldModifier="internal"
+              Grid.Row="1" ZIndex="28" IsHitTestVisible="False" IsVisible="False" ClipToBounds="True" />
+
       <Border Name="PaneTabBar" x:FieldModifier="internal"
               Classes="editor-group-toolbar"
               Classes.floating="{Binding IsFloatingTabBar}"
+              Classes.dock-left="{Binding IsFloatingDockLeft}"
+              Classes.dock-center="{Binding IsFloatingDockCenter}"
+              Classes.dock-right="{Binding IsFloatingDockRight}"
+              Classes.dock-top="{Binding IsFloatingDockTop}"
+              Classes.dock-bottom="{Binding IsFloatingDockBottom}"
               Classes.single-tab="{Binding HasSingleTab}"
               Classes.split-pane="{Binding IsSplitActive}"
               Classes.focused-pane="{Binding ShowFocusedPaneAccent}"
@@ -167,13 +216,58 @@
             <MenuItem Header="向右分栏打开波形" Command="{Binding SplitNewWaveformRightCommand}" />
             <MenuItem Header="向下分栏打开波形" Command="{Binding SplitNewWaveformDownCommand}" />
             <MenuItem Header="收掉这一栏（并入相邻栏）" IsVisible="{Binding CanMergePaneAway}" Command="{Binding MergePaneAwayCommand}" />
+            <Separator IsVisible="{Binding IsFloatingTabBar}" />
+            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockMenu}" IsVisible="{Binding IsFloatingTabBar}">
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopLeft}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockTopLeft, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.TopLeft}" />
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopCenter}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockTopCenter, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.TopCenter}" />
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopRight}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockTopRight, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.TopRight}" />
+              <Separator />
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomLeft}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockBottomLeft, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.BottomLeft}" />
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomCenter}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockBottomCenter, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.BottomCenter}" />
+              <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomRight}" ToggleType="Radio" GroupName="FloatingDock"
+                        IsChecked="{Binding IsDockBottomRight, Mode=OneWay}"
+                        Command="{Binding SetFloatingTabDockCommand}" CommandParameter="{x:Static cfg:FloatingTabDockPosition.BottomRight}" />
+            </MenuItem>
           </ContextMenu>
         </Border.ContextMenu>
 
-        <!-- Scrollable Tab Strip + Pinned / Left-Expanding Hover Actions (keeps right-aligned tabs stationary on hover) -->
+        <!-- Grip Handle + Hover-Reveal Actions + Scrollable Tab Strip (zero tab shift on hover for left & right anchors) -->
         <DockPanel Classes="tab-strip" LastChildFill="True" VerticalAlignment="Center" ClipToBounds="True">
+          <!-- Floating Grip Handle (drag to snap to any of the 6 anchors; double-click to reset to TopRight) -->
+          <Border Name="FloatingDockHandle" x:FieldModifier="internal"
+                  Classes="floating-dock-handle"
+                  Width="12" Height="18" CornerRadius="4"
+                  Background="Transparent" Cursor="SizeAll"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="{DynamicResource Loc.FloatingTabs.DragHandleTip}"
+                  PointerPressed="OnDockHandlePointerPressed"
+                  PointerMoved="OnDockHandlePointerMoved"
+                  PointerReleased="OnDockHandlePointerReleased"
+                  PointerCaptureLost="OnDockHandlePointerCaptureLost">
+            <Canvas Width="6" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Ellipse Canvas.Left="0" Canvas.Top="0" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+              <Ellipse Canvas.Left="4" Canvas.Top="0" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+              <Ellipse Canvas.Left="0" Canvas.Top="4" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+              <Ellipse Canvas.Left="4" Canvas.Top="4" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+              <Ellipse Canvas.Left="0" Canvas.Top="8" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+              <Ellipse Canvas.Left="4" Canvas.Top="8" Width="2" Height="2" Fill="{DynamicResource Brush.TextSecondary}" />
+            </Canvas>
+          </Border>
+
           <!-- Pinned VS Code Pane Actions: [+] New Tab, [Waveform] New Waveform, [Split Right], [Split Down] -->
           <StackPanel Name="PaneActionsPanel" Classes="pane-actions" Orientation="Horizontal" VerticalAlignment="Center" Spacing="1">
+            <Border Classes="pane-actions-sep-left" Width="1" Height="12" Margin="1,0,3,0"
+                    Background="{DynamicResource Brush.BorderStrong}" VerticalAlignment="Center" IsHitTestVisible="False" />
             <Button Classes="ghost" Focusable="False" Width="22" Height="22" Padding="0"
                     Command="{Binding AddTabCommand}" ToolTip.Tip="新建连接 (Ctrl+N)">
               <PathIcon Data="{StaticResource IconPlus}" Width="10" Height="10" />
@@ -208,7 +302,7 @@
                 </Canvas>
               </Viewbox>
             </Button>
-            <Border Classes="pane-actions-sep" Width="1" Height="12" Margin="3,0,1,0"
+            <Border Classes="pane-actions-sep-right" Width="1" Height="12" Margin="3,0,1,0"
                     Background="{DynamicResource Brush.BorderStrong}" VerticalAlignment="Center" IsHitTestVisible="False" />
           </StackPanel>
 
@@ -241,7 +335,7 @@
                                   IsVisible="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CanMergePaneAway}"
                                   Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).MergePaneAwayCommand}" />
                         <Separator />
-                        <MenuItem Header="关闭标签" Foreground="#F14C4C"
+                        <MenuItem Header="关闭标签" Foreground="{DynamicResource Brush.Failure}"
                                   Command="{Binding $parent[UserControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
                                   CommandParameter="{Binding}" />
                       </ContextMenu>
@@ -395,7 +489,7 @@
                              ValueChanged="OnScrollBarValueChanged" />
 
                   <!-- Selection Inspector Floating Pill (byte count + HEX + U16/I32/F32 live decode) -->
-                  <Border Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                  <Border Name="SelectionInspectorPill" Classes="anim-pop-up" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                           Margin="12,0,0,12" Padding="9,4" CornerRadius="6"
                           Background="{DynamicResource Brush.BgPanelElevated}"
                           BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
@@ -405,7 +499,7 @@
                                FontSize="11" Foreground="{DynamicResource Brush.TextPrimary}" />
                   </Border>
 
-                  <Button HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  <Button Name="JumpToBottomButton" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                           Margin="0,0,18,14" Classes="accent anim-pop-up" CornerRadius="5" Padding="12,5"
                           IsVisible="{Binding !IsAtBottom, FallbackValue=False}" Command="{Binding JumpToBottomCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -427,7 +521,7 @@
       <!-- ==================== 2C. PEER INDEPENDENT WAVEFORM CARD ==================== -->
       <Panel Grid.Row="1" IsVisible="{Binding IsActiveTabWaveform}" MinHeight="88">
         <Border Background="{DynamicResource Brush.BgCardDark}"
-                CornerRadius="8" Padding="1" ClipToBounds="True">
+                CornerRadius="{DynamicResource Radius.Pane}" Padding="1" ClipToBounds="True">
           <Grid RowDefinitions="Auto,Auto,*,Auto" DataContext="{Binding ActiveWaveformTab}" x:DataType="vm:WaveformDocumentViewModel">
             <!-- Responsive Single-Row Oscilloscope Instrument Header -->
             <Border Name="WaveformHeaderBar" Grid.Row="0" Classes="wf-header"
@@ -816,7 +910,7 @@
             </Border>
 
             <!-- Collapsible Channel Telemetry Cards Strip (Zero Right-Edge Clipping at Any Width) -->
-            <Border Grid.Row="3"
+            <Border Name="WaveformChannelStatsBar" Grid.Row="3"
                     IsVisible="{Binding ShowChannelStatsBar, FallbackValue=False}"
                     Background="{DynamicResource Brush.BgSidebar}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
@@ -896,7 +990,7 @@
         </Border>
         <!-- Layer 1: Crisp 1px rounded rim matching Serial Receive card -->
         <Border Classes="rx-terminal-card"
-                CornerRadius="8" BorderThickness="1"
+                CornerRadius="{DynamicResource Radius.Pane}" BorderThickness="1"
                 Background="Transparent" IsHitTestVisible="False" />
       </Panel>
     </Grid>

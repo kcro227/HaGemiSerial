@@ -15,6 +15,8 @@ public sealed partial class SessionDocumentViewModel
 
     private CancellationTokenSource? _loopSendCts;
     private Task? _loopSendTask;
+    private volatile byte[]? _loopPayloadBytes;
+    private volatile int _loopIntervalMsCached = 500;
     private int _historyCursor = -1;
     private string _historyDraftBackup = string.Empty;
 
@@ -65,6 +67,9 @@ public sealed partial class SessionDocumentViewModel
         else CancelLoopSendToken();
     }
 
+    partial void OnLoopIntervalMsChanged(int value) =>
+        _loopIntervalMsCached = Math.Clamp(value, 20, 60_000);
+
     public static bool TryValidateHexTokens(string input, out int badIndex, out string badToken) =>
         PayloadCodec.TryValidateHexTokens(input, out badIndex, out badToken);
 
@@ -72,6 +77,7 @@ public sealed partial class SessionDocumentViewModel
     {
         if (string.IsNullOrEmpty(SendText))
         {
+            _loopPayloadBytes = null;
             TxPreviewText = string.Empty;
             TxPreviewBrush = BrushPreviewMuted;
             return;
@@ -81,12 +87,14 @@ public sealed partial class SessionDocumentViewModel
         {
             if (SendIsHex && !PayloadCodec.TryValidateHexTokens(SendText, out var badIndex, out var badToken))
             {
+                _loopPayloadBytes = null;
                 TxPreviewText = $"HEX 第 {badIndex} 个字节无效: \"{badToken}\"";
                 TxPreviewBrush = BrushPreviewError;
                 return;
             }
 
             var bytes = PayloadCodec.EncodeSendPayload(SendText, SendIsHex, EnableEscape, SelectedLineEnding, SelectedChecksum);
+            _loopPayloadBytes = bytes.Length > 0 ? bytes : null;
             var hex = PayloadCodec.ToSpacedHex(bytes, 12);
             var suffix = bytes.Length > 12 ? " …" : string.Empty;
             TxPreviewText = bytes.Length > 0 ? $"{bytes.Length} B：{hex}{suffix}" : string.Empty;
@@ -94,6 +102,7 @@ public sealed partial class SessionDocumentViewModel
         }
         catch (Exception ex)
         {
+            _loopPayloadBytes = null;
             TxPreviewText = ex.Message;
             TxPreviewBrush = BrushPreviewError;
         }
@@ -271,26 +280,45 @@ public sealed partial class SessionDocumentViewModel
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         CancelLoopSendToken();
+        _loopIntervalMsCached = Math.Clamp(LoopIntervalMs, 20, 60_000);
+        UpdateTxBytePreview();
+
+        // Record history once when loop starts (instead of 50x/s UI-thread churn at 20ms interval)
+        if (!string.IsNullOrWhiteSpace(SendText) && _loopPayloadBytes is { Length: > 0 })
+        {
+            _deps.OnHistoryAdded(SendText);
+            _historyCursor = -1;
+        }
+
+        var prevTask = _loopSendTask;
         var cts = new CancellationTokenSource();
         _loopSendCts = cts;
         var ct = cts.Token;
 
         _loopSendTask = Task.Run(async () =>
         {
-            while (!ct.IsCancellationRequested)
+            if (prevTask is not null)
+            {
+                try { await prevTask.WaitAsync(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false); }
+                catch { /* previous loop finished or timed out */ }
+            }
+
+            while (!ct.IsCancellationRequested && Volatile.Read(ref _disposed) == 0 && ReferenceEquals(_loopSendCts, cts))
             {
                 try
                 {
-                    var delay = Math.Clamp(LoopIntervalMs, 20, 60_000);
+                    var delay = Math.Clamp(_loopIntervalMsCached, 20, 60_000);
                     await Task.Delay(delay, ct).ConfigureAwait(false);
-                    if (ct.IsCancellationRequested)
+                    if (ct.IsCancellationRequested || Volatile.Read(ref _disposed) != 0 || !ReferenceEquals(_loopSendCts, cts))
                     {
                         break;
                     }
 
-                    if (IsConnected)
+                    // Send directly off the UI thread using the pre-encoded snapshot (eliminates UI shutdown deadlock & 50Hz churn)
+                    var payload = _loopPayloadBytes;
+                    if (payload is { Length: > 0 } && _session.IsValueCreated && Session.IsConnected)
                     {
-                        await Dispatcher.UIThread.InvokeAsync(SendCurrentPayloadAsync);
+                        await Session.SendOnConnectionAsync(payload, Session.ConnectionGeneration, ct).ConfigureAwait(false);
                     }
                 }
                 catch (OperationCanceledException)

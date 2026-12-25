@@ -30,6 +30,57 @@ public sealed partial class MainWindowViewModel
         }
     }
 
+    partial void OnDefaultFloatingTabDockChanged(FloatingTabDockPosition value)
+    {
+        _standbySecondaryGroup.ApplyFloatingTabDockSilently(value);
+        if (!_isApplyingSettings)
+        {
+            _settings = _settings with { FloatingTabDock = value };
+            ScheduleDeferredSettingsSave();
+        }
+    }
+
+    public int FloatingTabDockIndex
+    {
+        get => (int)_focusedGroup.FloatingTabDock;
+        set
+        {
+            var dock = (FloatingTabDockPosition)value;
+            if (!Enum.IsDefined(dock))
+            {
+                return;
+            }
+
+            _focusedGroup.ApplyFloatingTabDockSilently(dock);
+            OnPropertyChanged(nameof(FloatingTabDockIndex));
+            if (DefaultFloatingTabDock != dock)
+            {
+                DefaultFloatingTabDock = dock;
+            }
+            else if (!_isApplyingSettings)
+            {
+                ScheduleDeferredSettingsSave();
+            }
+        }
+    }
+
+    private void OnGroupFloatingTabDockChanged(EditorGroupViewModel group, FloatingTabDockPosition dock)
+    {
+        if (ReferenceEquals(group, _focusedGroup))
+        {
+            OnPropertyChanged(nameof(FloatingTabDockIndex));
+        }
+
+        if (DefaultFloatingTabDock != dock)
+        {
+            DefaultFloatingTabDock = dock;
+        }
+        else if (!_isApplyingSettings)
+        {
+            ScheduleDeferredSettingsSave();
+        }
+    }
+
     public double SelectedPortFontSize
     {
         get => SidebarSession.ResolveTerminalFontSize(Appearance.TerminalFontSize);
@@ -135,6 +186,7 @@ public sealed partial class MainWindowViewModel
         return new SavedPane
         {
             Weight = weight, Focused = group == _focusedGroup, ActiveTab = group.ActiveTab?.Id,
+            FloatingTabDock = group.FloatingTabDock,
             Tabs = group.Tabs.Select(tab => tab is WaveformDocumentViewModel waveform
                 ? new SavedTab { Id = tab.Id, Waveform = waveform.Extractor.BuildConfig(), Source = waveform.SourceSessionId }
                 : CaptureSessionTab((SessionDocumentViewModel)tab)).ToArray(),
@@ -178,6 +230,10 @@ public sealed partial class MainWindowViewModel
             }
 
             var group = panes == 0 ? PrimaryGroup : CreateEditorGroup(isSecondaryPane: true);
+            if (pane.FloatingTabDock is { } savedDock && Enum.IsDefined(savedDock))
+            {
+                group.ApplyFloatingTabDockSilently(savedDock);
+            }
             foreach (var tab in pane.Tabs ?? [])
             {
                 if (remainingTabs-- <= 0) break;

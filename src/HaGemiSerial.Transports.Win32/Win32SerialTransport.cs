@@ -29,27 +29,66 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
+    private sealed class NativeIoState(nint handle, nint readEvent, nint writeEvent, nint modemEvent, nint stopEvent)
+    {
+        public readonly nint Handle = handle;
+        public readonly nint ReadEvent = readEvent;
+        public readonly nint WriteEvent = writeEvent;
+        public readonly nint ModemEvent = modemEvent;
+        public readonly nint StopEvent = stopEvent;
+        private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _refCount = 1; // 1 for the open transport owner
+
+        public bool TryAddRef()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    return true;
+                }
+            }
+        }
+
+        public void ReleaseRef()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                CloseHandleIfValid(Handle);
+                CloseHandleIfValid(ReadEvent);
+                CloseHandleIfValid(WriteEvent);
+                CloseHandleIfValid(ModemEvent);
+                CloseHandleIfValid(StopEvent);
+                _drained.TrySetResult();
+            }
+        }
+
+        public bool WaitDrained(TimeSpan timeout) => _drained.Task.Wait(timeout);
+    }
+
     private readonly Lock _handleLock = new();
     private readonly Lock _pinLock = new();
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
-    private readonly ManualResetEventSlim _allIoDrained = new(true);
     private readonly CancelTarget _readCancelTarget = new();
     private readonly CancelTarget _writeCancelTarget = new();
 
-    private nint _handle = Kernel32Serial.INVALID_HANDLE_VALUE;
-    private nint _readEvent;
-    private nint _writeEvent;
-    private nint _modemEvent;
-    private nint _stopEvent;
-    private int _activeIoCount;
+    private NativeIoState? _ioState;
     private int _readBusy;
 
     private CancellationTokenSource? _modemWatchCts;
     private Task? _modemWatchTask;
 
-    private SerialPortSettings _currentSettings = new();
+    private volatile SerialPortSettings _currentSettings = new();
     private SerialPinStates _pinStates;
+    private bool _dtrState;
+    private bool _rtsState;
     private volatile bool _isOpen;
     private bool _disposed;
     private int _disconnectRaised;
@@ -87,7 +126,7 @@ public sealed class Win32SerialTransport : ISerialTransport
             using (_handleLock.EnterScope())
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_isOpen || _handle != Kernel32Serial.INVALID_HANDLE_VALUE)
+                if (_isOpen || _ioState is not null)
                 {
                     throw new InvalidOperationException($"Serial port {PortName} is already open.");
                 }
@@ -155,9 +194,15 @@ public sealed class Win32SerialTransport : ISerialTransport
                         Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
                     }
 
+                    using (_pinLock.EnterScope())
+                    {
+                        _dtrState = settings.DtrEnable;
+                        _rtsState = settings.RtsEnable;
+                    }
+
                     try
                     {
-                        RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+                        RefreshModemStatus(handle);
                     }
                     catch
                     {
@@ -166,20 +211,28 @@ public sealed class Win32SerialTransport : ISerialTransport
 
                     watchCts = new CancellationTokenSource();
                     var watchCt = watchCts.Token;
+                    var ioState = new NativeIoState(handle, readEv, writeEv, modemEv, stopEv);
+                    ioState.TryAddRef(); // held by modem watch loop until it exits
 
                     using (_handleLock.EnterScope())
                     {
-                        _handle = handle;
-                        _readEvent = readEv;
-                        _writeEvent = writeEv;
-                        _modemEvent = modemEv;
-                        _stopEvent = stopEv;
+                        _ioState = ioState;
                         _currentSettings = settings;
                         _disconnectRaised = 0;
                         _isOpen = true;
                         _modemWatchCts = watchCts;
                         _modemWatchTask = Task.Factory.StartNew(
-                            () => RunModemWatchLoop(handle, modemEv, stopEv, watchCt),
+                            () =>
+                            {
+                                try
+                                {
+                                    RunModemWatchLoop(ioState.Handle, ioState.ModemEvent, ioState.StopEvent, watchCt);
+                                }
+                                finally
+                                {
+                                    ioState.ReleaseRef();
+                                }
+                            },
                             CancellationToken.None,
                             TaskCreationOptions.LongRunning,
                             TaskScheduler.Default);
@@ -218,42 +271,36 @@ public sealed class Win32SerialTransport : ISerialTransport
 
     private async Task CloseCoreAsync()
     {
-        nint handleToClose;
-        nint readEv;
-        nint writeEv;
-        nint modemEv;
-        nint stopEv;
+        NativeIoState? stateToClose;
         CancellationTokenSource? watchCts;
         Task? watchTask;
 
         using (_handleLock.EnterScope())
         {
-            if (!_isOpen && _handle == Kernel32Serial.INVALID_HANDLE_VALUE)
+            if (!_isOpen && _ioState is null)
             {
                 return;
             }
 
             _isOpen = false;
-            handleToClose = _handle;
-            _handle = Kernel32Serial.INVALID_HANDLE_VALUE;
-            readEv = _readEvent;
-            _readEvent = nint.Zero;
-            writeEv = _writeEvent;
-            _writeEvent = nint.Zero;
-            modemEv = _modemEvent;
-            _modemEvent = nint.Zero;
-            stopEv = _stopEvent;
-            _stopEvent = nint.Zero;
+            stateToClose = _ioState;
+            _ioState = null;
             watchCts = _modemWatchCts;
             _modemWatchCts = null;
             watchTask = _modemWatchTask;
             _modemWatchTask = null;
         }
 
-        // Signal stopEvent BEFORE CancelIoEx so no thread can miss cancellation and enter an infinite wait
-        if (stopEv != nint.Zero)
+        if (stateToClose is null)
         {
-            Kernel32Serial.SetEvent(stopEv);
+            watchCts?.Dispose();
+            return;
+        }
+
+        // Signal stopEvent BEFORE CancelIoEx so no thread can miss cancellation and enter an infinite wait
+        if (stateToClose.StopEvent != nint.Zero)
+        {
+            Kernel32Serial.SetEvent(stateToClose.StopEvent);
         }
 
         if (watchCts is not null)
@@ -261,17 +308,21 @@ public sealed class Win32SerialTransport : ISerialTransport
             await watchCts.CancelAsync().ConfigureAwait(false);
         }
 
-        if (handleToClose != Kernel32Serial.INVALID_HANDLE_VALUE && handleToClose != nint.Zero)
+        if (stateToClose.Handle != Kernel32Serial.INVALID_HANDLE_VALUE && stateToClose.Handle != nint.Zero)
         {
             // Offload SetCommMask / CancelIoEx so a stalled USB-CDC driver never blocks the UI thread on close.
+            var handleToCancel = stateToClose.Handle;
             await Task.Run(() =>
             {
-                Kernel32Serial.SetCommMask(handleToClose, 0);
-                CancelAllIo(handleToClose);
+                Kernel32Serial.SetCommMask(handleToCancel, 0);
+                CancelAllIo(handleToCancel);
             }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        var watchDrained = true;
+        // Release owner reference; when the last in-flight I/O or watch loop unwinds, NativeIoState closes all handles safely
+        // (even if a stalled driver unwinds after the 6s wait, it closes its own handles without touching any reopened instance).
+        stateToClose.ReleaseRef();
+
         if (watchTask is not null)
         {
             try
@@ -280,102 +331,26 @@ public sealed class Win32SerialTransport : ISerialTransport
             }
             catch
             {
-                watchDrained = watchTask.IsCompleted;
+                // Stalled watch loop will release its ref and close handles when driver unwinds
             }
         }
 
-        // Wait for all in-flight ReadFile/WriteFile/Control operations to exit before closing handles
-        var ioDrained = true;
-        if (!_allIoDrained.IsSet)
-        {
-            ioDrained = await Task.Run(() => _allIoDrained.Wait(TimeSpan.FromSeconds(6)), CancellationToken.None).ConfigureAwait(false);
-        }
-
+        await Task.Run(() => stateToClose.WaitDrained(TimeSpan.FromSeconds(6)), CancellationToken.None).ConfigureAwait(false);
         watchCts?.Dispose();
-
-        // Never close the raw Win32 handle while a stalled driver thread still holds it (avoids kernel handle-reuse corruption).
-        if (ioDrained && watchDrained)
-        {
-            CloseHandleIfValid(handleToClose);
-        }
-
-        // Only close Win32 event handles once every waiter has exited (never close a handle under active WaitForMultipleObjects)
-        if (ioDrained)
-        {
-            CloseHandleIfValid(readEv);
-            CloseHandleIfValid(writeEv);
-        }
-
-        if (watchDrained)
-        {
-            CloseHandleIfValid(modemEv);
-        }
-
-        if (ioDrained && watchDrained)
-        {
-            CloseHandleIfValid(stopEv);
-        }
     }
 
-    private bool TryEnterIo(bool isRead, out nint handle, out nint ev, out nint stopEv)
+    private bool TryEnterIo(out NativeIoState? state)
     {
         using (_handleLock.EnterScope())
         {
-            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE || _stopEvent == nint.Zero)
+            if (!_isOpen || _ioState is null || !_ioState.TryAddRef())
             {
-                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
-                ev = nint.Zero;
-                stopEv = nint.Zero;
+                state = null;
                 return false;
             }
 
-            ev = isRead ? _readEvent : _writeEvent;
-            if (ev == nint.Zero)
-            {
-                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
-                stopEv = nint.Zero;
-                return false;
-            }
-
-            handle = _handle;
-            stopEv = _stopEvent;
-            if (++_activeIoCount == 1)
-            {
-                _allIoDrained.Reset();
-            }
-
+            state = _ioState;
             return true;
-        }
-    }
-
-    private bool TryEnterControlIo(out nint handle)
-    {
-        using (_handleLock.EnterScope())
-        {
-            if (!_isOpen || _handle == Kernel32Serial.INVALID_HANDLE_VALUE)
-            {
-                handle = Kernel32Serial.INVALID_HANDLE_VALUE;
-                return false;
-            }
-
-            handle = _handle;
-            if (++_activeIoCount == 1)
-            {
-                _allIoDrained.Reset();
-            }
-
-            return true;
-        }
-    }
-
-    private void ExitIo()
-    {
-        using (_handleLock.EnterScope())
-        {
-            if (--_activeIoCount == 0)
-            {
-                _allIoDrained.Set();
-            }
         }
     }
 
@@ -393,18 +368,18 @@ public sealed class Win32SerialTransport : ISerialTransport
 
         try
         {
-            if (!TryEnterIo(isRead: true, out var handle, out var readEvent, out var stopEvent))
+            if (!TryEnterIo(out var ioState) || ioState is null)
             {
                 throw new InvalidOperationException("Serial port is not open.");
             }
 
             try
             {
-                return ValueTask.FromResult(ReadOverlappedSync(handle, readEvent, stopEvent, buffer, cancellationToken));
+                return ValueTask.FromResult(ReadOverlappedSync(ioState.Handle, ioState.ReadEvent, ioState.StopEvent, buffer, cancellationToken));
             }
             finally
             {
-                ExitIo();
+                ioState.ReleaseRef();
             }
         }
         finally
@@ -431,18 +406,18 @@ public sealed class Win32SerialTransport : ISerialTransport
             // Enter I/O tracking inside the worker right before WriteFile so there is no Task.Run scheduling gap
             await Task.Run(() =>
             {
-                if (!TryEnterIo(isRead: false, out var handle, out var writeEvent, out var stopEvent))
+                if (!TryEnterIo(out var ioState) || ioState is null)
                 {
                     throw new InvalidOperationException("Serial port handle is closed.");
                 }
 
                 try
                 {
-                    WriteOverlappedSync(handle, writeEvent, stopEvent, buffer, cancellationToken);
+                    WriteOverlappedSync(ioState.Handle, ioState.WriteEvent, ioState.StopEvent, buffer, cancellationToken);
                 }
                 finally
                 {
-                    ExitIo();
+                    ioState.ReleaseRef();
                 }
             }, CancellationToken.None).ConfigureAwait(false);
         }
@@ -452,33 +427,45 @@ public sealed class Win32SerialTransport : ISerialTransport
         }
     }
 
-    public Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default) =>
-        Task.Run(() =>
+    public Task SetDtrAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() =>
         {
-            if (!TryEnterControlIo(out var handle))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryEnterIo(out var ioState) || ioState is null)
             {
                 return;
             }
 
             try
             {
-                if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
+                if (!Kernel32Serial.EscapeCommFunction(ioState.Handle, enabled ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set DTR line.");
                 }
 
-                RefreshModemStatus(handle, enabled, PinStates.Rts);
+                using (_pinLock.EnterScope())
+                {
+                    _dtrState = enabled;
+                }
+
+                RefreshModemStatus(ioState.Handle);
             }
             finally
             {
-                ExitIo();
+                ioState.ReleaseRef();
             }
         }, CancellationToken.None);
+    }
 
-    public Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default) =>
-        Task.Run(() =>
+    public Task SetRtsAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() =>
         {
-            if (!TryEnterControlIo(out var handle))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryEnterIo(out var ioState) || ioState is null)
             {
                 return;
             }
@@ -491,62 +478,80 @@ public sealed class Win32SerialTransport : ISerialTransport
                     return;
                 }
 
-                if (!Kernel32Serial.EscapeCommFunction(handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
+                if (!Kernel32Serial.EscapeCommFunction(ioState.Handle, enabled ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set RTS line.");
                 }
 
-                RefreshModemStatus(handle, PinStates.Dtr, enabled);
+                using (_pinLock.EnterScope())
+                {
+                    _rtsState = enabled;
+                }
+
+                RefreshModemStatus(ioState.Handle);
             }
             finally
             {
-                ExitIo();
+                ioState.ReleaseRef();
             }
         }, CancellationToken.None);
+    }
 
-    public Task PurgeAsync(CancellationToken cancellationToken = default) =>
-        Task.Run(() =>
+    public Task PurgeAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() =>
         {
-            if (!TryEnterControlIo(out var handle))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryEnterIo(out var ioState) || ioState is null)
             {
                 return;
             }
 
             try
             {
-                Kernel32Serial.PurgeComm(handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
+                Kernel32Serial.PurgeComm(ioState.Handle, Kernel32Serial.PURGE_RXCLEAR | Kernel32Serial.PURGE_TXCLEAR);
             }
             finally
             {
-                ExitIo();
+                ioState.ReleaseRef();
             }
         }, CancellationToken.None);
+    }
 
     public Task ReconfigureAsync(SerialPortSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.Run(() =>
         {
-            if (!TryEnterControlIo(out var handle))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryEnterIo(out var ioState) || ioState is null)
             {
                 return;
             }
 
             try
             {
-                ConfigureDcb(handle, settings);
-                Kernel32Serial.EscapeCommFunction(handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
+                ConfigureDcb(ioState.Handle, settings);
+                Kernel32Serial.EscapeCommFunction(ioState.Handle, settings.DtrEnable ? Kernel32Serial.SETDTR : Kernel32Serial.CLRDTR);
                 if (settings.FlowControl != SerialFlowControl.RtsCts)
                 {
-                    Kernel32Serial.EscapeCommFunction(handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
+                    Kernel32Serial.EscapeCommFunction(ioState.Handle, settings.RtsEnable ? Kernel32Serial.SETRTS : Kernel32Serial.CLRRTS);
                 }
 
                 _currentSettings = settings;
-                RefreshModemStatus(handle, settings.DtrEnable, settings.RtsEnable);
+                using (_pinLock.EnterScope())
+                {
+                    _dtrState = settings.DtrEnable;
+                    _rtsState = settings.RtsEnable;
+                }
+
+                RefreshModemStatus(ioState.Handle);
             }
             finally
             {
-                ExitIo();
+                ioState.ReleaseRef();
             }
         }, CancellationToken.None);
     }
@@ -568,15 +573,8 @@ public sealed class Win32SerialTransport : ISerialTransport
         {
             _lifecycleLock.Release();
         }
-
-        // Only dispose synchronization primitives when all in-flight I/O threads have cleanly drained.
-        if (_allIoDrained.IsSet)
-        {
-            _allIoDrained.Dispose();
-            try { _writeLock.Dispose(); } catch (ObjectDisposedException) { }
-        }
-
-        _lifecycleLock.Dispose();
+        // SemaphoreSlim without AvailableWaitHandle holds no OS kernel handles; leaving it undisposed
+        // avoids ObjectDisposedException races with concurrent waiters during teardown.
     }
 
     private static void CloseHandleIfValid(nint handle)
@@ -856,29 +854,29 @@ public sealed class Win32SerialTransport : ISerialTransport
                 Kernel32Serial.ClearCommError(handle, out _, out _);
             }
 
-            var currentPins = PinStates;
-            RefreshModemStatus(handle, currentPins.Dtr, currentPins.Rts);
+            RefreshModemStatus(handle);
         }
     }
 
-    private void RefreshModemStatus(nint handle, bool dtr, bool rts)
+    private void RefreshModemStatus(nint handle)
     {
         if (!Kernel32Serial.GetCommModemStatus(handle, out var stat))
         {
             return;
         }
 
-        var next = new SerialPinStates(
-            Dtr: dtr,
-            Rts: rts,
-            Cts: (stat & Kernel32Serial.MS_CTS_ON) != 0,
-            Dsr: (stat & Kernel32Serial.MS_DSR_ON) != 0,
-            Dcd: (stat & Kernel32Serial.MS_RLSD_ON) != 0,
-            Ri: (stat & Kernel32Serial.MS_RING_ON) != 0);
-
+        SerialPinStates next;
         bool changed;
         using (_pinLock.EnterScope())
         {
+            next = new SerialPinStates(
+                Dtr: _dtrState,
+                Rts: _rtsState,
+                Cts: (stat & Kernel32Serial.MS_CTS_ON) != 0,
+                Dsr: (stat & Kernel32Serial.MS_DSR_ON) != 0,
+                Dcd: (stat & Kernel32Serial.MS_RLSD_ON) != 0,
+                Ri: (stat & Kernel32Serial.MS_RING_ON) != 0);
+
             changed = next != _pinStates;
             if (changed)
             {

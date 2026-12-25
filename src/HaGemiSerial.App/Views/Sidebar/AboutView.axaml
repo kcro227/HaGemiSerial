@@ -3,68 +3,102 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.AboutView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="10,9" Spacing="8">
-      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <TextBlock Text="HaGemiSerial" FontSize="14" FontWeight="SemiBold"
-                   Foreground="{DynamicResource Brush.TextPrimary}" />
-        <TextBlock Text="{Binding VersionBadge}" FontSize="12" VerticalAlignment="Bottom"
-                   Foreground="{DynamicResource Brush.TextMuted}" />
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <Border Classes="sidebar-icon-badge">
+          <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Canvas Width="24" Height="24">
+              <Path Data="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.4v.1"
+                    Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                    StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Canvas>
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{DynamicResource Loc.Home.About}" FontSize="12.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
       </StackPanel>
+    </Border>
 
-      <TextBlock Text="Windows 串口调试与数据分析工具" FontSize="12.5" TextWrapping="Wrap"
-                 Foreground="#89D185" />
-
-      <Grid ColumnDefinitions="52,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7" ColumnSpacing="10">
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="平台" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="0" Grid.Column="1" Text="Windows 10/11 桌面应用" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="运行时" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Text=".NET 11 · Win32 Overlapped I/O" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-
-        <TextBlock Grid.Row="2" Grid.Column="0" Text="界面" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="2" Grid.Column="1" Text="Avalonia 12 · VS Code 风格布局" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-
-        <TextBlock Grid.Row="3" Grid.Column="0" Text="性能" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="3" Grid.Column="1" Text="高吞吐环形缓冲与低开销渲染" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-
-        <TextBlock Grid.Row="4" Grid.Column="0" Text="日志" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="4" Grid.Column="1" Text="异步写入，不阻塞串口收发" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-
-        <TextBlock Grid.Row="5" Grid.Column="0" Text="功能" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Grid.Row="5" Grid.Column="1" Text="多串口并行调试、协议解析与波形分析" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-      </Grid>
-
-      <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-
-      <TextBlock Text="运行信息" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextMuted}" />
-
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="10" Padding="10,8">
-        <StackPanel Spacing="6">
-          <Grid ColumnDefinitions="Auto,8,*">
-            <Border Grid.Column="0" Background="{DynamicResource Brush.Hover}" CornerRadius="3" Padding="5,1" VerticalAlignment="Top">
-              <TextBlock Text="配置" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="10,9" Spacing="8">
+        <!-- Branded Hero Instrument Card -->
+        <Border Classes="studio-card" Padding="11,10">
+          <Grid ColumnDefinitions="Auto,10,*">
+            <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" ClipToBounds="True"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" VerticalAlignment="Center">
+              <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
             </Border>
-            <SelectableTextBlock Grid.Column="2" Text="{Binding SettingsFilePath}" FontFamily="{DynamicResource Font.Terminal}"
-                                 FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+            <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="HaGemiSerial" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Focus}"
+                        BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding VersionBadge}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                             FontWeight="SemiBold" Foreground="{DynamicResource Brush.Focus}" />
+                </Border>
+              </StackPanel>
+              <TextBlock Text="Windows 串口调试与数据分析工具" FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource Brush.Receive}" />
+            </StackPanel>
           </Grid>
-          <Grid ColumnDefinitions="Auto,8,*">
-            <Border Grid.Column="0" Background="{DynamicResource Brush.Hover}" CornerRadius="3" Padding="5,1" VerticalAlignment="Top">
-              <TextBlock Text="数据" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
-            </Border>
-            <SelectableTextBlock Grid.Column="2" Text="{Binding DataDirectoryPath}" FontFamily="{DynamicResource Font.Terminal}"
-                                 FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
-          </Grid>
-        </StackPanel>
-      </Border>
+        </Border>
 
-      <Grid ColumnDefinitions="*,6,*">
-        <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" />
-        <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="保存配置" Command="{Binding SaveAllSettingsCommand}" />
-      </Grid>
-    </StackPanel>
-  </ScrollViewer>
+        <!-- Architecture Specifications Card -->
+        <Border Classes="studio-card" Padding="10,9">
+          <Grid ColumnDefinitions="48,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="平台" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="0" Grid.Column="1" Text="Windows 10/11 桌面应用" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="运行时" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text=".NET 11 · Win32 Overlapped I/O" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="界面" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Text="Avalonia 12 · 多分栏工作区" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="性能" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="3" Grid.Column="1" Text="高吞吐环形缓冲与 Skia 虚拟化渲染" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="日志" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="4" Grid.Column="1" Text="异步落盘，不阻塞串口收发" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="功能" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Grid.Row="5" Grid.Column="1" Text="多串口并行调试、协议解析与波形分析" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+          </Grid>
+        </Border>
+
+        <!-- Runtime Info Card -->
+        <Border Classes="studio-card" Padding="10,9">
+          <StackPanel Spacing="7">
+            <TextBlock Classes="section-title" Text="运行信息" />
+            <Grid ColumnDefinitions="Auto,8,*">
+              <Border Grid.Column="0" Background="{DynamicResource Brush.SurfaceInset}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Top">
+                <TextBlock Text="配置" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+              </Border>
+              <SelectableTextBlock Grid.Column="2" Text="{Binding SettingsFilePath}" FontFamily="{DynamicResource Font.Terminal}"
+                                   FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,8,*">
+              <Border Grid.Column="0" Background="{DynamicResource Brush.SurfaceInset}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Top">
+                <TextBlock Text="数据" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" />
+              </Border>
+              <SelectableTextBlock Grid.Column="2" Text="{Binding DataDirectoryPath}" FontFamily="{DynamicResource Font.Terminal}"
+                                   FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextNormal}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <Grid ColumnDefinitions="*,6,*">
+          <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" />
+          <Button Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Content="保存配置" Command="{Binding SaveAllSettingsCommand}" />
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

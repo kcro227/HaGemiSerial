@@ -276,16 +276,34 @@ internal static class CropGeometry
         if (slope > 0)
         {
             var limit = Math.Min(availableWidth, availableHeight / slope);
-            var minimum = Math.Min(Math.Min(0.05, 0.05 / slope), limit);
+            var minTarget = Math.Min(0.05, 0.05 / slope);
+            if (limit < minTarget)
+            {
+                // Keep a non-degenerate crop region even when starting a drag right on an image edge
+                var clampedW = Math.Clamp(minTarget, 0.05, 1.0);
+                var clampedH = Math.Min(1.0, clampedW * slope);
+                if (clampedH > 1.0)
+                {
+                    clampedH = 1.0;
+                    clampedW = clampedH / slope;
+                }
+
+                return new Rect(
+                    Math.Clamp(left ? anchor.X - clampedW : anchor.X, 0, Math.Max(0, 1 - clampedW)),
+                    Math.Clamp(top ? anchor.Y - clampedH : anchor.Y, 0, Math.Max(0, 1 - clampedH)),
+                    clampedW,
+                    clampedH);
+            }
+
             var weight = slope * size.Height / size.Width;
             var projected = (width + height / slope * weight * weight) / (1 + weight * weight);
-            width = Math.Clamp(projected, minimum, Math.Max(minimum, limit));
+            width = Math.Clamp(projected, minTarget, limit);
             height = width * slope;
         }
         else
         {
-            width = Math.Clamp(width, Math.Min(0.05, availableWidth), availableWidth);
-            height = Math.Clamp(height, Math.Min(0.05, availableHeight), availableHeight);
+            width = Math.Clamp(width, 0.05, Math.Max(0.05, availableWidth));
+            height = Math.Clamp(height, 0.05, Math.Max(0.05, availableHeight));
         }
         return new Rect(Math.Clamp(left ? anchor.X - width : anchor.X, 0, Math.Max(0, 1 - width)),
             Math.Clamp(top ? anchor.Y - height : anchor.Y, 0, Math.Max(0, 1 - height)), width, Math.Min(1, height));

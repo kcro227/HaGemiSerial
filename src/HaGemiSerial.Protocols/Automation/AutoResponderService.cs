@@ -169,6 +169,10 @@ public sealed class AutoResponderService
                     try
                     {
                         matched = entry.Regex.IsMatch(decodedText);
+                        if (Volatile.Read(ref entry.RegexTimeouts) != 0)
+                        {
+                            Volatile.Write(ref entry.RegexTimeouts, 0);
+                        }
                     }
                     catch (RegexMatchTimeoutException)
                     {
@@ -182,7 +186,7 @@ public sealed class AutoResponderService
                 }
             }
 
-            if (!matched || !TryConsumeRateLimit(entry, nowTicks))
+            if (!matched)
             {
                 continue;
             }
@@ -196,26 +200,42 @@ public sealed class AutoResponderService
 
                 if (deferScriptExecution)
                 {
+                    if (!HasRateLimitHeadroom(entry, nowTicks))
+                    {
+                        continue;
+                    }
+
                     // Copy bounded frame bytes once and execute Jint off the RX consumer thread.
+                    // Consume rate-limit and increment trigger counts ONLY if the script returns a real reply payload.
                     var copyLen = Math.Min(rxFrame.Length, 4096);
                     var frameCopy = rxFrame[..copyLen].ToArray();
                     var textCopy = decodedText;
-                    Interlocked.Increment(ref entry.TriggerCount);
-                    Interlocked.Increment(ref _totalTriggered);
                     actions ??= new List<AutoReplyAction>(2);
                     actions.Add(new AutoReplyAction(
                         entry.Config.Name,
                         Math.Clamp(entry.Config.DelayMs, 0, 30_000),
                         [],
-                        () => ReferenceEquals(rules, _rules)
-                            ? JintScriptSupport.Execute(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)
-                            : null));
+                        () =>
+                        {
+                            if (!ReferenceEquals(rules, _rules)) return null;
+                            var payload = JintScriptSupport.Execute(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy);
+                            if (payload is not { Length: > 0 }) return null;
+                            if (!TryConsumeRateLimit(entry, Stopwatch.GetTimestamp())) return null;
+                            Interlocked.Increment(ref entry.TriggerCount);
+                            Interlocked.Increment(ref _totalTriggered);
+                            return payload;
+                        }));
                 }
                 else
                 {
+                    if (!HasRateLimitHeadroom(entry, nowTicks))
+                    {
+                        continue;
+                    }
+
                     decodedText ??= Encoding.UTF8.GetString(rxFrame);
                     var replyPayload = JintScriptSupport.Execute(script, decodedText, rxFrame);
-                    if (replyPayload is { Length: > 0 })
+                    if (replyPayload is { Length: > 0 } && TryConsumeRateLimit(entry, nowTicks))
                     {
                         Interlocked.Increment(ref entry.TriggerCount);
                         Interlocked.Increment(ref _totalTriggered);
@@ -227,20 +247,47 @@ public sealed class AutoResponderService
                     }
                 }
             }
-            else if (entry.StaticReply is { Length: > 0 } replyPayload)
+            else if (entry.StaticReply is { Length: > 0 } replyPayload && TryConsumeRateLimit(entry, nowTicks))
             {
-                Interlocked.Increment(ref entry.TriggerCount);
-                Interlocked.Increment(ref _totalTriggered);
+                if (!deferScriptExecution)
+                {
+                    Interlocked.Increment(ref entry.TriggerCount);
+                    Interlocked.Increment(ref _totalTriggered);
+                }
+
                 actions ??= new List<AutoReplyAction>(2);
                 actions.Add(new AutoReplyAction(
                     entry.Config.Name,
                     Math.Clamp(entry.Config.DelayMs, 0, 30_000),
                     replyPayload,
-                    deferScriptExecution ? () => ReferenceEquals(rules, _rules) ? replyPayload : null : null));
+                    deferScriptExecution
+                        ? () =>
+                        {
+                            if (!ReferenceEquals(rules, _rules)) return null;
+                            Interlocked.Increment(ref entry.TriggerCount);
+                            Interlocked.Increment(ref _totalTriggered);
+                            return replyPayload;
+                        }
+                        : null));
             }
         }
 
         return actions is null ? Array.Empty<AutoReplyAction>() : actions;
+    }
+
+    private static bool HasRateLimitHeadroom(CompiledAutoRule entry, long nowTicks)
+    {
+        var maxPerSec = Math.Max(1, entry.Config.MaxTriggersPerSecond);
+        var windowCutoff = nowTicks - Stopwatch.Frequency;
+        using (entry.RateLimitLock.EnterScope())
+        {
+            while (entry.TriggerTimestamps.Count > 0 && entry.TriggerTimestamps.Peek() < windowCutoff)
+            {
+                entry.TriggerTimestamps.Dequeue();
+            }
+
+            return entry.TriggerTimestamps.Count < maxPerSec;
+        }
     }
 
     private static bool TryConsumeRateLimit(CompiledAutoRule entry, long nowTicks)
@@ -325,7 +372,8 @@ public sealed class AutoResponderService
                     var outBytes = new byte[len];
                     for (var i = 0; i < len; i++)
                     {
-                        outBytes[i] = (byte)((int)arr[i].AsNumber() & 0xFF);
+                        var num = Jint.Runtime.TypeConverter.ToNumber(arr[i]);
+                        outBytes[i] = double.IsFinite(num) ? (byte)((int)num & 0xFF) : (byte)0;
                     }
 
                     return outBytes;

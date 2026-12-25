@@ -47,6 +47,7 @@ public sealed class ColorSwatchPicker : UserControl
     private HueBar? _hueBar;
     private Border? _previewChip;
     private TextBox? _hexInput;
+    private Button? _clearBtn;
     private bool _updatingFromPicker;
 
     private double _hue = 204.0;
@@ -63,25 +64,25 @@ public sealed class ColorSwatchPicker : UserControl
             Height = 14,
             CornerRadius = new CornerRadius(3),
             Background = new SolidColorBrush(Color.Parse("#0E639C")),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)),
             BorderThickness = new Thickness(0.75),
             IsHitTestVisible = false,
         };
+        _swatchFill.Bind(Border.BorderBrushProperty, _swatchFill.GetResourceObservable("Brush.BorderStrong"));
 
         _swatchButton = new Button
         {
-            Width = 22,
-            Height = 22,
+            Width = 26,
+            Height = 26,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Content = _swatchFill,
             Cursor = new Cursor(StandardCursorType.Hand),
             Focusable = false,
         };
-        Width = 22;
-        Height = 22;
+        Width = 26;
+        Height = 26;
         _swatchButton.Classes.Add("icon-btn");
         _swatchButton.Bind(ToolTip.TipProperty, _swatchButton.GetResourceObservable("Loc.Settings.ColorPicker"));
         _swatchButton.Click += (_, _) => OpenFlyout();
@@ -114,6 +115,10 @@ public sealed class ColorSwatchPicker : UserControl
         if (change.Property == HexColorProperty || change.Property == FallbackHexProperty)
         {
             SyncVisualFromHex();
+        }
+        else if (change.Property == AllowEmptyProperty && _clearBtn is not null)
+        {
+            _clearBtn.IsVisible = AllowEmpty;
         }
     }
 
@@ -210,11 +215,12 @@ public sealed class ColorSwatchPicker : UserControl
                     Padding = new Thickness(0),
                     CornerRadius = new CornerRadius(4),
                     Background = new SolidColorBrush(col),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
                     BorderThickness = new Thickness(1),
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Focusable = false,
                 };
+                btn.Classes.Add("swatch-chip");
+                btn.Bind(BorderBrushProperty, btn.GetResourceObservable("Brush.BorderStrong"));
                 ToolTip.SetTip(btn, hex);
                 var captured = hex;
                 btn.Click += (_, _) =>
@@ -227,17 +233,17 @@ public sealed class ColorSwatchPicker : UserControl
 
             _previewChip = new Border
             {
-                Width = 22,
-                Height = 20,
-                CornerRadius = new CornerRadius(4),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(5),
                 BorderThickness = new Thickness(1),
             };
+            _previewChip.Bind(Border.BorderBrushProperty, _previewChip.GetResourceObservable("Brush.BorderStrong"));
             _hexInput = new TextBox
             {
                 FontSize = 11.5,
-                Height = 22,
-                MinHeight = 22,
+                Height = 24,
+                MinHeight = 24,
                 Padding = new Thickness(6, 1),
                 VerticalAlignment = VerticalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
@@ -265,26 +271,24 @@ public sealed class ColorSwatchPicker : UserControl
             footer.Children.Add(_previewChip);
             footer.Children.Add(_hexInput);
 
-            if (AllowEmpty)
+            _clearBtn = new Button
             {
-                var clearBtn = new Button
-                {
-                    Padding = new Thickness(7, 0),
-                    Height = 22,
-                    FontSize = 11,
-                };
-                clearBtn.Bind(ContentControl.ContentProperty, clearBtn.GetResourceObservable("Loc.Settings.ColorDefault"));
-                clearBtn.Classes.Add("compact");
-                clearBtn.Click += (_, _) =>
-                {
-                    HexColor = string.Empty;
-                    SyncVisualFromHex();
-                    _flyout?.Hide();
-                };
-                Grid.SetColumn(clearBtn, 3);
-                clearBtn.Margin = new Thickness(5, 0, 0, 0);
-                footer.Children.Add(clearBtn);
-            }
+                Padding = new Thickness(7, 0),
+                Height = 24,
+                FontSize = 11,
+                IsVisible = AllowEmpty,
+            };
+            _clearBtn.Bind(ContentControl.ContentProperty, _clearBtn.GetResourceObservable("Loc.Settings.ColorDefault"));
+            _clearBtn.Classes.Add("compact");
+            _clearBtn.Click += (_, _) =>
+            {
+                HexColor = string.Empty;
+                SyncVisualFromHex();
+                _flyout?.Hide();
+            };
+            Grid.SetColumn(_clearBtn, 3);
+            _clearBtn.Margin = new Thickness(5, 0, 0, 0);
+            footer.Children.Add(_clearBtn);
 
             var root = new StackPanel
             {
@@ -304,6 +308,11 @@ public sealed class ColorSwatchPicker : UserControl
                 Content = root,
                 Placement = PlacementMode.BottomEdgeAlignedLeft,
             };
+        }
+
+        if (_clearBtn is not null)
+        {
+            _clearBtn.IsVisible = AllowEmpty;
         }
 
         var current = ResolveDisplayColor();
@@ -433,6 +442,8 @@ public sealed class ColorSwatchPicker : UserControl
         };
 
         private double _hue;
+        private double _cachedHue = double.NaN;
+        private IBrush? _cachedHorizBrush;
         private double _sat = 1;
         private double _val = 1;
         private bool _dragging;
@@ -459,19 +470,23 @@ public sealed class ColorSwatchPicker : UserControl
             var rect = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (rect.Width <= 1 || rect.Height <= 1) return;
 
-            var pureHue = HsvToRgb(_hue, 1.0, 1.0);
-            var horiz = new LinearGradientBrush
+            if (_cachedHorizBrush is null || Math.Abs(_cachedHue - _hue) > 1e-4)
             {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                GradientStops =
-                [
-                    new GradientStop(Colors.White, 0),
-                    new GradientStop(pureHue, 1),
-                ],
-            };
+                _cachedHue = _hue;
+                var pureHue = HsvToRgb(_hue, 1.0, 1.0);
+                _cachedHorizBrush = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops =
+                    [
+                        new GradientStop(Colors.White, 0),
+                        new GradientStop(pureHue, 1),
+                    ],
+                }.ToImmutable();
+            }
 
-            context.DrawRectangle(horiz, null, rect, 6, 6);
+            context.DrawRectangle(_cachedHorizBrush, null, rect, 6, 6);
             context.DrawRectangle(DarkOverlay, null, rect, 6, 6);
 
             var cx = _sat * rect.Width;

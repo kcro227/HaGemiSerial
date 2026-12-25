@@ -40,6 +40,16 @@ public sealed record SavedTab
     public string? Source { get; init; }
 }
 
+public enum FloatingTabDockPosition
+{
+    TopRight = 0,
+    TopCenter = 1,
+    TopLeft = 2,
+    BottomRight = 3,
+    BottomCenter = 4,
+    BottomLeft = 5,
+}
+
 public sealed record SavedPane
 {
     public bool Vertical { get; init; }
@@ -48,6 +58,7 @@ public sealed record SavedPane
     public SavedTab[] Tabs { get; init; } = [];
     public string? ActiveTab { get; init; }
     public bool Focused { get; init; }
+    public FloatingTabDockPosition? FloatingTabDock { get; init; }
 }
 
 public enum AppBackdropMode
@@ -170,6 +181,7 @@ public sealed record AppSettings
     public bool IsWindowMaximized { get; init; }
     public bool IsFocusMode { get; init; }
     public bool UseFloatingTabs { get; init; } = true;
+    public FloatingTabDockPosition FloatingTabDock { get; init; } = FloatingTabDockPosition.TopRight;
 
     // FeiyuSerial Display view settings
     public string EncodingName { get; init; } = "utf8";
@@ -286,6 +298,7 @@ public sealed record AppSettings
 [JsonSerializable(typeof(ChannelPaneConfig))]
 [JsonSerializable(typeof(ChannelRouteRule))]
 [JsonSerializable(typeof(ChannelRuleMatchMode))]
+[JsonSerializable(typeof(FloatingTabDockPosition))]
 public sealed partial class AppJsonSerializerContext : JsonSerializerContext;
 
 public sealed class AppConfigStore
@@ -413,13 +426,7 @@ public sealed class AppConfigStore
                 }
 
                 var json = File.ReadAllText(_settingsPath);
-                var loaded = JsonSerializer.Deserialize(json, AppJsonSerializerContext.Default.AppSettings);
-                if (loaded is null)
-                {
-                    BackupCorruptSettingsFile();
-                    return AppSettings.CreateDefault();
-                }
-
+                AppSettings? loaded;
                 bool hasSidebarWidthUser;
                 bool hasLeftDrawerWidth;
                 bool hasHighlightGroups;
@@ -430,6 +437,12 @@ public sealed class AppConfigStore
                 using (var document = JsonDocument.Parse(json))
                 {
                     var root = document.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object)
+                    {
+                        BackupCorruptSettingsFile();
+                        return AppSettings.CreateDefault();
+                    }
+
                     hasSidebarWidthUser = root.TryGetProperty("sidebarWidthUser", out _);
                     hasLeftDrawerWidth = root.TryGetProperty("leftDrawerWidth", out _);
                     hasHighlightGroups = root.TryGetProperty("highlightRuleGroups", out _);
@@ -437,6 +450,13 @@ public sealed class AppConfigStore
                     hasQuickCommands = root.TryGetProperty("quickCommands", out _);
                     hasProtocolRules = root.TryGetProperty("protocolRules", out _);
                     hasAutoReplyRules = root.TryGetProperty("autoReplyRules", out _);
+                    loaded = root.Deserialize(AppJsonSerializerContext.Default.AppSettings);
+                }
+
+                if (loaded is null)
+                {
+                    BackupCorruptSettingsFile();
+                    return AppSettings.CreateDefault();
                 }
 
                 loaded = Sanitize(loaded, fromExternalImport: false);
@@ -484,7 +504,7 @@ public sealed class AppConfigStore
             var json = JsonSerializer.Serialize(sanitized, AppJsonSerializerContext.Default.AppSettings);
             try
             {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192))
                 using (var sw = new StreamWriter(fs, System.Text.Encoding.UTF8))
                 {
                     sw.Write(json);
@@ -620,15 +640,48 @@ public sealed class AppConfigStore
             .Select(t => t with
             {
                 Name = t.Name.Trim(),
-                PanelGlassOpacity = Math.Clamp(t.PanelGlassOpacity, 0.05, 1.0),
+                BackdropMode = Enum.IsDefined(t.BackdropMode) ? t.BackdropMode : AppBackdropMode.Acrylic,
+                PanelGlassOpacity = ClampFinite(t.PanelGlassOpacity, 0.05, 1.0, 0.82),
             })
             .ToList();
+
+        var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (settings.PortAliases is not null)
+        {
+            foreach (var (k, v) in settings.PortAliases)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && v is not null)
+                {
+                    aliases[k.Trim()] = v;
+                }
+            }
+        }
+
+        var cropX = ClampFinite(settings.BackgroundImageCropX, 0.0, 0.95, 0.0);
+        var cropY = ClampFinite(settings.BackgroundImageCropY, 0.0, 0.95, 0.0);
+        var rawCropW = double.IsFinite(settings.BackgroundImageCropW) && settings.BackgroundImageCropW > 0
+            ? settings.BackgroundImageCropW
+            : 1.0;
+        var rawCropH = double.IsFinite(settings.BackgroundImageCropH) && settings.BackgroundImageCropH > 0
+            ? settings.BackgroundImageCropH
+            : 1.0;
+        var historyLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500);
+        var defaultPort = settings.DefaultPortSettings ?? new SerialPortSettings();
+        defaultPort = defaultPort with
+        {
+            BaudRate = Math.Clamp(defaultPort.BaudRate, 110, 12_000_000),
+            DataBits = Math.Clamp(defaultPort.DataBits, 5, 8),
+            Parity = Enum.IsDefined(defaultPort.Parity) ? defaultPort.Parity : SerialParity.None,
+            StopBits = Enum.IsDefined(defaultPort.StopBits) ? defaultPort.StopBits : SerialStopBits.One,
+            FlowControl = Enum.IsDefined(defaultPort.FlowControl) ? defaultPort.FlowControl : SerialFlowControl.None,
+        };
 
         return settings with
         {
             Language = string.IsNullOrWhiteSpace(settings.Language) ? "zh-CN" : settings.Language,
             ThemePreset = string.IsNullOrWhiteSpace(settings.ThemePreset) ? "VS Code Dark+" : settings.ThemePreset,
             AccentPreset = string.IsNullOrWhiteSpace(settings.AccentPreset) ? "TechBlue" : settings.AccentPreset,
+            BackdropMode = Enum.IsDefined(settings.BackdropMode) ? settings.BackdropMode : AppBackdropMode.Solid,
             CustomDeepHex = settings.CustomDeepHex ?? string.Empty,
             CustomSidebarHex = settings.CustomSidebarHex ?? string.Empty,
             CustomEditorHex = settings.CustomEditorHex ?? string.Empty,
@@ -640,27 +693,29 @@ public sealed class AppConfigStore
             RxMark = settings.RxMark ?? "«",
             CustomThemes = customThemes,
             BackgroundImagePath = bgPath,
-            BackgroundImageOpacity = Math.Clamp(settings.BackgroundImageOpacity, 0.0, 1.0),
-            BackgroundImageBlurRadius = Math.Clamp(settings.BackgroundImageBlurRadius, 0.0, 48.0),
-            BackgroundImageCropX = Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95),
-            BackgroundImageCropY = Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95),
-            BackgroundImageCropW = Math.Clamp(settings.BackgroundImageCropW <= 0 ? 1.0 : settings.BackgroundImageCropW, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropX, 0.0, 0.95)),
-            BackgroundImageCropH = Math.Clamp(settings.BackgroundImageCropH <= 0 ? 1.0 : settings.BackgroundImageCropH, 0.05, 1.0 - Math.Clamp(settings.BackgroundImageCropY, 0.0, 0.95)),
+            BackgroundImageOpacity = ClampFinite(settings.BackgroundImageOpacity, 0.0, 1.0, 0.22),
+            BackgroundImageBlurRadius = ClampFinite(settings.BackgroundImageBlurRadius, 0.0, 48.0, 0.0),
+            BackgroundImageCropX = cropX,
+            BackgroundImageCropY = cropY,
+            BackgroundImageCropW = ClampFinite(rawCropW, 0.05, 1.0 - cropX, 1.0 - cropX),
+            BackgroundImageCropH = ClampFinite(rawCropH, 0.05, 1.0 - cropY, 1.0 - cropY),
             BackgroundImageCropAspect = settings.BackgroundImageCropAspect is "1:1" or "4:3" or "16:9" ? settings.BackgroundImageCropAspect : "Free",
-            PanelGlassOpacity = Math.Clamp(settings.PanelGlassOpacity, 0.05, 1.0),
-            TerminalFontSize = Math.Clamp(settings.TerminalFontSize, 8.0, 32.0),
+            PanelGlassOpacity = ClampFinite(settings.PanelGlassOpacity, 0.05, 1.0, 0.84),
+            TerminalFontSize = ClampFinite(settings.TerminalFontSize, 8.0, 32.0, 13.0),
             RingBufferCapacity = Math.Clamp(settings.RingBufferCapacity, 10_000, 2_000_000),
             RingBufferSizeMb = Math.Clamp(settings.RingBufferSizeMb, 1, 256),
-            LeftDrawerWidth = Math.Clamp(settings.LeftDrawerWidth, 200.0, 620.0),
-            TxPaneHeight = Math.Clamp(settings.TxPaneHeight, 64.0, 480.0),
+            LeftDrawerWidth = ClampFinite(settings.LeftDrawerWidth, 200.0, 620.0, 300.0),
+            TxPaneHeight = ClampFinite(settings.TxPaneHeight, 64.0, 480.0, 124.0),
             PlotterHeight = double.IsFinite(settings.PlotterHeight) && settings.PlotterHeight > 0
                 ? Math.Clamp(settings.PlotterHeight, 90.0, 560.0)
                 : 180.0,
-            WindowWidth = Math.Clamp(settings.WindowWidth, 1024.0, 7680.0),
-            WindowHeight = Math.Clamp(settings.WindowHeight, 640.0, 4320.0),
-            SendHistoryLimit = Math.Clamp(settings.SendHistoryLimit, 10, 500),
-            PortAliases = new Dictionary<string, string>(settings.PortAliases ?? [], StringComparer.OrdinalIgnoreCase),
-            DefaultPortSettings = settings.DefaultPortSettings ?? new SerialPortSettings(),
+            WindowWidth = ClampFinite(settings.WindowWidth, 1024.0, 7680.0, 1280.0),
+            WindowHeight = ClampFinite(settings.WindowHeight, 640.0, 4320.0, 800.0),
+            FloatingTabDock = Enum.IsDefined(settings.FloatingTabDock) ? settings.FloatingTabDock : FloatingTabDockPosition.TopRight,
+            Workspace = SanitizeSavedPane(settings.Workspace),
+            SendHistoryLimit = historyLimit,
+            PortAliases = aliases,
+            DefaultPortSettings = defaultPort,
             PortProfiles = SanitizeProfiles(settings.PortProfiles),
             DefaultFramingOptions = framing,
             Recording = SanitizeRecording(settings.Recording),
@@ -669,7 +724,29 @@ public sealed class AppConfigStore
             QuickCommands = (settings.QuickCommands ?? []).Where(q => q is not null).ToList(),
             ProtocolRules = protocols,
             AutoReplyRules = autoReplies,
-            SendHistory = (settings.SendHistory ?? []).Where(h => !string.IsNullOrEmpty(h)).ToList(),
+            PlotExtractor = settings.PlotExtractor ?? new PlotExtractorConfig(),
+            SendHistory = (settings.SendHistory ?? []).Where(h => !string.IsNullOrEmpty(h)).Take(historyLimit).ToList(),
+        };
+    }
+
+    private static double ClampFinite(double value, double min, double max, double fallback) =>
+        double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+
+    private static SavedPane? SanitizeSavedPane(SavedPane? pane, int depth = 0)
+    {
+        if (pane is null || depth > 16) return null;
+        var children = pane.Children is { Length: > 0 }
+            ? pane.Children.Select(c => SanitizeSavedPane(c, depth + 1)).Where(c => c is not null).Select(c => c!).ToArray()
+            : [];
+        var tabs = pane.Tabs is { Length: > 0 }
+            ? pane.Tabs.Where(t => t is not null).ToArray()
+            : [];
+        return pane with
+        {
+            Weight = ClampFinite(pane.Weight, 0.05, 100.0, 1.0),
+            Children = children,
+            Tabs = tabs,
+            FloatingTabDock = pane.FloatingTabDock is { } dock && Enum.IsDefined(dock) ? dock : null,
         };
     }
 

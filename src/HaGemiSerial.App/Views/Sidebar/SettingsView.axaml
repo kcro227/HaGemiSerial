@@ -6,11 +6,27 @@
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.SettingsView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer x:Name="SettingsScrollViewer" IsVisible="True">
-    <StackPanel Spacing="6" Margin="10,9">
-      <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <Border Classes="sidebar-icon-badge">
+          <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Canvas Width="24" Height="24">
+              <Path Data="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"
+                    Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                    StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Canvas>
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{DynamicResource Loc.Settings.Title}" FontSize="12.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,7">
+    <ScrollViewer Grid.Row="1" x:Name="SettingsScrollViewer" IsVisible="True">
+      <StackPanel Spacing="8" Margin="10,9">
+        <Border Classes="studio-card">
         <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.Fonts}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBlock Text="{DynamicResource Loc.Settings.UiFont}" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -51,11 +67,23 @@
             <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabs}" TextWrapping="Wrap" FontSize="11.5" />
           </CheckBox>
           <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabsHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,112" IsVisible="{Binding UseFloatingTabs}">
+            <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabsDock}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+            <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
+                      SelectedIndex="{Binding FloatingTabDockIndex, Mode=TwoWay}">
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopRight}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopCenter}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopLeft}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockBottomRight}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockBottomCenter}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockBottomLeft}" />
+            </ComboBox>
+          </Grid>
         </StackPanel>
       </Border>
 
       <!-- Appearance, Theme Presets Gallery & iOS Liquid Glass Backdrop -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+      <Border Classes="studio-card">
         <StackPanel Name="AppearanceRoot" Spacing="7" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.Theme}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
 
@@ -139,7 +167,7 @@
       </Border>
 
       <!-- Custom Background Image -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+      <Border Classes="studio-card">
         <StackPanel Spacing="6" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.BgImage}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid ColumnDefinitions="*,5,Auto,4,Auto">
@@ -181,10 +209,10 @@
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Grid.Column="0" Text="{Binding BackgroundImageCropSummary}"
                          FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
-              <Button Grid.Column="1" Classes="compact" Height="20" Padding="7,0" FontSize="10.5"
+              <Button Grid.Column="1" Classes="compact toolbar-btn" Padding="7,0"
                       Content="{DynamicResource Loc.Settings.ResetCrop}" Command="{Binding ResetBackgroundImageCropCommand}" />
             </Grid>
-            <Border Background="#24000000" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+            <Border Background="{DynamicResource Brush.SurfaceInset}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                     BorderThickness="1" CornerRadius="6" ClipToBounds="True" Height="132"
                     ToolTip.Tip="{DynamicResource Loc.Settings.CropTip}">
               <ctrl:ImageCropPickerControl SourceImage="{Binding BackgroundImageSourceBitmap}"
@@ -196,7 +224,7 @@
       </Border>
 
       <!-- Custom Palette -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+      <Border Classes="studio-card">
         <StackPanel Spacing="5" DataContext="{Binding Appearance}" x:DataType="features:AppearanceSettingsViewModel">
           <TextBlock Text="{DynamicResource Loc.Settings.Colors}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="78,Auto,*">
@@ -236,7 +264,7 @@
       </Border>
 
       <!-- Config Directory -->
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,8">
+      <Border Classes="studio-card">
         <StackPanel Spacing="5">
           <TextBlock Text="{DynamicResource Loc.Settings.ConfigFolder}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
           <TextBox Classes="compact" IsReadOnly="True" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
@@ -260,6 +288,7 @@
       </Grid>
       <TextBlock Text="{Binding Appearance.SettingsStatusMessage}" FontSize="11" Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap"
                  IsVisible="{Binding Appearance.SettingsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

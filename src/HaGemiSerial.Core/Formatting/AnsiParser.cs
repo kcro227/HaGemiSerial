@@ -35,6 +35,36 @@ public static class AnsiParser
     ];
 
     private static readonly int[] CubeSteps = [0, 95, 135, 175, 215, 255];
+    private static readonly string[] Xterm256Table = BuildXterm256Table();
+
+    [ThreadStatic]
+    private static StringBuilder? t_segScratch;
+
+    private static string[] BuildXterm256Table()
+    {
+        var table = new string[256];
+        for (var i = 0; i < 16; i++)
+        {
+            table[i] = Basic16[i];
+        }
+
+        for (var n = 16; n < 232; n++)
+        {
+            var v = n - 16;
+            var r = CubeSteps[v / 36];
+            var g = CubeSteps[(v % 36) / 6];
+            var b = CubeSteps[v % 6];
+            table[n] = $"#{r:X2}{g:X2}{b:X2}";
+        }
+
+        for (var n = 232; n < 256; n++)
+        {
+            var gray = Math.Clamp(8 + (n - 232) * 10, 0, 255);
+            table[n] = $"#{gray:X2}{gray:X2}{gray:X2}";
+        }
+
+        return table;
+    }
 
     public static bool ContainsEscape(string text) => text.Contains('\x1B');
 
@@ -51,7 +81,8 @@ public static class AnsiParser
         string? fg = null;
         string? bg = null;
         var bold = false;
-        var segBuf = new StringBuilder(input.Length);
+        var segBuf = t_segScratch ??= new StringBuilder(256);
+        segBuf.Clear();
 
         void Flush()
         {
@@ -79,11 +110,17 @@ public static class AnsiParser
                 continue;
             }
 
-            // CSI sequence: ESC [ ... <final byte 0x40..0x7E>
+            // CSI sequence: ESC [ <parameter bytes 0x30..0x3F>* <intermediate bytes 0x20..0x2F>* <final byte 0x40..0x7E>
             if (i + 1 < input.Length && input[i + 1] == '[')
             {
                 var j = i + 2;
-                while (j < input.Length && (input[j] is (>= '0' and <= '9') or ';' or '?'))
+                while (j < input.Length && input[j] is >= (char)0x30 and <= (char)0x3F)
+                {
+                    j++;
+                }
+
+                var paramEnd = j;
+                while (j < input.Length && input[j] is >= (char)0x20 and <= (char)0x2F)
                 {
                     j++;
                 }
@@ -91,9 +128,9 @@ public static class AnsiParser
                 if (j < input.Length && input[j] is >= '@' and <= '~')
                 {
                     Flush();
-                    if (input[j] == 'm')
+                    if (input[j] == 'm' && paramEnd == j)
                     {
-                        ApplySgr(input.AsSpan(i + 2, j - (i + 2)), ref fg, ref bg, ref bold);
+                        ApplySgr(input.AsSpan(i + 2, paramEnd - (i + 2)), ref fg, ref bg, ref bold);
                     }
 
                     i = j + 1;
@@ -135,27 +172,12 @@ public static class AnsiParser
 
     public static string Color256ToHex(int n)
     {
-        if (n < 0)
+        if ((uint)n < 256u)
         {
-            return "#CCCCCC";
+            return Xterm256Table[n];
         }
 
-        if (n < 16)
-        {
-            return Basic16[n];
-        }
-
-        if (n < 232)
-        {
-            var v = n - 16;
-            var r = CubeSteps[v / 36];
-            var g = CubeSteps[(v % 36) / 6];
-            var b = CubeSteps[v % 6];
-            return $"#{r:X2}{g:X2}{b:X2}";
-        }
-
-        var gray = Math.Clamp(8 + (n - 232) * 10, 0, 255);
-        return $"#{gray:X2}{gray:X2}{gray:X2}";
+        return n < 0 ? "#CCCCCC" : Xterm256Table[255];
     }
 
     private static void ApplySgr(ReadOnlySpan<char> paramSpan, ref string? fg, ref string? bg, ref bool bold)
@@ -168,12 +190,17 @@ public static class AnsiParser
             return;
         }
 
+        if (paramSpan[0] is '?' or '>' or '<' or '=')
+        {
+            return;
+        }
+
         Span<int> codes = stackalloc int[16];
         var count = 0;
         var start = 0;
         for (var p = 0; p <= paramSpan.Length && count < codes.Length; p++)
         {
-            if (p == paramSpan.Length || paramSpan[p] == ';')
+            if (p == paramSpan.Length || paramSpan[p] is ';' or ':')
             {
                 var slice = paramSpan.Slice(start, p - start);
                 codes[count++] = slice.IsEmpty

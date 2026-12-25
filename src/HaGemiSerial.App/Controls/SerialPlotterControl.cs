@@ -201,6 +201,11 @@ public sealed class SerialPlotterControl : Control
 
     private static double GetPadBottom(double height) => height >= 150.0 ? PadBottomWithScrubber : PadBottomCompact;
 
+    /// <summary>
+    /// Current bottom margin reserved for the X-axis tick labels and optional timeline scrubber.
+    /// </summary>
+    internal double BottomReservedHeight => GetPadBottom(Bounds.Height);
+
     public static readonly StyledProperty<int> MaxPointsProperty =
         AvaloniaProperty.Register<SerialPlotterControl, int>(nameof(MaxPoints), 600);
 
@@ -232,6 +237,8 @@ public sealed class SerialPlotterControl : Control
         AvaloniaProperty.Register<SerialPlotterControl, bool>(nameof(ShowCursors));
     public static readonly StyledProperty<bool> IsDarkThemeProperty =
         AvaloniaProperty.Register<SerialPlotterControl, bool>(nameof(IsDarkTheme), true);
+    public static readonly StyledProperty<double> TopLeftLegendInsetProperty =
+        AvaloniaProperty.Register<SerialPlotterControl, double>(nameof(TopLeftLegendInset));
     public static readonly StyledProperty<double> TopRightLegendInsetProperty =
         AvaloniaProperty.Register<SerialPlotterControl, double>(nameof(TopRightLegendInset));
 
@@ -422,7 +429,16 @@ public sealed class SerialPlotterControl : Control
     }
 
     /// <summary>
-    /// Right-edge horizontal clearance reserved inside the top legend strip (e.g. for a floating tab pill).
+    /// Left-edge horizontal clearance reserved inside the top legend strip (e.g. for a top-left floating tab pill).
+    /// </summary>
+    public double TopLeftLegendInset
+    {
+        get => GetValue(TopLeftLegendInsetProperty);
+        set => SetValue(TopLeftLegendInsetProperty, value);
+    }
+
+    /// <summary>
+    /// Right-edge horizontal clearance reserved inside the top legend strip (e.g. for a top-right/center floating tab pill).
     /// </summary>
     public double TopRightLegendInset
     {
@@ -625,7 +641,9 @@ public sealed class SerialPlotterControl : Control
             _viewportDirty = true;
             InvalidateVisual();
         }
-        else if (change.Property == ShowRightEdgeValuesProperty || change.Property == TopRightLegendInsetProperty)
+        else if (change.Property == ShowRightEdgeValuesProperty
+            || change.Property == TopLeftLegendInsetProperty
+            || change.Property == TopRightLegendInsetProperty)
         {
             if (change.Property == ShowRightEdgeValuesProperty) _lastLiveTextRebuildTicks = 0;
             InvalidateVisual();
@@ -851,7 +869,7 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (zoomY && FixedRange is null)
+        if (zoomY && FixedRange is null && !IsStackedLayout)
         {
             EnsureAutoYBounds();
             var curYMin = _renderedYMin;
@@ -906,7 +924,7 @@ public sealed class SerialPlotterControl : Control
             }
         }
 
-        if (panY && FixedRange is null)
+        if (panY && FixedRange is null && !IsStackedLayout)
         {
             EnsureAutoYBounds();
             var curYMin = _renderedYMin;
@@ -1186,7 +1204,7 @@ public sealed class SerialPlotterControl : Control
                 }
             }
 
-            if (_dragPanYUnlocked && FixedRange is null)
+            if (_dragPanYUnlocked && FixedRange is null && !IsStackedLayout)
             {
                 var spanY = Math.Max(1e-9, _dragStartYMax - _dragStartYMin);
                 var shiftY = (dy / plotH) * spanY;
@@ -1226,6 +1244,18 @@ public sealed class SerialPlotterControl : Control
         else
         {
             Cursor = pos.X < PadLeft ? CursorYAxis : CursorPlot;
+        }
+
+        var inPlot = pos.X >= PadLeft && pos.X <= PadLeft + plotW && pos.Y >= PadTop && pos.Y <= PadTop + plotH;
+        if (!inPlot)
+        {
+            if (_hoverX is not null || _hoverY is not null)
+            {
+                _hoverX = null;
+                _hoverY = null;
+                InvalidateVisual();
+            }
+            return;
         }
 
         if (_hoverX is null || _hoverY is null
@@ -1367,10 +1397,12 @@ public sealed class SerialPlotterControl : Control
         var ver = _buffer.Version;
         var hiddenMask = HiddenChannelMask;
         var dark = IsDarkTheme;
+        var rebuiltGeometry = false;
         if (_viewportDirty || ver != _cachedGeometryVersion || hiddenMask != _cachedHiddenMask)
         {
             if (_pendingSize.HasValue) CancelResize();
             RebuildGeometryCache(ver, hiddenMask, dark, bounds.Size, plotW, plotH);
+            rebuiltGeometry = true;
         }
         else if (bounds.Size == _cachedBoundsSize)
         {
@@ -1433,48 +1465,53 @@ public sealed class SerialPlotterControl : Control
 
         if (stacked)
         {
-            // Stacked multi-track oscilloscope lanes (each channel gets its own independent Y-axis scale)
-            for (var lane = 0; lane < _visibleLaneCount; lane++)
+            // Clip vertically to plotRect so many stacked lanes never overflow onto X-axis ticks or scrubber
+            using (context.PushClip(new Rect(0, plotRect.Top - 1, bounds.Width, plotRect.Height + 2)))
             {
-                var s = _visibleChannels[lane];
-                var lr = _laneRects[lane];
-                context.FillRectangle(dark ? DarkPlotSurfaceBg : LightPlotSurfaceBg, lr, 4f);
-                context.DrawRectangle(null, laneFramePen, lr, 4.0, 4.0);
-
-                var midY = lr.Top + lr.Height * 0.5;
-                context.DrawLine(gridPen, new Point(lr.Left, midY), new Point(lr.Right, midY));
-                context.DrawLine(axisBorderPen, new Point(lr.Left - 3, lr.Top + 5), new Point(lr.Left, lr.Top + 5));
-                context.DrawLine(axisBorderPen, new Point(lr.Left - 3, lr.Bottom - 5), new Point(lr.Left, lr.Bottom - 5));
-
-                if (_laneYMin[s] < 0 && _laneYMin[s] + _laneYSpan[s] > 0)
+                // Stacked multi-track oscilloscope lanes (each channel gets its own independent Y-axis scale)
+                for (var lane = 0; lane < _visibleLaneCount; lane++)
                 {
-                    var yZero = LaneYToScreen(s, 0.0, lr);
-                    if (yZero > lr.Top + 2 && yZero < lr.Bottom - 2)
+                    var s = _visibleChannels[lane];
+                    var lr = _laneRects[lane];
+                    if (lr.Top >= plotRect.Bottom) break;
+                    context.FillRectangle(dark ? DarkPlotSurfaceBg : LightPlotSurfaceBg, lr, 4f);
+                    context.DrawRectangle(null, laneFramePen, lr, 4.0, 4.0);
+
+                    var midY = lr.Top + lr.Height * 0.5;
+                    context.DrawLine(gridPen, new Point(lr.Left, midY), new Point(lr.Right, midY));
+                    context.DrawLine(axisBorderPen, new Point(lr.Left - 3, lr.Top + 5), new Point(lr.Left, lr.Top + 5));
+                    context.DrawLine(axisBorderPen, new Point(lr.Left - 3, lr.Bottom - 5), new Point(lr.Left, lr.Bottom - 5));
+
+                    if (_laneYMin[s] < 0 && _laneYMin[s] + _laneYSpan[s] > 0)
                     {
-                        context.DrawLine(zeroAxisPen, new Point(lr.Left, yZero), new Point(lr.Right, yZero));
+                        var yZero = LaneYToScreen(s, 0.0, lr);
+                        if (yZero > lr.Top + 2 && yZero < lr.Bottom - 2)
+                        {
+                            context.DrawLine(zeroAxisPen, new Point(lr.Left, yZero), new Point(lr.Right, yZero));
+                        }
                     }
-                }
 
-                if (_laneTopLabels[s].Layout is { } topLbl)
-                {
-                    topLbl.Draw(context, new Point(Math.Max(2, PadLeft - topLbl.Width - 6), lr.Top + 1));
-                }
-                if (lr.Height >= 64 && _laneMidLabels[s].Layout is { } midLbl)
-                {
-                    midLbl.Draw(context, new Point(Math.Max(2, PadLeft - midLbl.Width - 6), midY - midLbl.Height * 0.5));
-                }
-                if (lr.Height >= 34 && _laneBotLabels[s].Layout is { } botLbl)
-                {
-                    botLbl.Draw(context, new Point(Math.Max(2, PadLeft - botLbl.Width - 6), lr.Bottom - botLbl.Height - 1));
-                }
-
-                // Vertical gridlines inside each lane
-                for (var g = 0; g < _xTickCount; g++)
-                {
-                    var vx = DataXToScreen(_xTickValues[g], _xTickTicks[g], plotW, xSpan);
-                    if (vx > lr.Left + 1 && vx < lr.Right - 1)
+                    if (_laneTopLabels[s].Layout is { } topLbl)
                     {
-                        context.DrawLine(gridPen, new Point(vx, lr.Top), new Point(vx, lr.Bottom));
+                        topLbl.Draw(context, new Point(Math.Max(2, PadLeft - topLbl.Width - 6), lr.Top + 1));
+                    }
+                    if (lr.Height >= 64 && _laneMidLabels[s].Layout is { } midLbl)
+                    {
+                        midLbl.Draw(context, new Point(Math.Max(2, PadLeft - midLbl.Width - 6), midY - midLbl.Height * 0.5));
+                    }
+                    if (lr.Height >= 34 && _laneBotLabels[s].Layout is { } botLbl)
+                    {
+                        botLbl.Draw(context, new Point(Math.Max(2, PadLeft - botLbl.Width - 6), lr.Bottom - botLbl.Height - 1));
+                    }
+
+                    // Vertical gridlines inside each lane
+                    for (var g = 0; g < _xTickCount; g++)
+                    {
+                        var vx = DataXToScreen(_xTickValues[g], _xTickTicks[g], plotW, xSpan);
+                        if (vx > lr.Left + 1 && vx < lr.Right - 1)
+                        {
+                            context.DrawLine(gridPen, new Point(vx, lr.Top), new Point(vx, lr.Bottom));
+                        }
                     }
                 }
             }
@@ -1718,7 +1755,9 @@ public sealed class SerialPlotterControl : Control
                     if (lr.Height < 28 || _laneHeaderLabels[s].Layout is not { } hdrLbl) continue;
                     var pillW = hdrLbl.Width + 16;
                     var pillH = Math.Max(16, hdrLbl.Height + 4);
-                    var pillRect = new Rect(lr.Left + 6, lr.Top + 4, pillW, pillH);
+                    // Offset lane 0 header below A/B cursor grab handles when cursors are enabled
+                    var headerTop = lane == 0 && ShowCursors && lr.Height >= 42 ? lr.Top + 19 : lr.Top + 4;
+                    var pillRect = new Rect(lr.Left + 6, headerTop, pillW, pillH);
                     context.FillRectangle(dark ? DarkRightTagBg : LightRightTagBg, pillRect, 4f);
                     context.DrawRectangle(null, legendPillBorder, pillRect, 4.0, 4.0);
                     context.DrawEllipse(paletteBrushes[s % paletteBrushes.Length], null, new Point(pillRect.X + 7, pillRect.Y + pillH * 0.5), 2.8, 2.8);
@@ -1845,8 +1884,9 @@ public sealed class SerialPlotterControl : Control
 
         // Top interactive pill legend bar (click to toggle channel visibility, Ctrl+click to solo)
         Array.Clear(_legendHitRects);
-        var legendRightLimit = Math.Max(PadLeft + 32.0, bounds.Width - Math.Max(0.0, TopRightLegendInset));
-        var legendX = PadLeft;
+        var legendStartX = Math.Max(PadLeft, Math.Max(0.0, TopLeftLegendInset));
+        var legendRightLimit = Math.Max(legendStartX + 32.0, bounds.Width - Math.Max(0.0, TopRightLegendInset));
+        var legendX = legendStartX;
         if (hoverSampleIdx >= 0)
         {
             var key = (hoverSampleIdx, hoverTicks, _timestampOrigin, XAxisMode, dark);
@@ -1950,7 +1990,10 @@ public sealed class SerialPlotterControl : Control
             _liveTextCatchupTimer.Start();
         }
 
-        EmitViewportState();
+        if (rebuiltGeometry || !_lastEmittedViewport.HasValue)
+        {
+            EmitViewportState();
+        }
     }
 
     private void DrawHoverTooltipCard(
@@ -2783,6 +2826,26 @@ public sealed class SerialPlotterControl : Control
         return nice * mag;
     }
 
+    private static readonly string[] AxisDecimalFormats = ["0", "0.#", "0.##", "0.###", "0.####", "0.#####", "0.######"];
+    private static readonly long LocalOffsetRefreshIntervalTicks = Stopwatch.Frequency * 60;
+    private static long _cachedLocalOffsetTicks;
+    private static long _cachedLocalOffsetAtStopwatchTicks;
+
+    private static long GetLocalOffsetTicks()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var last = Volatile.Read(ref _cachedLocalOffsetAtStopwatchTicks);
+        if (last != 0 && Math.Abs(now - last) < LocalOffsetRefreshIntervalTicks)
+        {
+            return Volatile.Read(ref _cachedLocalOffsetTicks);
+        }
+
+        var offset = TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).Ticks;
+        Volatile.Write(ref _cachedLocalOffsetTicks, offset);
+        Volatile.Write(ref _cachedLocalOffsetAtStopwatchTicks, now);
+        return offset;
+    }
+
     internal static string FormatNiceAxisValue(double value, double step)
     {
         if (Math.Abs(value) < step * 1e-6) value = 0.0;
@@ -2793,8 +2856,7 @@ public sealed class SerialPlotterControl : Control
         }
 
         var decimals = step >= 1.0 ? 0 : Math.Clamp((int)Math.Ceiling(-Math.Log10(step) - 1e-9), 0, 6);
-        var fmt = decimals == 0 ? "0" : "0." + new string('#', decimals);
-        return value.ToString(fmt, CultureInfo.InvariantCulture);
+        return value.ToString(AxisDecimalFormats[decimals], CultureInfo.InvariantCulture);
     }
 
     private static string FormatCompactHudNumber(double value) =>
@@ -2901,7 +2963,7 @@ public sealed class SerialPlotterControl : Control
             }
             else
             {
-                var offsetTicks = TimeZoneInfo.Local.GetUtcOffset(new DateTimeOffset(_renderedTimestampStartTicks, TimeSpan.Zero)).Ticks;
+                var offsetTicks = GetLocalOffsetTicks();
                 var localStart = _renderedTimestampStartTicks + offsetTicks;
                 var localEnd = _renderedTimestampEndTicks + offsetTicks;
                 var firstLocal = CeilToMultiple(localStart, stepTicks);

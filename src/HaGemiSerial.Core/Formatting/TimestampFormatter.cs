@@ -206,12 +206,29 @@ public static class TimestampFormatter
         _ => $"+{Math.Round(gapMs):F0}ms",
     };
 
-    public static Encoding ResolveEncoding(string? encodingName) => (encodingName ?? "utf8").ToLowerInvariant() switch
+    private static readonly Lazy<Encoding> CachedGbkEncoding = new(
+        static () => TryGetCodePageEncoding(54936) ?? TryGetCodePageEncoding(936) ?? Encoding.UTF8);
+
+    public static Encoding ResolveEncoding(string? encodingName)
     {
-        "gbk" or "gb18030" => TryGetCodePageEncoding(54936) ?? TryGetCodePageEncoding(936) ?? Encoding.UTF8,
-        "latin1" => Encoding.Latin1,
-        _ => Encoding.UTF8,
-    };
+        if (string.IsNullOrEmpty(encodingName) || encodingName.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+        {
+            return Encoding.UTF8;
+        }
+
+        if (encodingName.Equals("gbk", StringComparison.OrdinalIgnoreCase)
+            || encodingName.Equals("gb18030", StringComparison.OrdinalIgnoreCase))
+        {
+            return CachedGbkEncoding.Value;
+        }
+
+        if (encodingName.Equals("latin1", StringComparison.OrdinalIgnoreCase))
+        {
+            return Encoding.Latin1;
+        }
+
+        return Encoding.UTF8;
+    }
 
     private static Encoding? TryGetCodePageEncoding(int codePage)
     {

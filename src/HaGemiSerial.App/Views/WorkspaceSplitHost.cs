@@ -39,6 +39,7 @@ public sealed class WorkspaceSplitHost : Panel
     private readonly Dictionary<WorkspaceSplitGroupNode, Grid> _groupGrids = [];
     private readonly List<OrthogonalSashHandle> _sashHandles = [];
     private MainWindowViewModel? _vm;
+    private int _rebuildGeneration;
 
     // Cross-pane spring-damper drop preview state
     private WorkspaceDocumentViewModel? _activeDragTab;
@@ -85,7 +86,7 @@ public sealed class WorkspaceSplitHost : Panel
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 7),
-            BoxShadow = BoxShadows.Parse("0 6 18 0 #55000000"),
+            BoxShadow = BoxShadows.Parse("0 4 12 0 #38000000"),
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -104,7 +105,7 @@ public sealed class WorkspaceSplitHost : Panel
             Opacity = 0,
             BorderThickness = new Thickness(2),
             CornerRadius = new CornerRadius(10),
-            BoxShadow = BoxShadows.Parse("0 10 28 0 #55000000"),
+            BoxShadow = BoxShadows.Parse("0 6 16 0 #38000000"),
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = _dropScaleTransform,
             Child = hintChip,
@@ -136,7 +137,7 @@ public sealed class WorkspaceSplitHost : Panel
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 4),
-            BoxShadow = BoxShadows.Parse("0 8 22 0 #66000000"),
+            BoxShadow = BoxShadows.Parse("0 4 12 0 #44000000"),
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = TransformOperations.Parse("rotate(-2deg) scale(1.03)"),
             Child = new StackPanel
@@ -192,6 +193,7 @@ public sealed class WorkspaceSplitHost : Panel
 
     private void ClearAllPooledViews()
     {
+        _rebuildGeneration++;
         foreach (var view in _viewPool.Values)
         {
             view.IsReparenting = false;
@@ -216,6 +218,7 @@ public sealed class WorkspaceSplitHost : Panel
 
     public void RebuildTree()
     {
+        _rebuildGeneration++;
         if (_vm is null)
         {
             ClearAllPooledViews();
@@ -379,6 +382,7 @@ public sealed class WorkspaceSplitHost : Panel
         Control leftVisual,
         Control rightVisual)
     {
+        var splitterGeneration = _rebuildGeneration;
         var baseCursor = group.IsVertical ? CursorVertical : CursorHorizontal;
         // Distraction-free transparent resize sash (NO blue highlight bar on hover/drag!)
         var splitter = new Border
@@ -398,6 +402,11 @@ public sealed class WorkspaceSplitHost : Panel
 
         void ApplyPairDelta(SplitDragSnapshot snap, double delta)
         {
+            if (_rebuildGeneration != splitterGeneration || leftChildIndex + 1 >= group.Weights.Count)
+            {
+                return;
+            }
+
             var pairPx = Math.Max(1.0, snap.StartLeftSize + snap.StartRightSize);
             var minPanePx = Math.Min(group.IsVertical ? 110.0 : 140.0, pairPx * 0.35);
             var wantLeftPx = Math.Clamp(snap.StartLeftSize + delta, minPanePx, Math.Max(minPanePx, pairPx - minPanePx));
@@ -509,6 +518,11 @@ public sealed class WorkspaceSplitHost : Panel
 
         void ApplyPosition(Point pos)
         {
+            if (_rebuildGeneration != splitterGeneration)
+            {
+                return;
+            }
+
             var dx = pos.X - startX;
             var dy = pos.Y - startY;
 
@@ -527,10 +541,17 @@ public sealed class WorkspaceSplitHost : Panel
         {
             if (drag is not { } pending) return;
             drag = null;
-            pending.Flush();
-            FinishOrthogonalDrags();
+            if (_rebuildGeneration == splitterGeneration)
+            {
+                pending.Flush();
+                FinishOrthogonalDrags();
+                _vm?.ScheduleDeferredSettingsSave();
+            }
+            else
+            {
+                orthogonalDrags = null;
+            }
             splitter.Cursor = baseCursor;
-            _vm?.ScheduleDeferredSettingsSave();
         }
 
         splitter.PointerReleased += (_, e) =>
@@ -545,6 +566,7 @@ public sealed class WorkspaceSplitHost : Panel
 
         splitter.DoubleTapped += (_, e) =>
         {
+            if (_rebuildGeneration != splitterGeneration) return;
             group.EqualizeWeights();
             ApplyGroupWeightsToGrid(group, groupGrid);
             _vm?.ScheduleDeferredSettingsSave();

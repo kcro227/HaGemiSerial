@@ -26,16 +26,19 @@
           </StackPanel>
         </Button>
       </WrapPanel>
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.GlassRim}"
-              BorderThickness="1" CornerRadius="10" Padding="0,0,0,5" Margin="0,10,0,0">
+      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+              BorderThickness="1" CornerRadius="{DynamicResource Radius.Draft}" Padding="0,0,0,6" Margin="0,10,0,0">
         <StackPanel>
           <Border Padding="16,10" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
-              <TextBlock Text="{DynamicResource Loc.Home.Ports}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-              <Border Grid.Column="1" Background="{DynamicResource Brush.AccentSoft}" CornerRadius="6" Padding="7,2" Margin="8,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <TextBlock Text="{Binding AvailablePorts.Count}" Foreground="{DynamicResource Brush.Focus}" FontWeight="SemiBold" />
+              <TextBlock Text="{DynamicResource Loc.Home.Ports}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
+                      CornerRadius="6" Padding="7,1" Margin="8,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <TextBlock Text="{Binding AvailablePorts.Count}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5"
+                           Foreground="{DynamicResource Brush.Focus}" FontWeight="SemiBold" />
               </Border>
-              <Button Grid.Column="2" Classes="ghost" Content="{DynamicResource Loc.Home.Refresh}" Command="{Binding RefreshAvailablePortsCommand}" />
+              <Button Grid.Column="2" Classes="compact" Height="24" MinHeight="24" Padding="10,0" FontSize="11.5"
+                      Content="{DynamicResource Loc.Home.Refresh}" Command="{Binding RefreshAvailablePortsCommand}" />
             </Grid>
           </Border>
           <TextBlock Margin="16,18" Text="{DynamicResource Loc.Home.None}" IsVisible="{Binding !AvailablePorts.Count}"

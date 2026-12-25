@@ -4,17 +4,32 @@
              xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              x:Class="HaGemiSerial.App.Views.Sidebar.ProtocolsView"
              x:DataType="features:ProtocolsViewModel">
-  <ScrollViewer IsVisible="True">
-    <StackPanel Spacing="8" Margin="10,9">
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="{DynamicResource Loc.Proto.ParserTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="compact" Padding="8,2" Content="{DynamicResource Loc.Terminal.Clear}"
+        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Border Classes="sidebar-icon-badge">
+            <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Canvas Width="24" Height="24">
+                <Path Data="M7 6L2 12L7 18M17 6L22 12L17 18M14 3L10 21"
+                      Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                      StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+              </Canvas>
+            </Viewbox>
+          </Border>
+          <TextBlock Text="{DynamicResource Loc.Proto.ParserTitle}" FontSize="12.5" FontWeight="SemiBold"
+                     Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="compact toolbar-btn" Padding="8,0" Content="{DynamicResource Loc.Terminal.Clear}"
                 IsEnabled="{Binding ParsedFields.Count}"
                 Command="{Binding ClearParsedFieldsCommand}" />
       </Grid>
+    </Border>
 
-      <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="8" Padding="8" MinHeight="96" MaxHeight="210">
+    <ScrollViewer Grid.Row="1" IsVisible="True">
+      <StackPanel Spacing="8" Margin="10,9">
+        <Border Classes="studio-card" Padding="8" MinHeight="96" MaxHeight="210">
         <Panel>
           <TextBlock Text="{DynamicResource Loc.Proto.Empty}" FontSize="11" TextWrapping="Wrap"
                      HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
@@ -54,18 +69,15 @@
       </StackPanel>
       <TextBlock Text="{DynamicResource Loc.Proto.Live}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
       <TextBlock IsVisible="{Binding HasInvalidReplies}" Text="{DynamicResource Loc.Proto.Invalid}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
-      <Panel IsVisible="{Binding !AutoReplyRules.Count}">
-        <Rectangle Stroke="{DynamicResource Brush.BorderStrong}" StrokeThickness="1"
-                   StrokeDashArray="4,3" RadiusX="6" RadiusY="6" IsHitTestVisible="False" />
-        <TextBlock Text="{DynamicResource Loc.Proto.NoReplies}" FontSize="11.5" Margin="10,14"
+      <Border Classes="empty-state-card" IsVisible="{Binding !AutoReplyRules.Count}">
+        <TextBlock Text="{DynamicResource Loc.Proto.NoReplies}" FontSize="11.5"
                    TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
-      </Panel>
+      </Border>
 
       <ItemsControl ItemsSource="{Binding AutoReplyRules}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:AutoReplyRuleItemViewModel">
-            <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                    BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,8">
+            <Border Classes="studio-card" Padding="9,8" Margin="0,0,0,8">
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                   <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" Margin="0,0,4,0" />
@@ -80,15 +92,15 @@
                   <ComboBox HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{x:Static vm:AutoReplyRuleItemViewModel.MatchModes}" SelectedItem="{Binding MatchMode}" />
                   <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MatchPattern}" PlaceholderText="{DynamicResource Loc.Proto.Pattern}" />
                 </StackPanel>
-                <WrapPanel ItemSpacing="6">
-                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Proto.Delay}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextMuted}" />
-                  <TextBox Grid.Column="1" Classes="compact" Text="{Binding DelayMs}" />
-                  <CheckBox IsChecked="{Binding UseScript}" Content="Jint JS" FontSize="11.5" />
+                <WrapPanel ItemSpacing="6" LineSpacing="4">
+                  <TextBlock Text="{DynamicResource Loc.Proto.Delay}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+                  <TextBox Classes="compact" Width="64" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding DelayMs}" />
+                  <CheckBox IsChecked="{Binding UseScript}" Content="Jint JS" FontSize="11.5" VerticalAlignment="Center" />
                 </WrapPanel>
-                <WrapPanel ItemSpacing="6">
-                  <TextBlock Text="{DynamicResource Loc.Proto.Limit}" VerticalAlignment="Center" FontSize="11" />
-                  <TextBox Classes="compact" Width="58" Text="{Binding MaxTriggersPerSecond}" />
-                  <CheckBox IsVisible="{Binding !UseScript}" Content="HEX" IsChecked="{Binding ReplyIsHex}" />
+                <WrapPanel ItemSpacing="6" LineSpacing="4">
+                  <TextBlock Text="{DynamicResource Loc.Proto.Limit}" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
+                  <TextBox Classes="compact" Width="64" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MaxTriggersPerSecond}" />
+                  <CheckBox IsVisible="{Binding !UseScript}" Content="HEX" IsChecked="{Binding ReplyIsHex}" VerticalAlignment="Center" />
                 </WrapPanel>
                 <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" IsVisible="{Binding !UseScript}"
                          Text="{Binding ReplyPayload}" PlaceholderText="{DynamicResource Loc.Proto.Reply}" />
@@ -100,6 +112,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

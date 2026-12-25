@@ -327,7 +327,7 @@ public sealed partial class VirtualTerminalControl : Control
     {
         var style = new TerminalStyle(fontFamily, Math.Clamp(fontSize, 8.0, 32.0), bgHex, rxHex, txHex, sysHex,
             isDark, timestampHex, rxMarkHex, txMarkHex);
-        if (_appliedStyle == style && _terminalFontSize == style.Size)
+        if (_appliedStyle == style && Math.Abs(_terminalFontSize - style.Size) < 0.01)
         {
             // Rule changes also arrive through ThemeUpdated. Repaint without replacing unchanged font metrics.
             if (IsRowFilteringActive)
@@ -341,6 +341,14 @@ public sealed partial class VirtualTerminalControl : Control
             InvalidateVisual();
             return;
         }
+        if (_appliedStyle is { } prevStyle
+            && prevStyle with { Size = style.Size } == style
+            && Math.Abs(_terminalFontSize - style.Size) < 0.01)
+        {
+            // Ctrl+Wheel / ResetFontSize already updated _terminalFontSize and rebuilt metrics.
+            _appliedStyle = style;
+            return;
+        }
         _appliedStyle = style;
         _terminalFontFamily = Services.ThemeService.ResolveTerminalFontFamily(fontFamily);
         _cachedRegularTypeface = new Typeface(_terminalFontFamily, FontStyle.Normal, FontWeight.Normal);
@@ -352,6 +360,18 @@ public sealed partial class VirtualTerminalControl : Control
         _rxBrush = GetAdaptiveBrush(rxHex, isDark ? "#E7E7E7" : "#1F2328", isDark, darkDefaultHex: "#E7E7E7");
         _rxHexBrush = GetCachedBrush(isDark ? "#4EC9B0" : "#0B7A75", "#4EC9B0");
         _txBrush = GetAdaptiveBrush(txHex, isDark ? "#569CD6" : "#005A9E", isDark, darkDefaultHex: "#569CD6");
+        _txRowTintBrush = isDark
+            ? new SolidColorBrush(Color.FromArgb(16, 86, 156, 214))
+            : new SolidColorBrush(Color.FromArgb(18, 37, 99, 217));
+        _selectionBrush = isDark
+            ? new SolidColorBrush(Color.FromArgb(95, 47, 111, 237))
+            : new SolidColorBrush(Color.FromArgb(72, 37, 99, 217));
+        _searchMatchBrush = isDark
+            ? new SolidColorBrush(Color.FromArgb(80, 255, 200, 0))
+            : new SolidColorBrush(Color.FromArgb(95, 250, 204, 21));
+        _activeSearchMatchBrush = isDark
+            ? new SolidColorBrush(Color.FromArgb(150, 255, 140, 0))
+            : new SolidColorBrush(Color.FromArgb(155, 245, 158, 11));
         _cursorOutlinePen = new Pen(_txBrush, 1.2);
         _sysBrush = GetAdaptiveBrush(sysHex, isDark ? "#8F8F8F" : "#5C636A", isDark, darkDefaultHex: "#8F8F8F");
         _gutterBrush = GetCachedBrush(isDark ? "#5A5A5A" : "#6E7781", "#606060");
@@ -523,14 +543,21 @@ public sealed partial class VirtualTerminalControl : Control
         return true;
     }
 
-    private void ScrollToRowCentered(int targetRow)
+    private void ScrollToSequenceCentered(long targetSeq)
     {
         var visible = GetVisibleLineCount();
-        if (IsRowFilteringActive && _ringBuffer is not null)
+        if (_isInteractiveTerminalMode && _terminalScreen is not null)
         {
-            var stats = _ringBuffer.GetStats();
-            var displayFirstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
-            var targetSeq = displayFirstSeq + targetRow;
+            var (baseIdx, total) = _terminalScreen.GetHistoryRange();
+            if (total <= 0) return;
+            var targetRow = (int)Math.Clamp(targetSeq - baseIdx, 0, total - 1);
+            SetScrollOffset(Math.Max(0, targetRow - visible / 2));
+            return;
+        }
+
+        if (_ringBuffer is null) return;
+        if (IsRowFilteringActive)
+        {
             SyncFilterIndex(visible + 32, targetSeq);
             var idx = _filteredSeqs.BinarySearch(targetSeq);
             if (idx < 0) idx = ~idx;
@@ -538,7 +565,12 @@ public sealed partial class VirtualTerminalControl : Control
             return;
         }
 
-        SetScrollOffset(Math.Max(0, targetRow - visible / 2));
+        var stats = _ringBuffer.GetStats();
+        var displayFirstSeq = _isPaused ? _frozenFirstSeq : stats.FirstSequenceId;
+        var totalLines = _isPaused ? _frozenLineCount : stats.Count;
+        if (totalLines <= 0) return;
+        var row = (int)Math.Clamp(targetSeq - displayFirstSeq, 0, totalLines - 1);
+        SetScrollOffset(Math.Max(0, row - visible / 2));
     }
 
     private int GetRawTotalLines()

@@ -16,7 +16,8 @@ public sealed class ProtocolParserFrameProcessor(
     ProtocolParserEngine parser,
     Action<ParsedFrameResult> onParsedFrame,
     Func<bool>? shouldFeedPlotter = null,
-    Action<string, string, double>? routeProtocolField = null) : ISessionFrameProcessor
+    Action<string, string, double>? routeProtocolField = null,
+    Func<bool>? hasWaveformConsumers = null) : ISessionFrameProcessor
 {
     public void ProcessRxFrame(ReadOnlySpan<byte> frame, in SessionFrameContext context)
     {
@@ -28,18 +29,29 @@ public sealed class ProtocolParserFrameProcessor(
         onParsedFrame(parsed);
 
         var feedLegacy = context.IsPlotterOpen && (shouldFeedPlotter?.Invoke() ?? true);
-        if (feedLegacy || routeProtocolField is not null)
+        var feedWaveforms = routeProtocolField is not null && (hasWaveformConsumers?.Invoke() ?? true);
+        if (feedLegacy || feedWaveforms)
         {
             foreach (var f in parsed.Fields)
             {
-                if (double.TryParse(f.DisplayValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var num))
+                double num;
+                if (f.NumericValue is { } exact && double.IsFinite(exact))
                 {
-                    if (feedLegacy)
-                    {
-                        context.PlotData.FeedNamedValue(f.Name, num);
-                    }
+                    num = exact;
+                }
+                else if (!double.TryParse(f.DisplayValue, NumberStyles.Float, CultureInfo.InvariantCulture, out num) || !double.IsFinite(num))
+                {
+                    continue;
+                }
 
-                    routeProtocolField?.Invoke(context.SessionId, f.Name, num);
+                if (feedLegacy)
+                {
+                    context.PlotData.FeedNamedValue(f.Name, num);
+                }
+
+                if (feedWaveforms)
+                {
+                    routeProtocolField!(context.SessionId, f.Name, num);
                 }
             }
         }

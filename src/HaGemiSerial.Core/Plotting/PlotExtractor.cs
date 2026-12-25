@@ -108,7 +108,7 @@ public sealed record PlotExtractorConfig
 /// Thread-safe, lock-free-on-RX-hot-path waveform extractor supporting:
 /// <list type="bullet">
 /// <item><description><see cref="PlotExtractMode.Auto"/>: key:val / key=val (auto-strips trailing units like C/V/mA/%), JSON flat numbers, or plain CSV + optional channel whitelist.</description></item>
-/// <item><description><see cref="PlotExtractMode.Regex"/>: named capture groups (?&lt;name&gt;...) or numbered capture groups mapped to custom channel names, compiled with a 20ms ReDoS timeout.</description></item>
+/// <item><description><see cref="PlotExtractMode.Regex"/>: named capture groups (?&lt;name&gt;...) or numbered capture groups mapped to custom channel names, compiled with a 100ms ReDoS timeout.</description></item>
 /// <item><description><see cref="PlotExtractMode.Delimiter"/>: split by custom delimiter and extract 0-based column indices with optional names.</description></item>
 /// <item><description><see cref="PlotExtractMode.Binary"/>: zero-allocation binary/HEX offset extraction (<c>Name@Offset:Type[*Scale][+Offset]</c>) with optional HEX frame header match.</description></item>
 /// <item><description><see cref="PlotExtractMode.Scanf"/>: C scanf-style format string with numeric conversions, optional suppressed fields and named placeholders.</description></item>
@@ -120,7 +120,7 @@ public sealed class PlotExtractorEngine
     private const int MaxTextFrameBytes = 4096;
     private const int MaxSpanStackChars = 512;
     private const int MaxConsecutiveRegexTimeouts = 3;
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly string[] DefaultChannelNames = ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"];
 
     private sealed record BinaryFieldDescriptor(
@@ -166,22 +166,42 @@ public sealed class PlotExtractorEngine
         private readonly object _jsonLeafSlotLock = new();
         private int _nextJsonLeafSlot;
         private readonly Lock _keyInternLock = new();
-        private readonly Dictionary<string, string> _internedKeys = new(StringComparer.Ordinal);
+        private volatile string[] _internedKeys = [];
 
         public string InternKey(ReadOnlySpan<char> keySpan)
         {
+            var snapshot = _internedKeys;
+            for (var i = 0; i < snapshot.Length; i++)
+            {
+                if (keySpan.SequenceEqual(snapshot[i].AsSpan()))
+                {
+                    return snapshot[i];
+                }
+            }
+
+            if (snapshot.Length >= 64)
+            {
+                return keySpan.ToString();
+            }
+
             using (_keyInternLock.EnterScope())
             {
-                var lookup = _internedKeys.GetAlternateLookup<ReadOnlySpan<char>>();
-                if (lookup.TryGetValue(keySpan, out var existing))
+                snapshot = _internedKeys;
+                for (var i = 0; i < snapshot.Length; i++)
                 {
-                    return existing;
+                    if (keySpan.SequenceEqual(snapshot[i].AsSpan()))
+                    {
+                        return snapshot[i];
+                    }
                 }
 
                 var created = keySpan.ToString();
-                if (_internedKeys.Count < 64)
+                if (snapshot.Length < 64)
                 {
-                    _internedKeys[created] = created;
+                    var next = new string[snapshot.Length + 1];
+                    snapshot.CopyTo(next, 0);
+                    next[snapshot.Length] = created;
+                    _internedKeys = next;
                 }
                 return created;
             }
@@ -245,15 +265,20 @@ public sealed class PlotExtractorEngine
         return compiled.ValidationError;
     }
 
+    [ThreadStatic]
+    private static List<(string Name, double Value)>? t_extractScratch;
+
     public int Extract(ReadOnlySpan<byte> frame, PlotDataBuffer target)
     {
-        var batch = Capture().ExtractBatch(frame);
-        if (batch.Count > 0)
+        var scratch = t_extractScratch ??= new List<(string Name, double Value)>(8);
+        scratch.Clear();
+        Capture().ExtractBatchInto(frame, scratch);
+        if (scratch.Count > 0)
         {
-            target.FeedBatch(batch);
+            target.FeedBatch(scratch);
         }
 
-        return batch.Count;
+        return scratch.Count;
     }
 
     public ExtractionSnapshot Capture() => new(this);
@@ -265,17 +290,27 @@ public sealed class PlotExtractorEngine
         internal ExtractionSnapshot(PlotExtractorEngine engine) => _plan = Volatile.Read(ref engine._plan);
 
         public IReadOnlyList<(string Name, double Value)> ExtractBatch(ReadOnlySpan<byte> frame) =>
-            ExtractBatchCore(frame, _plan) ?? [];
+            ExtractBatchCore(frame, _plan, existing: null) ?? [];
+
+        public void ExtractBatchInto(ReadOnlySpan<byte> frame, List<(string Name, double Value)> destination)
+        {
+            ArgumentNullException.ThrowIfNull(destination);
+            destination.Clear();
+            ExtractBatchCore(frame, _plan, existing: destination);
+        }
     }
 
-    private static List<(string Name, double Value)>? ExtractBatchCore(ReadOnlySpan<byte> frame, CompiledMultiPlan? multiPlan)
+    private static List<(string Name, double Value)>? ExtractBatchCore(
+        ReadOnlySpan<byte> frame,
+        CompiledMultiPlan? multiPlan,
+        List<(string Name, double Value)>? existing)
     {
         if (frame.IsEmpty || multiPlan is null || !multiPlan.HasValidEnabledRule)
         {
-            return null;
+            return existing;
         }
 
-        List<(string Name, double Value)>? batch = null;
+        var batch = existing;
         string? decodedText = null;
         var textDecoded = false;
         Span<char> stackChars = stackalloc char[MaxSpanStackChars + 1];
@@ -674,6 +709,7 @@ public sealed class PlotExtractorEngine
             var matches = plan.CompiledRegex.Matches(line);
             if (matches.Count == 0)
             {
+                if (Volatile.Read(ref plan.RegexTimeouts) != 0) Volatile.Write(ref plan.RegexTimeouts, 0);
                 return 0;
             }
 
@@ -722,6 +758,7 @@ public sealed class PlotExtractorEngine
                 }
             }
 
+            if (Volatile.Read(ref plan.RegexTimeouts) != 0) Volatile.Write(ref plan.RegexTimeouts, 0);
             return emitted;
         }
         catch (RegexMatchTimeoutException)
@@ -829,6 +866,7 @@ public sealed class PlotExtractorEngine
         try
         {
             var m = plan.CompiledRegex.Match(line);
+            if (Volatile.Read(ref plan.RegexTimeouts) != 0) Volatile.Write(ref plan.RegexTimeouts, 0);
             if (!m.Success)
             {
                 return 0;
@@ -841,7 +879,7 @@ public sealed class PlotExtractorEngine
                 if (!g.Success) continue;
 
                 var desc = plan.ScanfCaptures[i];
-                if (!TryParseScanfNumber(g.Value, desc.NumberBase, out var val))
+                if (!TryParseScanfNumber(g.ValueSpan, desc.NumberBase, out var val))
                 {
                     continue;
                 }
@@ -864,7 +902,7 @@ public sealed class PlotExtractorEngine
         }
     }
 
-    private static bool TryParseScanfNumber(string raw, ScanfNumberBase numberBase, out double value)
+    private static bool TryParseScanfNumber(ReadOnlySpan<char> raw, ScanfNumberBase numberBase, out double value)
     {
         value = 0;
         var s = raw.Trim();
@@ -885,7 +923,7 @@ public sealed class PlotExtractorEngine
 
         if (start >= s.Length) return false;
 
-        var digits = s.AsSpan(start);
+        var digits = s[start..];
         var radix = 16;
         if (numberBase == ScanfNumberBase.Hex)
         {

@@ -5,9 +5,26 @@
              xmlns:ctrl="using:HaGemiSerial.App.Controls"
              x:Class="HaGemiSerial.App.Views.Sidebar.HighlightsView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Name="DisplayRoot" Spacing="6" Margin="10,9">
-      <TextBlock Text="{DynamicResource Loc.Display.Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <Border Classes="sidebar-icon-badge">
+          <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Canvas Width="24" Height="24">
+              <Path Data="M2.8 12.2S6.4 6.4 12 6.4s9.2 5.8 9.2 5.8-3.6 5.8-9.2 5.8-9.2-5.8-9.2-5.8zM14.6 12.2a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0z"
+                    Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                    StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Canvas>
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{DynamicResource Loc.Display.Title}" FontSize="12.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Name="DisplayRoot" Spacing="8" Margin="10,9">
 
       <!-- Display Options bound cleanly to DisplaySettingsViewModel -->
       <StackPanel Spacing="6" DataContext="{Binding Display}" x:DataType="features:DisplaySettingsViewModel">
@@ -147,8 +164,8 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="x:String">
-                    <Button Padding="0" Margin="0,0,5,3" Width="18" Height="18" CornerRadius="4"
-                            Background="{Binding}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                    <Button Classes="swatch-chip" Margin="0,0,5,3" Width="18" Height="18"
+                            Background="{Binding}" BorderBrush="{DynamicResource Brush.BorderStrong}"
                             ToolTip.Tip="{Binding}"
                             Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).SelectPresetRuleColorCommand}"
                             CommandParameter="{Binding}" />
@@ -179,14 +196,11 @@
         </Border>
 
         <!-- Empty State when no rule groups exist -->
-        <Panel IsVisible="{Binding HasNoRuleGroups}" Margin="0,2,0,0">
-          <Rectangle Stroke="{DynamicResource Brush.BorderStrong}"
-                     StrokeThickness="1" StrokeDashArray="4,3"
-                     RadiusX="6" RadiusY="6" IsHitTestVisible="False" />
+        <Border Classes="empty-state-card" IsVisible="{Binding HasNoRuleGroups}" Margin="0,2,0,0">
           <TextBlock Text="暂无关键词分组，点击上方按钮新建分组"
-                     Margin="10,14" FontSize="11.5" TextAlignment="Center" TextWrapping="Wrap"
+                     FontSize="11.5" TextAlignment="Center" TextWrapping="Wrap"
                      Foreground="{DynamicResource Brush.TextMuted}" />
-        </Panel>
+        </Border>
 
         <!-- Rule Groups Accordion List -->
         <ItemsControl ItemsSource="{Binding RuleGroups}">
@@ -243,8 +257,8 @@
                               Content="{DynamicResource Loc.Rules.Rename}"
                               Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).BeginRenameHighlightGroupCommand}"
                               CommandParameter="{Binding}" />
-                      <Button Grid.Column="4" Classes="compact" Height="23" Padding="7,0" FontSize="11"
-                              Foreground="#F14C4C" Content="{DynamicResource Loc.Rules.DeleteGroup}"
+                      <Button Grid.Column="4" Classes="compact" Height="24" MinHeight="24" Padding="7,0" FontSize="11"
+                              Foreground="{DynamicResource Brush.Failure}" Content="{DynamicResource Loc.Rules.DeleteGroup}"
                               Command="{Binding #HighlightsRoot.((features:HighlightRulesViewModel)DataContext).DeleteHighlightGroupCommand}"
                               CommandParameter="{Binding}" />
                     </Grid>
@@ -303,6 +317,7 @@
         <TextBlock Text="{DynamicResource Loc.Rules.Note}"
                    FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
       </StackPanel>
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

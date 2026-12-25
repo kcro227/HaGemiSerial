@@ -4,36 +4,33 @@
              x:Class="HaGemiSerial.App.Views.Shell.StatusBarView"
              x:DataType="vm:MainWindowViewModel">
   <Border Height="28" Background="{DynamicResource Brush.BgStatus}"
-          BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="0,1,0,0" Padding="8,0">
+          BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0" Padding="8,0">
     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
-      <Button Grid.Column="0" Classes="ghost" HorizontalAlignment="Left"
-              Background="{DynamicResource Brush.OverlayChip}"
-              BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="4" Padding="7,1"
-              Height="19" VerticalAlignment="Center"
+      <Button Grid.Column="0" Classes="status-pill" HorizontalAlignment="Left"
+              VerticalAlignment="Center"
               Command="{Binding SelectActivityCommand}" CommandParameter="0"
               ToolTip.Tip="{DynamicResource Loc.Home.GoPort}">
         <StackPanel Orientation="Horizontal" Spacing="6">
-          <Ellipse Width="7" Height="7" Fill="#858585" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
-          <Ellipse Width="7" Height="7" Fill="#89D185" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
+          <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.StatusIdle}" IsVisible="{Binding !StatusIsConnected}" VerticalAlignment="Center" />
+          <Ellipse Width="7" Height="7" Fill="{DynamicResource Brush.Success}" IsVisible="{Binding StatusIsConnected}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusConnectionText}" FontSize="11.5" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusConfigText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
                      Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <Button Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center"
-              IsVisible="{Binding StatusIsLoggingToDisk}"
-              Background="#1FF14C4C" BorderBrush="#59F14C4C" BorderThickness="1" CornerRadius="5" Padding="10,1"
+      <Button Grid.Column="1" Classes="status-pill danger" HorizontalAlignment="Left" VerticalAlignment="Center"
+              IsVisible="{Binding StatusIsLoggingToDisk}" Padding="9,0"
               Command="{Binding SelectActivityCommand}" CommandParameter="3" ToolTip.Tip="{DynamicResource Loc.Home.GoLog}">
         <StackPanel Orientation="Horizontal" Spacing="6">
-          <Ellipse Width="7" Height="7" Fill="#F14C4C" VerticalAlignment="Center" />
-          <TextBlock Text="{DynamicResource Loc.Home.Log}" FontSize="11" Foreground="#F14C4C" VerticalAlignment="Center" />
+          <Ellipse Width="6.5" Height="6.5" Fill="{DynamicResource Brush.Failure}" VerticalAlignment="Center" />
+          <TextBlock Text="{DynamicResource Loc.Home.Log}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Failure}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusLoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                     Foreground="#F14C4C" VerticalAlignment="Center" />
+                     Foreground="{DynamicResource Brush.Failure}" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
       <Border Classes="stat-rx" ToolTip.Tip="{Binding StatusRxRateText}" Grid.Column="2" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal">
+              BorderThickness="1" CornerRadius="4" Height="20" Padding="6,0" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="RX " FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.Receive}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusRxBytesText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" FontWeight="SemiBold"
                      Foreground="{DynamicResource Brush.TextNormal}" MinWidth="46" TextAlignment="Right" VerticalAlignment="Center" />
@@ -43,8 +40,8 @@
         </StackPanel>
       </Border>
       <Border Classes="stat-tx" ToolTip.Tip="{Binding StatusTxRateText}" Grid.Column="3" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal">
+              BorderThickness="1" CornerRadius="4" Height="20" Padding="6,0" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="TX " FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.Transmit}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding StatusTxBytesText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11" FontWeight="SemiBold"
                      Foreground="{DynamicResource Brush.TextNormal}" MinWidth="46" TextAlignment="Right" VerticalAlignment="Center" />
@@ -52,16 +49,16 @@
       </Border>
       <Border Grid.Column="4" IsVisible="{Binding HasDroppedFrames}"
               Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-        <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}">
+              BorderThickness="1" CornerRadius="4" Height="20" Padding="6,0" VerticalAlignment="Center">
+        <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="11" Foreground="{DynamicResource Brush.TextNormal}" VerticalAlignment="Center">
           <Run Text="{DynamicResource Loc.Home.Dropped}" />
-          <Run Text="{Binding StatusDroppedFramesText}" Foreground="#F14C4C" />
+          <Run Text="{Binding StatusDroppedFramesText}" Foreground="{DynamicResource Brush.Failure}" />
         </TextBlock>
       </Border>
       <Border Classes="stat-uptime" Grid.Column="5" Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-              BorderThickness="1" CornerRadius="4" Padding="6,1" MinWidth="72" VerticalAlignment="Center">
+              BorderThickness="1" CornerRadius="4" Height="20" Padding="6,0" VerticalAlignment="Center">
         <TextBlock Text="{Binding StatusDurationText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                   Foreground="{DynamicResource Brush.TextMuted}" TextAlignment="Right" />
+                   Foreground="{DynamicResource Brush.TextMuted}" TextAlignment="Center" VerticalAlignment="Center" />
       </Border>
     </Grid>
   </Border>

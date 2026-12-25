@@ -4,19 +4,33 @@
              xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              x:Class="HaGemiSerial.App.Views.Sidebar.QuickCommandsView"
              x:DataType="features:QuickCommandsViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="7" Margin="10,9">
-      <!-- Header: Title + New Command (+) -->
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Nav.QuickCommands}"
-                   FontSize="13.5" FontWeight="SemiBold"
-                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
-        <Button Grid.Column="1" Classes="icon-btn"
+        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Border Classes="sidebar-icon-badge">
+            <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Canvas Width="24" Height="24">
+                <Path Data="M4 5.5h9M4 10h6M4 14.5h9M15.6 3.4l2.2 4-2.2 4-2.2-4zM17.8 12.6v4.2M15.7 14.7h4.2"
+                      Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                      StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+              </Canvas>
+            </Viewbox>
+          </Border>
+          <TextBlock Text="{DynamicResource Loc.Nav.QuickCommands}" FontSize="12.5" FontWeight="SemiBold"
+                     VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="icon-btn gact"
                 Command="{Binding OpenNewEditorCommand}"
                 ToolTip.Tip="{DynamicResource Loc.Quick.NewCommand}">
-          <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
+          <PathIcon Data="{StaticResource IconPlus}" Width="11" Height="11" />
         </Button>
       </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="7" Margin="10,9">
 
       <!-- Search + Clear + Import / Export JSON -->
       <Grid ColumnDefinitions="*,Auto,5,Auto,4,Auto">
@@ -199,28 +213,23 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <!-- Empty / No-Match Dashed State -->
-      <Panel IsVisible="{Binding !HasFilteredCommands}" Margin="0,2,0,0">
-        <Rectangle Stroke="{DynamicResource Brush.BorderStrong}"
-                   StrokeThickness="1"
-                   StrokeDashArray="4,3"
-                   RadiusX="6" RadiusY="6"
-                   IsHitTestVisible="False" />
-        <TextBlock Text="{DynamicResource Loc.Quick.Empty}"
-                   IsVisible="{Binding !HasCommands}"
-                   Margin="12,18"
-                   FontSize="12"
-                   TextAlignment="Center"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource Brush.TextMuted}" />
-        <TextBlock Text="{DynamicResource Loc.Quick.NoMatch}"
-                   IsVisible="{Binding HasCommands}"
-                   Margin="12,18"
-                   FontSize="12"
-                   TextAlignment="Center"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource Brush.TextMuted}" />
-      </Panel>
+      <!-- Empty / No-Match State -->
+      <Border Classes="empty-state-card" IsVisible="{Binding !HasFilteredCommands}" Margin="0,2,0,0">
+        <Panel>
+          <TextBlock Text="{DynamicResource Loc.Quick.Empty}"
+                     IsVisible="{Binding !HasCommands}"
+                     FontSize="12"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBlock Text="{DynamicResource Loc.Quick.NoMatch}"
+                     IsVisible="{Binding HasCommands}"
+                     FontSize="12"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
+        </Panel>
+      </Border>
 
       <!-- Cancellation must stay enabled while the async send command is busy. -->
       <TextBlock Text="{Binding SequenceStatusText}" FontSize="11" Foreground="{DynamicResource Brush.Focus}"
@@ -235,6 +244,7 @@
                  FontSize="11" TextWrapping="Wrap"
                  Foreground="{DynamicResource Brush.TextMuted}"
                  Margin="2,0,2,4" />
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

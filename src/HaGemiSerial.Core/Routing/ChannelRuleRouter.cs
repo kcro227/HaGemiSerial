@@ -50,9 +50,16 @@ public sealed class ChannelRuleRouter
 
         public bool IsTripped => Volatile.Read(ref _timeoutCount) >= CircuitBreakerTimeoutLimit;
         public bool RecordTimeout() => Interlocked.Increment(ref _timeoutCount) == CircuitBreakerTimeoutLimit;
+        public void ResetTimeouts()
+        {
+            if (Volatile.Read(ref _timeoutCount) != 0)
+            {
+                Volatile.Write(ref _timeoutCount, 0);
+            }
+        }
     }
 
-    private sealed record RouterSnapshot(CompiledRule[][] Panes);
+    private sealed record RouterSnapshot(CompiledRule[][] Panes, long Version);
 
     private const int RouteCacheSize = 2048;
     private const int RouteCacheMask = RouteCacheSize - 1;
@@ -71,7 +78,7 @@ public sealed class ChannelRuleRouter
 
     private readonly Lock _cacheLock = new();
     private RouteCacheEntry[]? _routeCache;
-    private volatile RouterSnapshot _snapshot = new([]);
+    private volatile RouterSnapshot _snapshot = new([], 0);
     private long _version;
 
     public long Version => Volatile.Read(ref _version);
@@ -117,8 +124,8 @@ public sealed class ChannelRuleRouter
             compiledPanes[i] = [.. list];
         }
 
-        _snapshot = new RouterSnapshot(compiledPanes);
-        Interlocked.Increment(ref _version);
+        var nextVersion = Interlocked.Increment(ref _version);
+        _snapshot = new RouterSnapshot(compiledPanes, nextVersion);
     }
 
     /// <summary>
@@ -139,9 +146,13 @@ public sealed class ChannelRuleRouter
     /// Evaluates all rule panes (#2..#N, up to 64 panes) in a single pass and returns a bitmask
     /// where bit <c>i</c> indicates 0-based rule pane <c>i</c> matched. A mask of 0 means catch-all pane #1.
     /// </summary>
-    public ulong EvaluatePaneMask(string lineText)
+    public ulong EvaluatePaneMask(string lineText) => EvaluatePaneMask(lineText, out _);
+
+    public ulong EvaluatePaneMask(string lineText, out long evaluatedVersion)
     {
-        var panes = _snapshot.Panes;
+        var snap = _snapshot;
+        evaluatedVersion = snap.Version;
+        var panes = snap.Panes;
         var limit = Math.Min(panes.Length, 64);
         ulong mask = 0;
         for (var i = 0; i < limit; i++)
@@ -199,18 +210,40 @@ public sealed class ChannelRuleRouter
         bool enableAnsiColors,
         string encodingName,
         byte direction,
-        ulong paneMask)
+        ulong paneMask) =>
+        StoreCachedRoute(bufferToken, clearVersion, sequenceId, isHexMode, enableAnsiColors, encodingName, direction, paneMask, Volatile.Read(ref _version));
+
+    public void StoreCachedRoute(
+        object bufferToken,
+        long clearVersion,
+        long sequenceId,
+        bool isHexMode,
+        bool enableAnsiColors,
+        string encodingName,
+        byte direction,
+        ulong paneMask,
+        long routerVersion)
     {
+        var currentVer = Volatile.Read(ref _version);
+        if (routerVersion != currentVer)
+        {
+            return;
+        }
+
         var flags = (byte)((isHexMode ? 1 : 0) | (enableAnsiColors ? 2 : 0));
-        var ver = Volatile.Read(ref _version);
         using (_cacheLock.EnterScope())
         {
+            if (Volatile.Read(ref _version) != routerVersion)
+            {
+                return;
+            }
+
             _routeCache ??= new RouteCacheEntry[RouteCacheSize];
             _routeCache[(int)(sequenceId & RouteCacheMask)] = new RouteCacheEntry
             {
                 SequenceId = sequenceId,
                 ClearVersion = clearVersion,
-                RouterVersion = ver,
+                RouterVersion = routerVersion,
                 BufferToken = bufferToken,
                 EncodingName = encodingName,
                 Flags = flags,
@@ -267,7 +300,9 @@ public sealed class ChannelRuleRouter
                 if (entry.IsTripped) continue;
                 try
                 {
-                    if (entry.Regex.IsMatch(lineText))
+                    var matched = entry.Regex.IsMatch(lineText);
+                    entry.ResetTimeouts();
+                    if (matched)
                     {
                         return true;
                     }

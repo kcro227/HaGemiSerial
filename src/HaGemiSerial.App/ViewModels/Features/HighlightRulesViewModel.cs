@@ -85,6 +85,10 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
         _suppressSync = true;
         try
         {
+            foreach (var existing in RuleGroups)
+            {
+                existing.PropertyChanged -= OnRuleGroupPropertyChanged;
+            }
             RuleGroups.Clear();
             EditingRuleTargetGroup = null;
             _editingRuleItem = null;
@@ -136,19 +140,21 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
 
     private void AddGroupWithHook(HighlightRuleGroupViewModel groupVm)
     {
-        groupVm.PropertyChanged += (_, e) =>
-        {
-            if (!_suppressSync && e.PropertyName is nameof(HighlightRuleGroupViewModel.IsEnabled)
-                or nameof(HighlightRuleGroupViewModel.IsCollapsed)
-                or nameof(HighlightRuleGroupViewModel.Name))
-            {
-                ApplyToEngine();
-                _saveSettings();
-            }
-        };
+        groupVm.PropertyChanged += OnRuleGroupPropertyChanged;
         RuleGroups.Add(groupVm);
         OnPropertyChanged(nameof(HasRuleGroups));
         OnPropertyChanged(nameof(HasNoRuleGroups));
+    }
+
+    private void OnRuleGroupPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_suppressSync && e.PropertyName is nameof(HighlightRuleGroupViewModel.IsEnabled)
+            or nameof(HighlightRuleGroupViewModel.IsCollapsed)
+            or nameof(HighlightRuleGroupViewModel.Name))
+        {
+            ApplyToEngine();
+            _saveSettings();
+        }
     }
 
     private void SyncFlatRules()
@@ -211,12 +217,20 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
     {
         if (group is null) return;
         var next = group.RenameDraft.Trim();
-        if (!string.IsNullOrEmpty(next))
+        _suppressSync = true;
+        try
         {
-            group.Name = next;
+            if (!string.IsNullOrEmpty(next))
+            {
+                group.Name = next;
+            }
+            group.IsRenaming = false;
+            SyncFlatRules();
         }
-        group.IsRenaming = false;
-        SyncFlatRules();
+        finally
+        {
+            _suppressSync = false;
+        }
         ApplyToEngine();
         _saveSettings();
     }
@@ -232,6 +246,7 @@ public sealed partial class HighlightRulesViewModel : ViewModelBase
     public void DeleteHighlightGroup(HighlightRuleGroupViewModel? group)
     {
         if (group is null || !RuleGroups.Remove(group)) return;
+        group.PropertyChanged -= OnRuleGroupPropertyChanged;
         if (EditingRuleTargetGroup == group)
         {
             IsRuleEditorOpen = false;

@@ -21,13 +21,28 @@ public sealed class FloatingTabBarTests
     public void UseFloatingTabs_DefaultsToTrue_AndRoundTripsLegacyAndExplicitJson()
     {
         Assert.True(new AppSettings().UseFloatingTabs);
+        Assert.Equal(FloatingTabDockPosition.TopRight, new AppSettings().FloatingTabDock);
         Assert.True(AppConfigStore.ImportSettingsJson("{}").UseFloatingTabs);
+        Assert.Equal(FloatingTabDockPosition.TopRight, AppConfigStore.ImportSettingsJson("{}").FloatingTabDock);
 
         var classicJson = AppConfigStore.ExportSettingsJson(AppSettings.CreateDefault() with { UseFloatingTabs = false });
         Assert.False(AppConfigStore.ImportSettingsJson(classicJson).UseFloatingTabs);
 
-        var floatingJson = AppConfigStore.ExportSettingsJson(AppSettings.CreateDefault() with { UseFloatingTabs = true });
-        Assert.True(AppConfigStore.ImportSettingsJson(floatingJson).UseFloatingTabs);
+        var floatingJson = AppConfigStore.ExportSettingsJson(AppSettings.CreateDefault() with
+        {
+            UseFloatingTabs = true,
+            FloatingTabDock = FloatingTabDockPosition.BottomLeft,
+            Workspace = new SavedPane { FloatingTabDock = FloatingTabDockPosition.TopLeft },
+        });
+        var imported = AppConfigStore.ImportSettingsJson(floatingJson);
+        Assert.True(imported.UseFloatingTabs);
+        Assert.Equal(FloatingTabDockPosition.BottomLeft, imported.FloatingTabDock);
+        Assert.Equal(FloatingTabDockPosition.TopLeft, imported.Workspace?.FloatingTabDock);
+
+        var sanitizedInvalid = AppConfigStore.Sanitize(
+            AppSettings.CreateDefault() with { FloatingTabDock = (FloatingTabDockPosition)999 },
+            fromExternalImport: true);
+        Assert.Equal(FloatingTabDockPosition.TopRight, sanitizedInvalid.FloatingTabDock);
     }
 
     [Fact]
@@ -264,6 +279,211 @@ public sealed class FloatingTabBarTests
                 window.UpdateLayout();
 
                 Assert.True(scrollViewer.Offset.X > 0);
+            }
+            finally
+            {
+                vm.ShutdownUiOnMainThread();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task FloatingTabBar_DragGripSnapsToSixAnchors_PerPaneIndependent_AndInheritsLatestDefault()
+    {
+        using var profile = new IsolatedAppProfile();
+        var port1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback 1", IsMock = true };
+        var port2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Loopback 2", IsMock = true };
+        await using var vm = new MainWindowViewModel([port1, port2]);
+
+        vm.AddNewSession();
+        var s1 = vm.ActiveSession!;
+        s1.SelectedPort = port1;
+        await s1.ToggleConnectionAsync();
+
+        vm.AddNewSession();
+        var s2 = vm.ActiveSession!;
+        s2.SelectedPort = port2;
+        await s2.ToggleConnectionAsync();
+
+        HeadlessTest.Run(() =>
+        {
+            var window = new MainWindow { Width = 1280, Height = 800, DataContext = vm };
+            vm.AttachHostWindow(window);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+
+                var splitHost = window.FindControl<WorkspaceSplitHost>("WorkspaceSplitHost")!;
+                var groupView = Assert.IsType<EditorGroupView>(splitHost.FindViewForGroup(vm.PrimaryGroup));
+                var tabBar = groupView.PaneTabBar;
+                var grip = groupView.FloatingDockHandle;
+                var preview = groupView.FloatingDockPreviewLayer;
+
+                Assert.True(grip.IsVisible);
+                Assert.False(preview.IsVisible);
+                Assert.Equal(FloatingTabDockPosition.TopRight, vm.PrimaryGroup.FloatingTabDock);
+
+                // Drag grip from TopRight to BottomLeft -> preview shows during drag, snaps on release
+                var gripStart = grip.TranslatePoint(new Point(grip.Bounds.Width * 0.5, grip.Bounds.Height * 0.5), window)!.Value;
+                var paneBottomLeft = groupView.TranslatePoint(new Point(groupView.Bounds.Width * 0.12, groupView.Bounds.Height * 0.85), window)!.Value;
+                window.MouseDown(gripStart, MouseButton.Left);
+                window.MouseMove(new Point(gripStart.X - 30, gripStart.Y + 30));
+                window.UpdateLayout();
+                Assert.True(preview.IsVisible);
+                Assert.Contains("dragging-dock", tabBar.Classes);
+
+                window.MouseMove(paneBottomLeft);
+                window.MouseUp(paneBottomLeft, MouseButton.Left);
+                window.UpdateLayout();
+
+                Assert.False(preview.IsVisible);
+                Assert.DoesNotContain("dragging-dock", tabBar.Classes);
+                Assert.Equal(FloatingTabDockPosition.BottomLeft, vm.PrimaryGroup.FloatingTabDock);
+                Assert.Equal(FloatingTabDockPosition.BottomLeft, vm.DefaultFloatingTabDock);
+                Assert.Equal(HorizontalAlignment.Left, tabBar.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Bottom, tabBar.VerticalAlignment);
+
+                // Hovering a left-docked floating pill expands PaneActions to the RIGHT without shifting tab close buttons
+                window.MouseMove(new Point(40, 40));
+                window.UpdateLayout();
+                var closeBtn = tabBar.GetVisualDescendants().OfType<Button>().First(b => b.Name == "TabCloseBtn");
+                var closeXBefore = closeBtn.TranslatePoint(new Point(0, 0), window)!.Value.X;
+                var pillCenter = tabBar.TranslatePoint(new Point(tabBar.Bounds.Width * 0.5, tabBar.Bounds.Height * 0.5), window)!.Value;
+                window.MouseMove(pillCenter);
+                window.UpdateLayout();
+                var closeXAfter = closeBtn.TranslatePoint(new Point(0, 0), window)!.Value.X;
+                Assert.Equal(closeXBefore, closeXAfter, precision: 1);
+
+                // Split out a second pane -> new pane inherits latest default dock (BottomLeft)
+                vm.SplitFocusedPaneRight();
+                window.UpdateLayout();
+                Assert.Equal(2, vm.PaneCount);
+                Assert.Equal(FloatingTabDockPosition.BottomLeft, vm.SecondaryGroup.FloatingTabDock);
+
+                // Move secondary pane independently to TopLeft -> primary pane stays BottomLeft, default becomes TopLeft
+                vm.SecondaryGroup.SetFloatingTabDockCommand.Execute(FloatingTabDockPosition.TopLeft);
+                window.UpdateLayout();
+                Assert.Equal(FloatingTabDockPosition.TopLeft, vm.SecondaryGroup.FloatingTabDock);
+                Assert.Equal(FloatingTabDockPosition.BottomLeft, vm.PrimaryGroup.FloatingTabDock);
+                Assert.Equal(FloatingTabDockPosition.TopLeft, vm.DefaultFloatingTabDock);
+
+                // Switching to classic mode hides grip and restores full-width stretch
+                vm.UseFloatingTabs = false;
+                window.UpdateLayout();
+                Assert.False(grip.IsVisible);
+                Assert.Equal(HorizontalAlignment.Stretch, tabBar.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Top, tabBar.VerticalAlignment);
+
+                // Switching back restores each pane's independent dock position
+                vm.UseFloatingTabs = true;
+                window.UpdateLayout();
+                Assert.True(grip.IsVisible);
+                Assert.Equal(HorizontalAlignment.Left, tabBar.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Bottom, tabBar.VerticalAlignment);
+            }
+            finally
+            {
+                vm.ShutdownUiOnMainThread();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task FloatingTabBar_DynamicAvoidance_ClearsTerminalBottomOverlaysAndWaveformAllAnchors()
+    {
+        using var profile = new IsolatedAppProfile();
+        var port1 = new SerialPortInfo { PortName = "MOCK-LB", FriendlyName = "Loopback 1", IsMock = true };
+        var port2 = new SerialPortInfo { PortName = "MOCK-2M", FriendlyName = "Loopback 2", IsMock = true };
+        await using var vm = new MainWindowViewModel([port1, port2]);
+
+        vm.AddNewSession();
+        var s1 = vm.ActiveSession!;
+        s1.SelectedPort = port1;
+        await s1.ToggleConnectionAsync();
+
+        vm.AddNewSession();
+        var s2 = vm.ActiveSession!;
+        s2.SelectedPort = port2;
+        await s2.ToggleConnectionAsync();
+
+        HeadlessTest.Run(() =>
+        {
+            var window = new MainWindow { Width = 1280, Height = 800, DataContext = vm };
+            vm.AttachHostWindow(window);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+
+                var splitHost = window.FindControl<WorkspaceSplitHost>("WorkspaceSplitHost")!;
+                var groupView = Assert.IsType<EditorGroupView>(splitHost.FindViewForGroup(vm.PrimaryGroup));
+                var tabBar = groupView.PaneTabBar;
+
+                // 1. Terminal BottomRight clears JumpToBottomButton when scrolled up
+                vm.PrimaryGroup.SetFloatingTabDock(FloatingTabDockPosition.BottomRight);
+                s2.IsAtBottom = true;
+                window.UpdateLayout();
+                var restingBottom = tabBar.Margin.Bottom;
+                Assert.Equal(10.0, restingBottom);
+
+                s2.IsAtBottom = false;
+                window.UpdateLayout();
+                var jumpBtn = groupView.FindControl<Button>("JumpToBottomButton")!;
+                Assert.True(jumpBtn.IsVisible);
+                var jumpTop = jumpBtn.TranslatePoint(new Point(0, 0), groupView)!.Value.Y;
+                var tabBottom = tabBar.TranslatePoint(new Point(0, tabBar.Bounds.Height), groupView)!.Value.Y;
+                Assert.True(tabBottom <= jumpTop - 4.0,
+                    $"BottomRight floating pill bottom ({tabBottom}) should stay above JumpToBottomButton top ({jumpTop})");
+
+                // 2. Terminal BottomLeft clears SelectionInspectorPill when text is selected
+                vm.PrimaryGroup.SetFloatingTabDock(FloatingTabDockPosition.BottomLeft);
+                s2.SelectionInspectorText = "4 B | 41 42 43 44";
+                window.UpdateLayout();
+                var inspector = groupView.FindControl<Border>("SelectionInspectorPill")!;
+                Assert.True(inspector.IsVisible);
+                var inspectorTop = inspector.TranslatePoint(new Point(0, 0), groupView)!.Value.Y;
+                var tabBottomLeft = tabBar.TranslatePoint(new Point(0, tabBar.Bounds.Height), groupView)!.Value.Y;
+                Assert.True(tabBottomLeft <= inspectorTop - 4.0,
+                    $"BottomLeft floating pill bottom ({tabBottomLeft}) should stay above SelectionInspectorPill top ({inspectorTop})");
+
+                // 3. Waveform TopLeft reserves TopLeftLegendInset; TopCenter reserves TopRightLegendInset;
+                // BottomLeft & BottomRight clear WaveformChannelStatsBar, X-axis/scrubber, and Y-axis PadLeft.
+                vm.OpenWaveformInCurrentPane();
+                var wf = vm.Waveforms[0];
+                for (var i = 0; i < 40; i++) wf.PlotData.FeedNamedValue("CH1", Math.Sin(i * 0.2));
+                window.UpdateLayout();
+
+                var plotter = groupView.FindControl<SerialPlotterControl>("PlotterControl")!;
+                var statsBar = groupView.FindControl<Border>("WaveformChannelStatsBar")!;
+
+                vm.PrimaryGroup.SetFloatingTabDock(FloatingTabDockPosition.TopLeft);
+                window.UpdateLayout();
+                Assert.True(plotter.TopLeftLegendInset >= tabBar.Bounds.Width,
+                    $"TopLeftLegendInset ({plotter.TopLeftLegendInset}) should clear pill width ({tabBar.Bounds.Width})");
+                Assert.Equal(0.0, plotter.TopRightLegendInset);
+
+                vm.PrimaryGroup.SetFloatingTabDock(FloatingTabDockPosition.TopCenter);
+                window.UpdateLayout();
+                Assert.Equal(0.0, plotter.TopLeftLegendInset);
+                Assert.True(plotter.TopRightLegendInset > groupView.Bounds.Width * 0.5,
+                    $"TopCenter should constrain legend right limit (inset={plotter.TopRightLegendInset})");
+
+                vm.PrimaryGroup.SetFloatingTabDock(FloatingTabDockPosition.BottomLeft);
+                window.UpdateLayout();
+                Assert.Equal(0.0, plotter.TopLeftLegendInset);
+                Assert.Equal(0.0, plotter.TopRightLegendInset);
+                Assert.True(tabBar.Margin.Left >= 60.0,
+                    $"Waveform BottomLeft margin ({tabBar.Margin.Left}) should clear Y-axis PadLeft (58px)");
+                if (statsBar.IsVisible)
+                {
+                    var statsTop = statsBar.TranslatePoint(new Point(0, 0), groupView)!.Value.Y;
+                    var wfBottomTabBottom = tabBar.TranslatePoint(new Point(0, tabBar.Bounds.Height), groupView)!.Value.Y;
+                    Assert.True(wfBottomTabBottom <= statsTop - 20.0,
+                        $"Waveform BottomLeft pill bottom ({wfBottomTabBottom}) should stay above statsBar ({statsTop}) and X-axis/scrubber");
+                }
             }
             finally
             {

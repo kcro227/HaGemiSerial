@@ -327,7 +327,7 @@ public sealed class Vt100ScreenBuffer
                     if (next == '[')
                     {
                         var end = FindCsiEnd(input, i + 2);
-                        if (end < 0)
+                        if (end == -1)
                         {
                             // Incomplete CSI sequence split across reads
                             if (input.Length - i < 64)
@@ -336,6 +336,13 @@ public sealed class Vt100ScreenBuffer
                                 break;
                             }
 
+                            i += 2;
+                            continue;
+                        }
+
+                        if (end == -2)
+                        {
+                            // Malformed CSI sequence (encountered control/invalid byte before final char)
                             i += 2;
                             continue;
                         }
@@ -541,13 +548,13 @@ public sealed class Vt100ScreenBuffer
             return string.Empty;
         }
 
-        var chars = new char[lastNonSpace + 1];
-        for (var i = 0; i <= lastNonSpace; i++)
+        return string.Create(lastNonSpace + 1, row, static (span, cells) =>
         {
-            chars[i] = row[i].Glyph;
-        }
-
-        return new string(chars);
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = cells[i].Glyph;
+            }
+        });
     }
 
     private int GetActiveScreenRowCount()
@@ -643,6 +650,12 @@ public sealed class Vt100ScreenBuffer
                     case 2004: _bracketedPaste = enabled; break;
                 }
             }
+            return;
+        }
+
+        // Ignore unsupported private CSI prefixes (>, <, =, !) so they never fall through to standard cursor/erase commands
+        if (!parameters.IsEmpty && parameters[0] is '>' or '<' or '=' or '!')
+        {
             return;
         }
 
@@ -757,6 +770,16 @@ public sealed class Vt100ScreenBuffer
                 else _curBg = c;
                 i += 2;
             }
+            else if (code is 38 or 48 && i + 4 < nums.Length && nums[i + 1] == 2)
+            {
+                var r = Math.Clamp(nums[i + 2], 0, 255);
+                var g = Math.Clamp(nums[i + 3], 0, 255);
+                var b = Math.Clamp(nums[i + 4], 0, 255);
+                var c = $"#{r:X2}{g:X2}{b:X2}";
+                if (code == 38) _curFg = c;
+                else _curBg = c;
+                i += 4;
+            }
         }
     }
 
@@ -811,6 +834,11 @@ public sealed class Vt100ScreenBuffer
             {
                 return i;
             }
+
+            if (c is < (char)0x20 or > (char)0x3F)
+            {
+                return -2;
+            }
         }
 
         return -1;
@@ -832,17 +860,7 @@ public sealed class Vt100ScreenBuffer
         if (n < 0) return AnsiStandard[7];
         if (n < 8) return AnsiStandard[n];
         if (n < 16) return AnsiBright[n - 8];
-        if (n < 232)
-        {
-            var idx = n - 16;
-            var r = (idx / 36) * 51;
-            var g = ((idx / 6) % 6) * 51;
-            var b = (idx % 6) * 51;
-            return $"#{r:X2}{g:X2}{b:X2}";
-        }
-
-        var gray = Math.Clamp(8 + (n - 232) * 10, 0, 255);
-        return $"#{gray:X2}{gray:X2}{gray:X2}";
+        return Formatting.AnsiParser.Color256ToHex(n);
     }
 
     private static TerminalCell[][] CreateEmptyGrid(int rows, int cols)

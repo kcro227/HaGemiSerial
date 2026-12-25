@@ -3,10 +3,26 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.FilesView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="10,9" Spacing="6">
-      <TextBlock Text="{DynamicResource Loc.Rec.Title}" FontSize="13.5" FontWeight="SemiBold"
-                 Foreground="{DynamicResource Brush.TextPrimary}" />
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <Border Classes="sidebar-icon-badge">
+          <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Canvas Width="24" Height="24">
+              <Path Data="M4 6.5A1.5 1.5 0 0 1 5.5 5h4l2 2.5h7A1.5 1.5 0 0 1 20 9v8.5A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-11zM8.5 13.5h7"
+                    Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                    StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Canvas>
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{DynamicResource Loc.Rec.Title}" FontSize="12.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="10,9" Spacing="8">
 
       <!-- Recording Ports Overview Cards -->
       <StackPanel Spacing="5">
@@ -31,8 +47,8 @@
                       <Panel>
                         <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" IsVisible="{Binding !IsLoggingToDisk}" />
                         <StackPanel Orientation="Horizontal" IsVisible="{Binding IsLoggingToDisk}">
-                          <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="10" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
-                          <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="10" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
+                          <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Success}" IsVisible="{Binding !IsLoggingPaused}" />
+                          <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" IsVisible="{Binding IsLoggingPaused}" />
                         </StackPanel>
                       </Panel>
                     </Border>
@@ -40,21 +56,21 @@
                   <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding LoggedBytesText}" FontFamily="{DynamicResource Font.Terminal}"
                              FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
                   <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
+                    <Button Classes="compact toolbar-btn" Padding="8,0" Margin="0,0,5,2"
                             IsEnabled="{Binding IsLoggingToDisk}" Command="{Binding TogglePauseLoggingCommand}">
                       <Panel>
                         <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsLoggingPaused}" />
-                        <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" />
+                        <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="{DynamicResource Brush.Warning}" FontWeight="SemiBold" />
                       </Panel>
                     </Button>
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
+                    <Button Classes="compact toolbar-btn" Padding="8,0" Margin="0,0,5,2"
                             Command="{Binding ToggleDiskLoggingCommand}">
                       <Panel>
                         <TextBlock Text="{DynamicResource Loc.Rec.Start}" IsVisible="{Binding !IsLoggingToDisk}" />
-                        <TextBlock Text="{DynamicResource Loc.Rec.Stop}" IsVisible="{Binding IsLoggingToDisk}" Foreground="#F14C4C" />
+                        <TextBlock Text="{DynamicResource Loc.Rec.Stop}" IsVisible="{Binding IsLoggingToDisk}" Foreground="{DynamicResource Brush.Failure}" FontWeight="SemiBold" />
                       </Panel>
                     </Button>
-                    <Button Classes="compact" Padding="8,0" Height="22" Margin="0,0,5,2" FontSize="11"
+                    <Button Classes="compact toolbar-btn" Padding="8,0" Margin="0,0,5,2"
                             IsEnabled="{Binding CanRevealAnyLog}"
                             Content="{DynamicResource Loc.Rec.RevealText}" Command="{Binding RevealLogFileCommand}" CommandParameter="any" />
                   </WrapPanel>
@@ -118,7 +134,7 @@
 
         <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
 
-        <TextBlock Text="{Binding LogErrorText}" FontSize="11" Foreground="#F14C4C" TextWrapping="Wrap"
+        <TextBlock Text="{Binding LogErrorText}" FontSize="11" Foreground="{DynamicResource Brush.Failure}" TextWrapping="Wrap"
                    IsVisible="{Binding LogErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
         <Grid ColumnDefinitions="*,6,Auto">
@@ -135,22 +151,21 @@
                   Command="{Binding TogglePauseLoggingCommand}">
             <Panel>
               <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" IsVisible="{Binding !IsLoggingPaused}" />
-              <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="#CCA700" FontWeight="SemiBold" />
+              <TextBlock Text="{DynamicResource Loc.Terminal.Resume}" IsVisible="{Binding IsLoggingPaused}" Foreground="{DynamicResource Brush.Warning}" FontWeight="SemiBold" />
             </Panel>
           </Button>
         </Grid>
 
         <!-- Compact 2-Column KV Status Card -->
-        <Border Background="{DynamicResource Brush.BgCardDark}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                BorderThickness="1" CornerRadius="8" Padding="8,6">
+        <Border Classes="studio-card" Padding="9,7">
           <UniformGrid Columns="2">
             <Grid ColumnDefinitions="Auto,*" Margin="0,0,6,3">
               <TextBlock Text="{DynamicResource Loc.Rec.State}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
               <Panel Grid.Column="1" HorizontalAlignment="Right">
                 <TextBlock Text="{DynamicResource Loc.Status.NotLogging}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextNormal}" IsVisible="{Binding !IsLoggingToDisk}" />
                 <StackPanel Orientation="Horizontal" IsVisible="{Binding IsLoggingToDisk}">
-                  <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="11" FontWeight="SemiBold" Foreground="#89D185" IsVisible="{Binding !IsLoggingPaused}" />
-                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="11" FontWeight="SemiBold" Foreground="#CCA700" IsVisible="{Binding IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Status.Logging}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Success}" IsVisible="{Binding !IsLoggingPaused}" />
+                  <TextBlock Text="{DynamicResource Loc.Terminal.Pause}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Warning}" IsVisible="{Binding IsLoggingPaused}" />
                 </StackPanel>
               </Panel>
             </Grid>
@@ -258,6 +273,7 @@
           </StackPanel>
         </Expander>
       </StackPanel>
-    </StackPanel>
-  </ScrollViewer>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

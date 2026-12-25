@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private readonly OrthogonalSashHandle _txSashHandle;
     private readonly Dictionary<SidebarActivity, Control> _sidebarPages = [];
     private MainWindowViewModel? _boundVm;
-    private WindowState _lastAnimatedWindowState = WindowState.Normal;
 
     public MainWindow()
     {
@@ -217,12 +216,12 @@ public partial class MainWindow : Window
         {
             ScheduleScrollActiveTitleBarTabIntoView();
         }
-        _lastAnimatedWindowState = WindowState;
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _titleBarTabDragController.StopAnimation();
+        RemoveHandler(PointerWheelChangedEvent, OnWindowPointerWheelChangedTunnel);
         WorkspaceColumnGrid.SizeChanged -= OnWorkspaceColumnSizeChanged;
         PropertyChanged -= OnWindowPropertyChanged;
         DataContextChanged -= OnMainWindowDataContextChanged;
@@ -497,23 +496,6 @@ public partial class MainWindow : Window
                 _boundVm.IsWindowMaximized = WindowState is WindowState.Maximized or WindowState.FullScreen;
                 _boundVm.SetWindowMinimized(WindowState == WindowState.Minimized);
             }
-
-            if (App.VisualVerification is null && IsLoaded && WindowState != _lastAnimatedWindowState
-                && WindowState is WindowState.Maximized or WindowState.Normal
-                && _lastAnimatedWindowState is WindowState.Maximized or WindowState.Normal)
-            {
-                var maximizing = WindowState == WindowState.Maximized;
-                WindowContentHost.Opacity = maximizing ? 0.86 : 0.88;
-                WindowContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse(
-                    maximizing ? "scale(0.968)" : "scale(1.028)");
-                Dispatcher.UIThread.Post(() =>
-                {
-                    WindowContentHost.Opacity = 1.0;
-                    WindowContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
-                }, DispatcherPriority.Render);
-            }
-
-            _lastAnimatedWindowState = WindowState;
         }
     }
 

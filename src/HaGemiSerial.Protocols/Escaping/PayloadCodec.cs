@@ -16,19 +16,27 @@ public static class PayloadCodec
         var cleaned = new List<char>(hexInput.Length);
         var span = hexInput.AsSpan();
         var i = 0;
+        var atTokenStart = true;
         while (i < span.Length)
         {
             var c = span[i];
             if (char.IsWhiteSpace(c) || c is ',' or ';' or '-' or ':')
             {
+                atTokenStart = true;
                 i++;
                 continue;
             }
 
-            // Skip optional 0x / 0X prefix
-            if (c == '0' && i + 1 < span.Length && (span[i + 1] == 'x' || span[i + 1] == 'X'))
+            // Skip optional 0x / 0X prefix only at the start of a token, followed by at least one hex digit
+            if (atTokenStart && c == '0' && i + 1 < span.Length && (span[i + 1] == 'x' || span[i + 1] == 'X'))
             {
+                if (i + 2 >= span.Length || !Uri.IsHexDigit(span[i + 2]))
+                {
+                    throw new FormatException($"Incomplete HEX prefix '0x' at position {i}.");
+                }
+
                 i += 2;
+                atTokenStart = false;
                 continue;
             }
 
@@ -38,6 +46,7 @@ public static class PayloadCodec
             }
 
             cleaned.Add(c);
+            atTokenStart = false;
             i++;
         }
 
@@ -60,7 +69,7 @@ public static class PayloadCodec
     {
         badIndex = 0;
         badToken = string.Empty;
-        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-'], StringSplitOptions.RemoveEmptyEntries);
+        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-', ':'], StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < tokens.Length; i++)
         {
             var raw = tokens[i];
@@ -207,21 +216,23 @@ public static class PayloadCodec
         }
 
         var len = maxBytes > 0 ? Math.Min(data.Length, maxBytes) : data.Length;
-        var chars = new char[len * 3 - 1];
-        const string HexChars = "0123456789ABCDEF";
-        var pos = 0;
-        for (var i = 0; i < len; i++)
+        var outLen = len * 3 - 1;
+        return string.Create(outLen, (Data: data[..len].ToArray(), Len: len), static (chars, state) =>
         {
-            if (i > 0)
+            const string HexChars = "0123456789ABCDEF";
+            var src = state.Data;
+            var pos = 0;
+            for (var i = 0; i < state.Len; i++)
             {
-                chars[pos++] = ' ';
+                if (i > 0)
+                {
+                    chars[pos++] = ' ';
+                }
+
+                var b = src[i];
+                chars[pos++] = HexChars[b >> 4];
+                chars[pos++] = HexChars[b & 0x0F];
             }
-
-            var b = data[i];
-            chars[pos++] = HexChars[b >> 4];
-            chars[pos++] = HexChars[b & 0x0F];
-        }
-
-        return new string(chars);
+        });
     }
 }

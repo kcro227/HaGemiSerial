@@ -410,10 +410,12 @@ public sealed partial class MainWindowViewModel
             OnGroupSplitNewWaveform,
             OnGroupCloseTab,
             OnGroupSplitTab,
-            MergeGroupAway)
+            MergeGroupAway,
+            OnGroupFloatingTabDockChanged)
         {
             IsFocusMode = IsFocusMode,
             UseFloatingTabs = UseFloatingTabs,
+            FloatingTabDock = DefaultFloatingTabDock,
         };
     }
 
@@ -466,6 +468,7 @@ public sealed partial class MainWindowViewModel
         }
 
         OnPropertyChanged(nameof(FocusedActiveTab));
+        OnPropertyChanged(nameof(FloatingTabDockIndex));
     }
 
     private SerialPortInfo? PickNextAvailablePort()
@@ -1039,6 +1042,14 @@ public sealed partial class MainWindowViewModel
         {
             sessionVm.ApplyRecordingOptions(_settings.Recording);
         }
+        if (profile?.SplitChannels is not null)
+        {
+            sessionVm.ApplySplitChannelsConfig(profile.SplitChannels);
+        }
+        else if (settingsSource is not null)
+        {
+            sessionVm.ApplySplitChannelsConfig(settingsSource.BuildSplitChannelsConfig());
+        }
         sessionVm.FirstOpened += OnFirstOpened;
         sessionVm.SettingsModified += OnSessionSettingsModified;
         return sessionVm;
@@ -1149,12 +1160,22 @@ public sealed partial class MainWindowViewModel
         }
         RefreshWaveformDataSources();
         doc.PrepareForCloseOnUiThread();
-        _ = Task.Run(async () =>
+        Task? disposeTask = null;
+        disposeTask = Task.Run(async () =>
         {
             try { await doc.DisposeAsync().ConfigureAwait(false); }
             catch { /* isolate background tab disposal faults */ }
+            finally
+            {
+                if (disposeTask is not null) _pendingTabDisposals.TryRemove(disposeTask, out _);
+            }
         });
+        _pendingTabDisposals[disposeTask] = 0;
         ActiveSession = _focusedGroup.ActiveSessionTab ?? Sessions.FirstOrDefault();
+        if (_focusedGroup.ActiveWaveformTab is { } revealedWf)
+        {
+            ActiveWaveform = revealedWf;
+        }
     }
 
     // ==================== INDEPENDENT PEER WAVEFORM WORKSPACE ====================

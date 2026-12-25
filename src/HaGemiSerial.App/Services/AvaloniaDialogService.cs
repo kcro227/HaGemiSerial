@@ -153,7 +153,11 @@ public sealed class AvaloniaDialogService : IDialogService
 
             if (Directory.Exists(directoryPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", directoryPath) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = directoryPath,
+                    UseShellExecute = true,
+                });
             }
         }
         catch

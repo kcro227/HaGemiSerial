@@ -3,27 +3,58 @@
              xmlns:vm="using:HaGemiSerial.App.ViewModels"
              x:Class="HaGemiSerial.App.Views.Sidebar.ExtensionView"
              x:DataType="vm:MainWindowViewModel">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="12,14" Spacing="12">
-      <TextBlock Text="{DynamicResource Loc.Pack.New}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-      <WrapPanel ItemSpacing="6" LineSpacing="6">
-        <Button Classes="compact" Content="{DynamicResource Loc.Highlight.Import}" Command="{Binding Protocols.ImportExtensionCommand}" />
-        <Button Classes="compact" Content="{DynamicResource Loc.Pack.Example}" Command="{Binding Protocols.LoadExampleCommand}" />
-      </WrapPanel>
-      <TextBox Text="{Binding Protocols.ExtensionJson}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-               Height="230" AcceptsReturn="True" MaxLength="65537" TextWrapping="Wrap" PlaceholderText="{DynamicResource Loc.Pack.Json}" />
-      <TextBox Text="{Binding Protocols.SampleHex}" TextWrapping="Wrap" MaxLength="8192" MaxHeight="84" PlaceholderText="{DynamicResource Loc.Pack.Hex}" />
-      <WrapPanel ItemSpacing="6" LineSpacing="6">
-        <Button Classes="compact" Content="{DynamicResource Loc.Pack.Test}" Command="{Binding Protocols.TestExtensionCommand}" />
-        <Button Classes="accent" Content="{DynamicResource Loc.Pack.Install}" Command="{Binding Protocols.InstallExtensionCommand}" />
-      </WrapPanel>
-      <TextBlock Text="{Binding Protocols.Preview}" FontFamily="{DynamicResource Font.Terminal}" Foreground="{DynamicResource Brush.TextPrimary}" TextWrapping="Wrap" />
-      <TextBlock IsVisible="{Binding Protocols.Installed}" Text="{DynamicResource Loc.Pack.Success}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Receive}" />
-      <TextBlock IsVisible="{Binding Protocols.SampleMismatch}" Text="{DynamicResource Loc.Pack.BadFrame}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
-      <TextBlock IsVisible="{Binding Protocols.DuplicateHeader}" Text="{DynamicResource Loc.Pack.Conflict}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
-      <TextBlock IsVisible="{Binding Protocols.InvalidExtension}" Text="{DynamicResource Loc.Pack.Invalid}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
-      <TextBlock IsVisible="{Binding Protocols.FileError}" Text="{DynamicResource Loc.Pack.FileError}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
-      <Button Classes="compact" Content="{DynamicResource Loc.Pack.Title}" Command="{Binding OpenPluginsCommand}" HorizontalAlignment="Stretch" />
-    </StackPanel>
-  </ScrollViewer>
+  <Grid RowDefinitions="Auto,*">
+    <!-- Pinned Studio Header -->
+    <Border Grid.Row="0" Classes="sidebar-header">
+      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+        <Border Classes="sidebar-icon-badge">
+          <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Canvas Width="24" Height="24">
+              <Path Data="M10 3h4v2.2a1.8 1.8 0 1 0 0 3.6V11h2.2a1.8 1.8 0 1 1 0 3.6H14V18h-4v-2.2a1.8 1.8 0 1 0 0-3.6V9H7.8a1.8 1.8 0 1 1 0-3.6H10V3z"
+                    Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                    StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" />
+            </Canvas>
+          </Viewbox>
+        </Border>
+        <TextBlock Text="{DynamicResource Loc.Pack.New}" FontSize="12.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="10,9" Spacing="8">
+        <Border Classes="studio-card">
+          <StackPanel Spacing="7">
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Button Classes="compact" Content="{DynamicResource Loc.Highlight.Import}" Command="{Binding Protocols.ImportExtensionCommand}" />
+              <Button Classes="compact" Content="{DynamicResource Loc.Pack.Example}" Command="{Binding Protocols.LoadExampleCommand}" />
+            </WrapPanel>
+            <TextBox Classes="compact" Text="{Binding Protocols.ExtensionJson}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                     Height="220" AcceptsReturn="True" VerticalContentAlignment="Top" Padding="8,6"
+                     MaxLength="65537" TextWrapping="Wrap" PlaceholderText="{DynamicResource Loc.Pack.Json}" />
+            <TextBox Classes="compact" Text="{Binding Protocols.SampleHex}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11.5"
+                     TextWrapping="Wrap" MaxLength="8192" MaxHeight="84" PlaceholderText="{DynamicResource Loc.Pack.Hex}" />
+            <Grid ColumnDefinitions="*,6,*">
+              <Button Grid.Column="0" Classes="compact" HorizontalAlignment="Stretch" Content="{DynamicResource Loc.Pack.Test}" Command="{Binding Protocols.TestExtensionCommand}" />
+              <Button Grid.Column="2" Classes="accent" HorizontalAlignment="Stretch" Content="{DynamicResource Loc.Pack.Install}" Command="{Binding Protocols.InstallExtensionCommand}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <Border Background="{DynamicResource Brush.SurfaceInset}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                BorderThickness="1" CornerRadius="6" Padding="8,6"
+                IsVisible="{Binding Protocols.Preview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock Text="{Binding Protocols.Preview}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                     Foreground="{DynamicResource Brush.TextPrimary}" TextWrapping="Wrap" />
+        </Border>
+
+        <TextBlock IsVisible="{Binding Protocols.Installed}" FontSize="11.5" Text="{DynamicResource Loc.Pack.Success}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Receive}" />
+        <TextBlock IsVisible="{Binding Protocols.SampleMismatch}" FontSize="11.5" Text="{DynamicResource Loc.Pack.BadFrame}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
+        <TextBlock IsVisible="{Binding Protocols.DuplicateHeader}" FontSize="11.5" Text="{DynamicResource Loc.Pack.Conflict}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
+        <TextBlock IsVisible="{Binding Protocols.InvalidExtension}" FontSize="11.5" Text="{DynamicResource Loc.Pack.Invalid}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
+        <TextBlock IsVisible="{Binding Protocols.FileError}" FontSize="11.5" Text="{DynamicResource Loc.Pack.FileError}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Failure}" />
+        <Button Classes="compact" Content="{DynamicResource Loc.Pack.Title}" Command="{Binding OpenPluginsCommand}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

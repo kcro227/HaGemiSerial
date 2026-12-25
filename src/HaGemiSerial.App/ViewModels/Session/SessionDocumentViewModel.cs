@@ -30,6 +30,11 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
 
     private readonly SessionDependencies _deps;
     private readonly Lazy<SerialSession> _session;
+    private readonly Lock _liveControlLock = new();
+    private SerialPortSettings? _pendingLiveSettings;
+    private bool? _pendingDtrValue;
+    private bool? _pendingRtsValue;
+    private bool _liveControlPumpRunning;
     private int _disposed;
     private bool _isConnectionTransitioning;
     private long _lastStatRxBytes = -1;
@@ -128,6 +133,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
             session.StateChanged += OnSessionStateChanged;
             session.PinStatesChanged += OnSessionPinStatesChanged;
             session.FramesBatchProcessed += OnFramesBatchProcessed;
+            session.TerminalScreenUpdated += OnTerminalScreenUpdated;
             return session;
         });
 
@@ -299,7 +305,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
 
     public string DraftSummary => SelectedPort is null
         ? (LocalizationService.IsChinese ? "未检测到串口，插入设备后自动刷新" : "No port detected; the list refreshes when one is plugged in")
-        : $"{SelectedPort.PortName}  ·  {ParamsSummary}";
+        : $"{SelectedPort.PortName} · {ParamsSummary}";
 
     public string OpenCloseButtonLabel => ConnectionState switch
     {
@@ -411,22 +417,93 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
 
     private void ApplyPortSettingsLive()
     {
-        if (!_session.IsValueCreated) return;
+        if (!_session.IsValueCreated || Volatile.Read(ref _disposed) != 0) return;
         if (!IsConnected && ConnectionState != SessionConnectionState.Reconnecting) return;
-        var updated = BuildCurrentSettings();
-        _ = UpdatePortSettingsSafeAsync(updated);
+        EnqueueLiveControl(settings: BuildCurrentSettings());
     }
 
-    private async Task UpdatePortSettingsSafeAsync(SerialPortSettings settings)
+    private void EnqueueLiveControl(SerialPortSettings? settings = null, bool? dtr = null, bool? rts = null)
     {
-        try
+        if (Volatile.Read(ref _disposed) != 0) return;
+        bool startPump;
+        using (_liveControlLock.EnterScope())
         {
-            await Session.UpdatePortSettingsAsync(settings).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() => ConnectionErrorText = string.Empty);
+            if (settings is not null) _pendingLiveSettings = settings;
+            if (dtr.HasValue) _pendingDtrValue = dtr;
+            if (rts.HasValue) _pendingRtsValue = rts;
+            startPump = !_liveControlPumpRunning;
+            if (startPump) _liveControlPumpRunning = true;
         }
-        catch (Exception ex)
+
+        if (startPump)
         {
-            Dispatcher.UIThread.Post(() => ConnectionErrorText = $"实时更新串口参数失败：{ex.Message}");
+            _ = DrainLiveControlQueueAsync();
+        }
+    }
+
+    private async Task DrainLiveControlQueueAsync()
+    {
+        while (Volatile.Read(ref _disposed) == 0)
+        {
+            SerialPortSettings? settings;
+            bool? dtr;
+            bool? rts;
+            using (_liveControlLock.EnterScope())
+            {
+                settings = _pendingLiveSettings;
+                _pendingLiveSettings = null;
+                dtr = _pendingDtrValue;
+                _pendingDtrValue = null;
+                rts = _pendingRtsValue;
+                _pendingRtsValue = null;
+                if (settings is null && !dtr.HasValue && !rts.HasValue)
+                {
+                    _liveControlPumpRunning = false;
+                    return;
+                }
+            }
+
+            if (settings is not null)
+            {
+                try
+                {
+                    await Session.UpdatePortSettingsAsync(settings).ConfigureAwait(false);
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (Volatile.Read(ref _disposed) == 0) ConnectionErrorText = string.Empty;
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (Volatile.Read(ref _disposed) == 0) ConnectionErrorText = $"实时更新串口参数失败：{ex.Message}";
+                        });
+                    }
+                }
+            }
+
+            if (dtr.HasValue && Volatile.Read(ref _disposed) == 0)
+            {
+                try { await Session.SetDtrAsync(dtr.Value).ConfigureAwait(false); }
+                catch { /* ignore disconnect race during pin toggle */ }
+            }
+
+            if (rts.HasValue && Volatile.Read(ref _disposed) == 0)
+            {
+                try { await Session.SetRtsAsync(rts.Value).ConfigureAwait(false); }
+                catch { /* ignore disconnect race during pin toggle */ }
+            }
+        }
+
+        using (_liveControlLock.EnterScope())
+        {
+            _liveControlPumpRunning = false;
         }
     }
     partial void OnMockPresetChanged(MockThroughputPreset value) => UpdateTitleAndSummaries();
@@ -439,27 +516,15 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     partial void OnDtrEnabledChanged(bool value)
     {
         UpdateTitleAndSummaries();
-        if (IsConnected) _ = SetDtrSafeAsync(value);
+        if (IsConnected) EnqueueLiveControl(dtr: value);
         SettingsModified?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnRtsEnabledChanged(bool value)
     {
         UpdateTitleAndSummaries();
-        if (IsConnected) _ = SetRtsSafeAsync(value);
+        if (IsConnected) EnqueueLiveControl(rts: value);
         SettingsModified?.Invoke(this, EventArgs.Empty);
-    }
-
-    private async Task SetDtrSafeAsync(bool enabled)
-    {
-        try { await Session.SetDtrAsync(enabled).ConfigureAwait(false); }
-        catch { /* ignore disconnect race during pin toggle */ }
-    }
-
-    private async Task SetRtsSafeAsync(bool enabled)
-    {
-        try { await Session.SetRtsAsync(enabled).ConfigureAwait(false); }
-        catch { /* ignore disconnect race during pin toggle */ }
     }
 
     private bool CanToggleConnection() => !_isConnectionTransitioning
@@ -471,7 +536,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     [RelayCommand(CanExecute = nameof(CanToggleConnection))]
     public async Task ToggleConnectionAsync()
     {
-        if (!CanToggleConnection()) return;
+        if (!CanToggleConnection() || Volatile.Read(ref _disposed) != 0) return;
         _isConnectionTransitioning = true;
         ToggleConnectionCommand.NotifyCanExecuteChanged();
         ConnectionErrorText = string.Empty;
@@ -482,13 +547,19 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
                 StopLoopSend();
                 CancelFileTransfer();
                 await Session.DisconnectAsync();
-                UpdateConnectionState(Session.State);
+                if (Volatile.Read(ref _disposed) == 0) UpdateConnectionState(Session.State);
                 return;
             }
 
             ApplyFramingLive();
             var settings = BuildCurrentSettings();
             await Session.ConnectAsync(settings);
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                await Session.DisconnectAsync().ConfigureAwait(false);
+                return;
+            }
+
             UpdateConnectionState(Session.State);
             if (IsDraft)
             {
@@ -499,12 +570,18 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         }
         catch (Exception ex)
         {
-            ConnectionErrorText = ex.Message;
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                ConnectionErrorText = ex.Message;
+            }
         }
         finally
         {
             _isConnectionTransitioning = false;
-            ToggleConnectionCommand.NotifyCanExecuteChanged();
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                ToggleConnectionCommand.NotifyCanExecuteChanged();
+            }
         }
     }
 
@@ -746,6 +823,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
             Session.StateChanged -= OnSessionStateChanged;
             Session.PinStatesChanged -= OnSessionPinStatesChanged;
             Session.FramesBatchProcessed -= OnFramesBatchProcessed;
+            Session.TerminalScreenUpdated -= OnTerminalScreenUpdated;
             await Session.DisposeAsync().ConfigureAwait(false);
         }
 

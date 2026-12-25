@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HaGemiSerial.Core.Configuration;
 
 namespace HaGemiSerial.App.ViewModels;
 
@@ -18,6 +19,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel> _onCloseTab;
     private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> _onSplitTab;
     private readonly Action<EditorGroupViewModel> _onMergeGroupAway;
+    private readonly Action<EditorGroupViewModel, FloatingTabDockPosition>? _onFloatingTabDockChanged;
     private readonly Func<SessionDocumentViewModel> _emptyToolbarSession;
 
     public EditorGroupViewModel(
@@ -30,7 +32,8 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         Action<EditorGroupViewModel, SplitDropDirection> onSplitNewWaveform,
         Action<EditorGroupViewModel, WorkspaceDocumentViewModel> onCloseTab,
         Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> onSplitTab,
-        Action<EditorGroupViewModel> onMergeGroupAway)
+        Action<EditorGroupViewModel> onMergeGroupAway,
+        Action<EditorGroupViewModel, FloatingTabDockPosition>? onFloatingTabDockChanged = null)
     {
         GroupId = groupId;
         IsSecondaryPane = isSecondaryPane;
@@ -42,6 +45,7 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _onCloseTab = onCloseTab;
         _onSplitTab = onSplitTab;
         _onMergeGroupAway = onMergeGroupAway;
+        _onFloatingTabDockChanged = onFloatingTabDockChanged;
         Tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(ShowTabBar));
@@ -63,8 +67,41 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFloatingTabBar))]
     private bool _useFloatingTabs = true;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFloatingDockLeft))]
+    [NotifyPropertyChangedFor(nameof(IsFloatingDockCenter))]
+    [NotifyPropertyChangedFor(nameof(IsFloatingDockRight))]
+    [NotifyPropertyChangedFor(nameof(IsFloatingDockTop))]
+    [NotifyPropertyChangedFor(nameof(IsFloatingDockBottom))]
+    [NotifyPropertyChangedFor(nameof(IsDockTopLeft))]
+    [NotifyPropertyChangedFor(nameof(IsDockTopCenter))]
+    [NotifyPropertyChangedFor(nameof(IsDockTopRight))]
+    [NotifyPropertyChangedFor(nameof(IsDockBottomLeft))]
+    [NotifyPropertyChangedFor(nameof(IsDockBottomCenter))]
+    [NotifyPropertyChangedFor(nameof(IsDockBottomRight))]
+    private FloatingTabDockPosition _floatingTabDock = FloatingTabDockPosition.TopRight;
+
     public bool IsFloatingTabBar => UseFloatingTabs && !IsFocusMode;
     public bool HasSingleTab => Tabs.Count == 1;
+    public bool IsFloatingDockLeft => FloatingTabDock is FloatingTabDockPosition.TopLeft or FloatingTabDockPosition.BottomLeft;
+    public bool IsFloatingDockCenter => FloatingTabDock is FloatingTabDockPosition.TopCenter or FloatingTabDockPosition.BottomCenter;
+    public bool IsFloatingDockRight => FloatingTabDock is FloatingTabDockPosition.TopRight or FloatingTabDockPosition.BottomRight;
+    public bool IsFloatingDockTop => FloatingTabDock is FloatingTabDockPosition.TopLeft or FloatingTabDockPosition.TopCenter or FloatingTabDockPosition.TopRight;
+    public bool IsFloatingDockBottom => FloatingTabDock is FloatingTabDockPosition.BottomLeft or FloatingTabDockPosition.BottomCenter or FloatingTabDockPosition.BottomRight;
+    public bool IsDockTopLeft => FloatingTabDock == FloatingTabDockPosition.TopLeft;
+    public bool IsDockTopCenter => FloatingTabDock == FloatingTabDockPosition.TopCenter;
+    public bool IsDockTopRight => FloatingTabDock == FloatingTabDockPosition.TopRight;
+    public bool IsDockBottomLeft => FloatingTabDock == FloatingTabDockPosition.BottomLeft;
+    public bool IsDockBottomCenter => FloatingTabDock == FloatingTabDockPosition.BottomCenter;
+    public bool IsDockBottomRight => FloatingTabDock == FloatingTabDockPosition.BottomRight;
+
+    public void ApplyFloatingTabDockSilently(FloatingTabDockPosition dock)
+    {
+        if (Enum.IsDefined(dock))
+        {
+            FloatingTabDock = dock;
+        }
+    }
 
     [ObservableProperty]
     private bool _showTitleBarGroupSeparator;
@@ -193,4 +230,31 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     [RelayCommand]
     public void MergePaneAway() => _onMergeGroupAway(this);
+
+    [RelayCommand]
+    public void SetFloatingTabDock(FloatingTabDockPosition dock)
+    {
+        if (!Enum.IsDefined(dock))
+        {
+            return;
+        }
+
+        FloatingTabDock = dock;
+        _onFloatingTabDockChanged?.Invoke(this, dock);
+    }
+
+    [RelayCommand]
+    public void CycleFloatingTabDock()
+    {
+        var next = FloatingTabDock switch
+        {
+            FloatingTabDockPosition.TopRight => FloatingTabDockPosition.BottomRight,
+            FloatingTabDockPosition.BottomRight => FloatingTabDockPosition.BottomCenter,
+            FloatingTabDockPosition.BottomCenter => FloatingTabDockPosition.BottomLeft,
+            FloatingTabDockPosition.BottomLeft => FloatingTabDockPosition.TopLeft,
+            FloatingTabDockPosition.TopLeft => FloatingTabDockPosition.TopCenter,
+            _ => FloatingTabDockPosition.TopRight,
+        };
+        SetFloatingTabDock(next);
+    }
 }

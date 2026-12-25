@@ -53,6 +53,54 @@ public static class ChecksumCalculator
     private static readonly List<string> OrderedModeNames = ["None"];
     private static readonly Dictionary<string, IChecksumAlgorithm> Algorithms = new(StringComparer.OrdinalIgnoreCase);
     private static volatile string[] _supportedModesSnapshot = ["None"];
+    private static readonly ushort[] Crc16ModbusTable = BuildCrc16ModbusTable();
+    private static readonly ushort[] Crc16CcittTable = BuildCrc16CcittTable();
+    private static readonly uint[] Crc32Table = BuildCrc32Table();
+
+    private static ushort[] BuildCrc16ModbusTable()
+    {
+        var table = new ushort[256];
+        for (var i = 0; i < 256; i++)
+        {
+            var crc = (ushort)i;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 0x0001) != 0 ? (ushort)((crc >> 1) ^ 0xA001) : (ushort)(crc >> 1);
+            }
+            table[i] = crc;
+        }
+        return table;
+    }
+
+    private static ushort[] BuildCrc16CcittTable()
+    {
+        var table = new ushort[256];
+        for (var i = 0; i < 256; i++)
+        {
+            var crc = (ushort)(i << 8);
+            for (var bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 0x8000) != 0 ? (ushort)((crc << 1) ^ 0x1021) : (ushort)(crc << 1);
+            }
+            table[i] = crc;
+        }
+        return table;
+    }
+
+    private static uint[] BuildCrc32Table()
+    {
+        var table = new uint[256];
+        for (uint i = 0; i < 256; i++)
+        {
+            var crc = i;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 1u) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+            table[i] = crc;
+        }
+        return table;
+    }
 
     static ChecksumCalculator()
     {
@@ -73,6 +121,10 @@ public static class ChecksumCalculator
     {
         ArgumentNullException.ThrowIfNull(algorithm);
         ArgumentException.ThrowIfNullOrWhiteSpace(algorithm.Name);
+        if (algorithm.Name.Trim().Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Algorithm name 'None' is reserved.", nameof(algorithm));
+        }
         if (algorithm.OutputLength <= 0 || algorithm.OutputLength > 64)
         {
             throw new ArgumentOutOfRangeException(nameof(algorithm), "Checksum output length must be between 1 and 64 bytes.");
@@ -107,15 +159,10 @@ public static class ChecksumCalculator
     public static ushort ComputeCrc16Modbus(ReadOnlySpan<byte> data)
     {
         ushort crc = 0xFFFF;
+        var table = Crc16ModbusTable;
         for (var i = 0; i < data.Length; i++)
         {
-            crc ^= data[i];
-            for (var bit = 0; bit < 8; bit++)
-            {
-                crc = (crc & 0x0001) != 0
-                    ? (ushort)((crc >> 1) ^ 0xA001)
-                    : (ushort)(crc >> 1);
-            }
+            crc = (ushort)((crc >> 8) ^ table[(crc ^ data[i]) & 0xFF]);
         }
 
         return crc;
@@ -124,15 +171,10 @@ public static class ChecksumCalculator
     public static ushort ComputeCrc16Ccitt(ReadOnlySpan<byte> data, ushort initial = 0xFFFF)
     {
         var crc = initial;
+        var table = Crc16CcittTable;
         for (var i = 0; i < data.Length; i++)
         {
-            crc ^= (ushort)(data[i] << 8);
-            for (var bit = 0; bit < 8; bit++)
-            {
-                crc = (crc & 0x8000) != 0
-                    ? (ushort)((crc << 1) ^ 0x1021)
-                    : (ushort)(crc << 1);
-            }
+            crc = (ushort)((crc << 8) ^ table[((crc >> 8) ^ data[i]) & 0xFF]);
         }
 
         return crc;
@@ -141,15 +183,10 @@ public static class ChecksumCalculator
     public static uint ComputeCrc32(ReadOnlySpan<byte> data)
     {
         var crc = 0xFFFFFFFFu;
+        var table = Crc32Table;
         for (var i = 0; i < data.Length; i++)
         {
-            crc ^= data[i];
-            for (var bit = 0; bit < 8; bit++)
-            {
-                crc = (crc & 1u) != 0
-                    ? (crc >> 1) ^ 0xEDB88320u
-                    : crc >> 1;
-            }
+            crc = (crc >> 8) ^ table[(crc ^ data[i]) & 0xFF];
         }
 
         return ~crc;

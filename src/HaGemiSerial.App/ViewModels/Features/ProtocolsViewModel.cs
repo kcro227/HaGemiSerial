@@ -21,6 +21,8 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     private readonly AutoResponderService _autoResponder;
     private readonly Action _saveSettings;
     private readonly ConcurrentQueue<ParsedFrameResult> _pendingParsedFrames = new();
+    private readonly Stack<ParsedFrameResult> _drainFramesScratch = new(MaxPendingParsedFrames);
+    private readonly List<ParsedFieldRowDisplay> _drainRowsScratch = new(MaxPendingParsedFrames);
     private int _pendingCount;
 
     public ProtocolsViewModel(
@@ -99,30 +101,40 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
     {
         if (_pendingParsedFrames.IsEmpty) return;
         // Bound UI notifications by rows as well as frames. A single plugin may define 64 fields.
-        var frames = new Stack<ParsedFrameResult>(MaxPendingParsedFrames);
-        while (frames.Count < MaxPendingParsedFrames && _pendingParsedFrames.TryDequeue(out var pending))
+        _drainFramesScratch.Clear();
+        while (_drainFramesScratch.Count < MaxPendingParsedFrames && _pendingParsedFrames.TryDequeue(out var pending))
         {
             Interlocked.Decrement(ref _pendingCount);
-            frames.Push(pending);
+            _drainFramesScratch.Push(pending);
         }
 
-        var rows = new List<ParsedFieldRowDisplay>(200);
-        foreach (var parsed in frames)
+        _drainRowsScratch.Clear();
+        foreach (var parsed in _drainFramesScratch)
         {
             var stamp = parsed.TimestampLocal.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             var crc = parsed.ChecksumValid ? "OK" : "BAD";
             foreach (var f in parsed.Fields)
             {
                 var val = string.IsNullOrEmpty(f.Unit) ? f.DisplayValue : $"{f.DisplayValue} {f.Unit}";
-                rows.Add(new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
-                if (rows.Count == 200) break;
+                _drainRowsScratch.Add(new ParsedFieldRowDisplay(stamp, parsed.RuleName, f.Name, val, f.RawHex, crc));
+                if (_drainRowsScratch.Count == 200) break;
             }
-            if (rows.Count == 200) break;
+            if (_drainRowsScratch.Count == 200) break;
+        }
+        _drainFramesScratch.Clear();
+
+        if (_drainRowsScratch.Count == 0) return;
+        if (_drainRowsScratch.Count == 200)
+        {
+            ParsedFields.Clear();
+            for (var i = 0; i < _drainRowsScratch.Count; i++) ParsedFields.Add(_drainRowsScratch[i]);
+            _drainRowsScratch.Clear();
+            return;
         }
 
-        if (rows.Count == 200) ParsedFields.Clear();
-        while (ParsedFields.Count + rows.Count > 200) ParsedFields.RemoveAt(ParsedFields.Count - 1);
-        for (var i = rows.Count - 1; i >= 0; i--) ParsedFields.Insert(0, rows[i]);
+        while (ParsedFields.Count + _drainRowsScratch.Count > 200) ParsedFields.RemoveAt(ParsedFields.Count - 1);
+        for (var i = _drainRowsScratch.Count - 1; i >= 0; i--) ParsedFields.Insert(0, _drainRowsScratch[i]);
+        _drainRowsScratch.Clear();
     }
 
     [RelayCommand]

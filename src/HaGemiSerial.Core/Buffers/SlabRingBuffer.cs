@@ -1,4 +1,5 @@
 using HaGemiSerial.Core.Models;
+using HaGemiSerial.Core.Sessions;
 
 namespace HaGemiSerial.Core.Buffers;
 
@@ -112,6 +113,27 @@ public sealed class SlabRingBuffer
         }
     }
 
+    public void AppendBatch(
+        ReadOnlySpan<byte> batchPayload,
+        ReadOnlySpan<FrameSlice> slices,
+        FrameDirection direction,
+        byte flags = 0)
+    {
+        if (slices.IsEmpty)
+        {
+            return;
+        }
+
+        using (_sync.EnterScope())
+        {
+            for (var i = 0; i < slices.Length; i++)
+            {
+                ref readonly var slice = ref slices[i];
+                AppendCore(batchPayload.Slice(slice.Offset, slice.Length), direction, slice.TimestampTicks, flags);
+            }
+        }
+    }
+
     /// <summary>
     /// Copies the payload of the logical row at <paramref name="logicalIndex"/> (0 = oldest retained frame)
     /// into <paramref name="destination"/>. Returns false if index is out of range.
@@ -192,7 +214,7 @@ public sealed class SlabRingBuffer
                 _slabGenerations[i]++;
             }
 
-            _version++;
+            Volatile.Write(ref _version, _version + 1);
             Interlocked.Increment(ref _clearVersion);
         }
     }
@@ -236,7 +258,7 @@ public sealed class SlabRingBuffer
             _oldestValidSequenceId = minAllowedSeq;
         }
 
-        _version++;
+        Volatile.Write(ref _version, _version + 1);
         return seq;
     }
 

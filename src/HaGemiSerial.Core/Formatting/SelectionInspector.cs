@@ -21,7 +21,7 @@ public static class SelectionInspector
         byte[] bytes;
         var parsedAsHex = false;
 
-        if (TryParseHexBytes(trimmed, out var hexBytes) && (isHexDisplay || hexBytes.Length >= 2))
+        if (TryParseHexBytes(trimmed, isHexDisplay, out var hexBytes))
         {
             bytes = hexBytes;
             parsedAsHex = true;
@@ -81,25 +81,32 @@ public static class SelectionInspector
         return sb.ToString();
     }
 
-    private static bool TryParseHexBytes(string input, out byte[] bytes)
+    private static bool TryParseHexBytes(string input, bool isHexDisplay, out byte[] bytes)
     {
         bytes = [];
-        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-'], StringSplitOptions.RemoveEmptyEntries);
+        var tokens = input.Split([' ', '\t', '\r', '\n', ',', ';', '-', ':'], StringSplitOptions.RemoveEmptyEntries);
         if (tokens.Length == 0 || tokens.Length > 64)
         {
             return false;
         }
 
+        // In ASCII text display mode, avoid misinterpreting plain words/numbers like "2026" or "DEAD"
+        // as HEX bytes: require explicit "0x" prefix or multiple 2-char hex tokens.
+        var hasExplicitPrefix = false;
+        var allTwoCharTokens = true;
         var list = new List<byte>(tokens.Length);
         foreach (var rawTok in tokens)
         {
-            var tok = rawTok.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? rawTok[2..] : rawTok;
+            var prefixed = rawTok.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+            if (prefixed) hasExplicitPrefix = true;
+            var tok = prefixed ? rawTok[2..] : rawTok;
             if (tok.Length == 2 && byte.TryParse(tok, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b))
             {
                 list.Add(b);
             }
             else if (tok.Length > 2 && tok.Length % 2 == 0)
             {
+                allTwoCharTokens = false;
                 for (var i = 0; i < tok.Length; i += 2)
                 {
                     if (!byte.TryParse(tok.AsSpan(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var part))
@@ -113,6 +120,11 @@ public static class SelectionInspector
             {
                 return false;
             }
+        }
+
+        if (!isHexDisplay && !hasExplicitPrefix && !(allTwoCharTokens && tokens.Length >= 2))
+        {
+            return false;
         }
 
         bytes = [.. list];

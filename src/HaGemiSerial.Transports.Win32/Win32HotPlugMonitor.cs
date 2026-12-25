@@ -75,7 +75,10 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
             User32HotPlug.PostMessage(hwnd, User32HotPlug.WM_CLOSE, 0, nint.Zero);
         }
 
-        thread?.Join(TimeSpan.FromSeconds(2));
+        if (thread is not null && !ReferenceEquals(thread, Thread.CurrentThread))
+        {
+            thread.Join(TimeSpan.FromSeconds(2));
+        }
     }
 
     public void Dispose()
@@ -188,9 +191,9 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
 
             using (_sync.EnterScope())
             {
-                _running = false;
                 if (ReferenceEquals(_pumpThread, Thread.CurrentThread))
                 {
+                    _running = false;
                     _pumpThread = null;
                 }
             }

@@ -43,7 +43,11 @@ public partial class EditorGroupView : UserControl
         PaneTabBar.SizeChanged += OnFloatingDependencySizeChanged;
         FindBarHost.SizeChanged += OnFloatingDependencySizeChanged;
         PrimaryChannelHeader.SizeChanged += OnFloatingDependencySizeChanged;
+        SelectionInspectorPill.SizeChanged += OnFloatingDependencySizeChanged;
+        JumpToBottomButton.SizeChanged += OnFloatingDependencySizeChanged;
         WaveformCursorBar.SizeChanged += OnFloatingDependencySizeChanged;
+        WaveformChannelStatsBar.SizeChanged += OnFloatingDependencySizeChanged;
+        PlotterControl.SizeChanged += OnFloatingDependencySizeChanged;
         TerminalControl.ViewportChanged += OnTerminalViewportChanged;
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
         TerminalControl.TextCopied += OnTerminalTextCopied;
@@ -119,105 +123,23 @@ public partial class EditorGroupView : UserControl
             AttachActiveDocument(_groupVm.ActiveTab);
         }
         else if (e.PropertyName is nameof(EditorGroupViewModel.IsFloatingTabBar)
+                 or nameof(EditorGroupViewModel.FloatingTabDock)
                  or nameof(EditorGroupViewModel.ShowTabBar)
                  or nameof(EditorGroupViewModel.IsActiveTabWaveform)
                  or nameof(EditorGroupViewModel.IsActiveTabDraft)
                  or nameof(EditorGroupViewModel.IsActiveTabTerminal))
         {
+            if (e.PropertyName == nameof(EditorGroupViewModel.IsFloatingTabBar) && _groupVm?.IsFloatingTabBar != true)
+            {
+                CancelFloatingDockDrag();
+            }
+
             UpdateFloatingTabBarLayout();
         }
     }
 
     private void OnPaneSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout();
     private void OnFloatingDependencySizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout();
-
-    private void UpdateFloatingTabBarLayout()
-    {
-        if (_groupVm?.IsFloatingTabBar != true)
-        {
-            PaneTabBar.ClearValue(MarginProperty);
-            if (!double.IsPositiveInfinity(PaneTabBar.MaxWidth))
-            {
-                PaneTabBar.MaxWidth = double.PositiveInfinity;
-            }
-            if (PlotterControl.TopRightLegendInset != 0)
-            {
-                PlotterControl.TopRightLegendInset = 0;
-            }
-            return;
-        }
-
-        var isWaveform = _groupVm.IsActiveTabWaveform;
-        if (Bounds.Width > 0)
-        {
-            var nextMaxW = isWaveform
-                ? Math.Max(110.0, Math.Min(Bounds.Width - 28.0, Bounds.Width * 0.65))
-                : Math.Max(140.0, Math.Min(Bounds.Width - 36.0, Bounds.Width * 0.76));
-            if (double.IsInfinity(PaneTabBar.MaxWidth) || Math.Abs(PaneTabBar.MaxWidth - nextMaxW) >= 0.5)
-            {
-                PaneTabBar.MaxWidth = nextMaxW;
-            }
-        }
-
-        double top;
-        double right;
-        if (isWaveform)
-        {
-            // Place the 24px floating pill squarely inside SerialPlotterControl's 26px PadTop legend strip,
-            // dynamically below BOTH WaveformHeaderBar and multi-line WaveformCursorBar (zero button overlap).
-            var headerH = WaveformHeaderBar.Bounds.Height > 0 ? WaveformHeaderBar.Bounds.Height : 34.0;
-            var showCursorBar = _activeWaveform?.ShowCursorReadoutBar == true;
-            var cursorH = showCursorBar
-                ? (WaveformCursorBar.Bounds.Height > 0 ? WaveformCursorBar.Bounds.Height : 36.0)
-                : 0.0;
-            top = 1.0 + headerH + cursorH + 1.0;
-            right = 10.0;
-
-            var nextInset = _groupVm.ShowTabBar
-                ? (PaneTabBar.Bounds.Width > 0 ? PaneTabBar.Bounds.Width + 16.0 : 120.0)
-                : 0.0;
-            if (Math.Abs(PlotterControl.TopRightLegendInset - nextInset) >= 0.5)
-            {
-                PlotterControl.TopRightLegendInset = nextInset;
-            }
-        }
-        else if (_groupVm.IsActiveTabDraft)
-        {
-            top = 8.0;
-            right = 12.0;
-            if (PlotterControl.TopRightLegendInset != 0)
-            {
-                PlotterControl.TopRightLegendInset = 0;
-            }
-        }
-        else
-        {
-            // Dynamically clear FindBar and #1/#2 SplitChannel headers at any UI font size or DPI scaling.
-            var findH = _activeSession?.IsFindBarOpen == true
-                ? (FindBarHost.Bounds.Height > 0 ? FindBarHost.Bounds.Height : 40.0)
-                : 0.0;
-            var channelH = _activeSession?.ShowSplitChannels == true
-                ? (PrimaryChannelHeader.Bounds.Height > 0 ? PrimaryChannelHeader.Bounds.Height : 28.0)
-                : 0.0;
-            top = 1.0 + findH + channelH + 6.0;
-            right = 18.0;
-            if (PlotterControl.TopRightLegendInset != 0)
-            {
-                PlotterControl.TopRightLegendInset = 0;
-            }
-        }
-
-        if (Bounds.Height > 0)
-        {
-            top = Math.Min(top, Math.Max(6.0, Bounds.Height - 28.0));
-        }
-
-        var nextMargin = new Thickness(0, Math.Round(top), right, 0);
-        if (!PaneTabBar.Margin.Equals(nextMargin))
-        {
-            PaneTabBar.Margin = nextMargin;
-        }
-    }
 
     private void OnTerminalSelectionDraggingChanged(object? sender, bool isDragging) =>
         PaneTabBar.Classes.Set("selecting-ghost", isDragging);
@@ -362,6 +284,7 @@ public partial class EditorGroupView : UserControl
         }
 
         PaneTabBar.Classes.Set("selecting-ghost", false);
+        CancelFloatingDockDrag();
         _tabDragController.StopAnimation();
         ThemeService.ThemeUpdated -= OnThemeUpdated;
         if (_groupVm is not null)
@@ -469,6 +392,8 @@ public partial class EditorGroupView : UserControl
                 break;
             case nameof(SessionDocumentViewModel.IsFindBarOpen):
             case nameof(SessionDocumentViewModel.ShowSplitChannels):
+            case nameof(SessionDocumentViewModel.IsAtBottom):
+            case nameof(SessionDocumentViewModel.SelectionInspectorText):
                 UpdateFloatingTabBarLayout();
                 break;
         }
@@ -477,7 +402,10 @@ public partial class EditorGroupView : UserControl
     private void OnWaveformPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(WaveformDocumentViewModel.ShowCursorReadoutBar)
-            or nameof(WaveformDocumentViewModel.ShowCursors))
+            or nameof(WaveformDocumentViewModel.ShowCursors)
+            or nameof(WaveformDocumentViewModel.ShowChannelStatsBar)
+            or nameof(WaveformDocumentViewModel.ShowChannelPanel)
+            or nameof(WaveformDocumentViewModel.HasChannels))
         {
             UpdateFloatingTabBarLayout();
         }

@@ -20,6 +20,13 @@ public sealed class HighlightEngine
 
         public bool IsTripped => Volatile.Read(ref _timeoutCount) >= CircuitBreakerTimeoutLimit;
         public bool RecordTimeout() => Interlocked.Increment(ref _timeoutCount) == CircuitBreakerTimeoutLimit;
+        public void ResetTimeouts()
+        {
+            if (Volatile.Read(ref _timeoutCount) != 0)
+            {
+                Volatile.Write(ref _timeoutCount, 0);
+            }
+        }
     }
 
     private sealed record EngineSnapshot(bool IsEnabled, CompiledRule[] HighlightRules, CompiledRule[] FilterRules);
@@ -34,11 +41,20 @@ public sealed class HighlightEngine
         get => _snapshot.IsEnabled;
         set
         {
-            var cur = _snapshot;
-            if (cur.IsEnabled != value)
+            while (true)
             {
-                _snapshot = cur with { IsEnabled = value };
-                Interlocked.Increment(ref _version);
+                var cur = _snapshot;
+                if (cur.IsEnabled == value)
+                {
+                    return;
+                }
+
+                var updated = cur with { IsEnabled = value };
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _snapshot, updated, cur), cur))
+                {
+                    Interlocked.Increment(ref _version);
+                    return;
+                }
             }
         }
     }
@@ -228,8 +244,17 @@ public sealed class HighlightEngine
         isFilteredOut = false;
 
         var snap = _snapshot;
-        if (!snap.IsEnabled || string.IsNullOrEmpty(lineText))
+        if (!snap.IsEnabled)
         {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(lineText))
+        {
+            if (snap.FilterRules.Length > 0)
+            {
+                isFilteredOut = true;
+            }
             return;
         }
 
@@ -274,6 +299,7 @@ public sealed class HighlightEngine
                 try
                 {
                     var match = entry.CompiledRegex.Match(lineText);
+                    entry.ResetTimeouts();
                     if (!match.Success)
                     {
                         continue;
@@ -351,7 +377,9 @@ public sealed class HighlightEngine
 
             try
             {
-                return entry.CompiledRegex.IsMatch(lineText);
+                var matched = entry.CompiledRegex.IsMatch(lineText);
+                entry.ResetTimeouts();
+                return matched;
             }
             catch (RegexMatchTimeoutException)
             {

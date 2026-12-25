@@ -68,6 +68,14 @@ public static class LogPathDeriver
 
     internal static string WithPortTag(string path, string portTag, int attempt)
     {
+        if (path.EndsWith(".display.txt", StringComparison.OrdinalIgnoreCase))
+        {
+            var dispStem = path[..^".display.txt".Length];
+            return attempt == 1
+                ? $"{dispStem}-{portTag}.display.txt"
+                : $"{dispStem}-{portTag}-{attempt}.display.txt";
+        }
+
         var ext = Path.GetExtension(path);
         var stem = path[..^ext.Length];
         return attempt == 1 ? $"{stem}-{portTag}{ext}" : $"{stem}-{portTag}-{attempt}{ext}";

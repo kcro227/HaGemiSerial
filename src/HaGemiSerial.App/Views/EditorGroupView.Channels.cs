@@ -26,6 +26,7 @@ public partial class EditorGroupView
             TerminalControl.SetChannelRouteFilter(null, -1);
             Grid.SetRow(PrimaryChannelPane, 0);
             Grid.SetColumn(PrimaryChannelPane, 0);
+            UpdateFloatingTabBarLayout();
             return;
         }
 
@@ -75,8 +76,10 @@ public partial class EditorGroupView
             _channelSplitters.Add(splitter);
 
             var paneView = new ChannelRulePaneView();
-            paneView.Bind(session, session.ChannelPanes[i], i + 1);
+            var channelVm = session.ChannelPanes[i];
+            paneView.Bind(session, channelVm, i + 1);
             paneView.PaneTerminal.SelectionDraggingChanged += OnTerminalSelectionDraggingChanged;
+            channelVm.PropertyChanged += OnChannelPanePropertyChanged;
             Grid.SetRow(paneView, vertical ? gridIndex : 0);
             Grid.SetColumn(paneView, vertical ? 0 : gridIndex);
             SplitChannelsHost.Children.Add(paneView);
@@ -86,6 +89,15 @@ public partial class EditorGroupView
         SyncExtraChannelFlags();
         ApplyExtraChannelTheme();
         RefreshExtraChannelPanes();
+        UpdateFloatingTabBarLayout();
+    }
+
+    private void OnChannelPanePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ChannelPaneViewModel.IsAtBottom))
+        {
+            UpdateFloatingTabBarLayout();
+        }
     }
 
     private void ClearExtraChannelPanes()
@@ -93,6 +105,10 @@ public partial class EditorGroupView
         for (var i = 0; i < _channelPaneViews.Count; i++)
         {
             var view = _channelPaneViews[i];
+            if (view.DataContext is ChannelPaneViewModel channelVm)
+            {
+                channelVm.PropertyChanged -= OnChannelPanePropertyChanged;
+            }
             view.PaneTerminal.SelectionDraggingChanged -= OnTerminalSelectionDraggingChanged;
             view.Unbind();
             SplitChannelsHost.Children.Remove(view);

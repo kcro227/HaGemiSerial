@@ -440,9 +440,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
     }
     partial void OnSelectedAccentPresetChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
+    private static bool IsValidOrEmptyColorHex(string? value) =>
+        string.IsNullOrWhiteSpace(value) || Color.TryParse(value.Trim(), out _);
+
     partial void OnCustomAccentHexChanged(string value)
     {
-        if (_applyingThemePreset || _suppressNotifications) return;
+        if (_applyingThemePreset || _suppressNotifications || !IsValidOrEmptyColorHex(value)) return;
         if (SelectedAccentPreset != "Custom")
         {
             SelectedAccentPreset = "Custom";
@@ -453,16 +456,16 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         _saveSettings();
     }
 
-    partial void OnCustomDeepHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnCustomSidebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnCustomEditorHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnCustomTitlebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
-    partial void OnRxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
-    partial void OnTxColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
-    partial void OnSysColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
-    partial void OnTimestampColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
-    partial void OnRxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
-    partial void OnTxMarkColorHexChanged(string value) { if (!_suppressNotifications) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnCustomDeepHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTheme(); _saveSettings(); } }
+    partial void OnCustomSidebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTheme(); _saveSettings(); } }
+    partial void OnCustomEditorHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTheme(); _saveSettings(); } }
+    partial void OnCustomTitlebarHexChanged(string value) { if (!_applyingThemePreset && !_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTheme(); _saveSettings(); } }
+    partial void OnRxColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTxColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnSysColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTimestampColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnRxMarkColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
+    partial void OnTxMarkColorHexChanged(string value) { if (!_suppressNotifications && IsValidOrEmptyColorHex(value)) { _applyTerminalStyle(); _saveSettings(); } }
     partial void OnSelectedBackdropModeChanged(AppBackdropMode value) { if (!_applyingThemePreset && !_suppressNotifications) { _applyTheme(); _saveSettings(); } }
 
     partial void OnBackgroundImagePathChanged(string value)
@@ -801,7 +804,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
     {
         try
         {
-            var input = BackgroundImageLoader.CaptureBlurInput(src, crop, BackgroundImageBlurRadius);
+            using var input = BackgroundImageLoader.CaptureBlurInput(src, crop, BackgroundImageBlurRadius);
             var result = await Task.Run(input.Blur).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

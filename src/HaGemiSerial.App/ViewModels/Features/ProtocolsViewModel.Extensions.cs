@@ -154,6 +154,7 @@ public sealed partial class ProtocolsViewModel
         {
             var a = PayloadCodec.ParseHex(existing);
             var b = PayloadCodec.ParseHex(header);
+            if (a.Length == 0 || b.Length == 0) return false;
             return a.AsSpan().StartsWith(b) || b.AsSpan().StartsWith(a);
         }
         catch (FormatException) { return false; }

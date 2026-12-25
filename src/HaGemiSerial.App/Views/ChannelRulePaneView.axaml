@@ -20,7 +20,7 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="TextBox.channel-pattern.error">
-      <Setter Property="BorderBrush" Value="#F14C4C" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Failure}" />
     </Style>
     <Style Selector="Button.channel-chip">
       <Setter Property="Height" Value="20" />
@@ -87,10 +87,10 @@
                           <TextBox Grid.Column="1" Classes="channel-pattern" Classes.error="{Binding HasError}"
                                    Text="{Binding Pattern}"
                                    PlaceholderText="{DynamicResource Loc.Channels.PatternPlaceholder}" />
-                          <ToggleButton Grid.Column="2" Height="20" MinWidth="24" Padding="4,0" FontSize="10"
+                          <ToggleButton Grid.Column="2" Classes="chip-toggle" MinWidth="24"
                                         IsChecked="{Binding IsRegex}" Content=".*"
                                         ToolTip.Tip="{DynamicResource Loc.Channels.RegexTip}" />
-                          <ToggleButton Grid.Column="3" Height="20" MinWidth="24" Padding="4,0" FontSize="10"
+                          <ToggleButton Grid.Column="3" Classes="chip-toggle" MinWidth="24"
                                         IsChecked="{Binding CaseSensitive}" Content="Aa"
                                         ToolTip.Tip="{DynamicResource Loc.Channels.CaseTip}" />
                           <Button Grid.Column="4" Classes="ghost" Width="20" Height="20" Padding="0"
@@ -100,7 +100,7 @@
                           </Button>
                         </Grid>
                         <TextBlock Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
-                                   FontSize="10" Foreground="#F14C4C" TextWrapping="Wrap" Margin="24,0,0,0" />
+                                   FontSize="10" Foreground="{DynamicResource Brush.Failure}" TextWrapping="Wrap" Margin="24,0,0,0" />
                       </StackPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

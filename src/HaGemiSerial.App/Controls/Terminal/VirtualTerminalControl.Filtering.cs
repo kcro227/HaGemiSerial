@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using HaGemiSerial.Core.Buffers;
 using HaGemiSerial.Core.Formatting;
@@ -12,8 +13,8 @@ namespace HaGemiSerial.App.Controls;
 public sealed partial class VirtualTerminalControl
 {
     private const int MaxFilterScanPerPass = 65_536;
-    private static readonly long FilterSoftBudgetTicks = Stopwatch.Frequency * 8 / 1000;
-    private static readonly long FilterHardBudgetTicks = Stopwatch.Frequency * 25 / 1000;
+    private static readonly long FilterSoftBudgetTicks = Stopwatch.Frequency * 4 / 1000;
+    private static readonly long FilterHardBudgetTicks = Stopwatch.Frequency * 8 / 1000;
 
     private readonly record struct FilterCacheKey(
         long RulesVersion,
@@ -43,6 +44,7 @@ public sealed partial class VirtualTerminalControl
     private long _filterScannedFirstSeq;
     private long _filterScannedNextSeq;
     private bool _viewportSyncQueued;
+    private bool _filterContinuationQueued;
 
     internal int RenderedRowCount => _renderedRows.Count;
     internal ChannelRuleRouter? ChannelRouter => _channelRouter;
@@ -96,7 +98,40 @@ public sealed partial class VirtualTerminalControl
         Dispatcher.UIThread.Post(() =>
         {
             _viewportSyncQueued = false;
-            RaiseViewportChanged();
+            if (IsRowFilteringActive)
+            {
+                RaiseViewportChanged(_filteredSeqs.Count, GetVisibleLineCount());
+            }
+            else
+            {
+                RaiseViewportChanged();
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void QueueFilterContinuation()
+    {
+        if (_filterContinuationQueued || TopLevel.GetTopLevel(this) is null) return;
+        _filterContinuationQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _filterContinuationQueued = false;
+            if (!IsRowFilteringActive || _ringBuffer is null || _filterScanComplete || TopLevel.GetTopLevel(this) is null)
+            {
+                return;
+            }
+
+            var prevCount = _filteredSeqs.Count;
+            SyncFilterIndex(0);
+            if (_filteredSeqs.Count != prevCount)
+            {
+                var visible = GetVisibleLineCount();
+                var maxOffset = Math.Max(0, _filteredSeqs.Count - visible);
+                if (_autoScroll) _scrollOffsetRow = maxOffset;
+                else if (_scrollOffsetRow > maxOffset) _scrollOffsetRow = maxOffset;
+                RaiseViewportChanged(_filteredSeqs.Count, visible);
+                InvalidateVisual();
+            }
         }, DispatcherPriority.Background);
     }
 
@@ -279,6 +314,10 @@ public sealed partial class VirtualTerminalControl
         }
 
         _filterScanComplete = _filterScannedFirstSeq <= rangeFirstSeq;
+        if (!_filterScanComplete)
+        {
+            QueueFilterContinuation();
+        }
         return (displayFirstSeq, stats.FirstSequenceId, stats.LastSequenceId);
     }
 
@@ -339,8 +378,8 @@ public sealed partial class VirtualTerminalControl
 
             if (canUseCache)
             {
-                var mask = router.EvaluatePaneMask(channelBody);
-                router.StoreCachedRoute(_ringBuffer, clearVer, sequenceId, _isHexMode, _enableAnsiColors, _encodingName, (byte)chRecord.Direction, mask);
+                var mask = router.EvaluatePaneMask(channelBody, out var routerVer);
+                router.StoreCachedRoute(_ringBuffer, clearVer, sequenceId, _isHexMode, _enableAnsiColors, _encodingName, (byte)chRecord.Direction, mask, routerVer);
                 return _channelPaneIndex == 0
                     ? mask == 0
                     : ((mask >> (_channelPaneIndex - 1)) & 1UL) != 0;

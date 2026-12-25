@@ -9,58 +9,85 @@
         <ResourceInclude Source="avares://HaGemiSerial.App/Localization/zh-CN.axaml" />
       </ResourceDictionary.MergedDictionaries>
 
-      <!-- VS Code Dark+ / FeiyuSerial Default Tokens (updated live by ThemeService) -->
-      <SolidColorBrush x:Key="Brush.BgCanvasBase" Color="#181818" />
-      <SolidColorBrush x:Key="Brush.BgDeep" Color="#181818" />
-      <SolidColorBrush x:Key="Brush.BgApp" Color="#181818" />
-      <SolidColorBrush x:Key="Brush.BgTitlebar" Color="#3C3C3C" />
-      <SolidColorBrush x:Key="Brush.BgActivity" Color="#333333" />
-      <SolidColorBrush x:Key="Brush.BgSidebar" Color="#252526" />
-      <SolidColorBrush x:Key="Brush.BgPanel" Color="#252526" />
-      <SolidColorBrush x:Key="Brush.BgPanelElevated" Color="#2D2D30" />
-      <SolidColorBrush x:Key="Brush.BgEditor" Color="#1E1E1E" />
-      <SolidColorBrush x:Key="Brush.BgTerminal" Color="#1E1E1E" />
-      <SolidColorBrush x:Key="Brush.BgStatus" Color="#181818" />
-      <SolidColorBrush x:Key="Brush.BgCardDark" Color="#181818" />
-      <SolidColorBrush x:Key="Brush.BgInput" Color="#3C3C3C" />
-      <SolidColorBrush x:Key="Brush.BgHover" Color="#2A2D2E" />
-      <SolidColorBrush x:Key="Brush.BgActiveRow" Color="#37373D" />
-      <SolidColorBrush x:Key="Brush.OverlayChip" Color="#38000000" />
-      <SolidColorBrush x:Key="Brush.OverlayChip2" Color="#40000000" />
-      <SolidColorBrush x:Key="Brush.Hover" Color="#10FFFFFF" />
-      <SolidColorBrush x:Key="Brush.HoverStrong" Color="#1AFFFFFF" />
-      <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#2D2D2D" />
-      <SolidColorBrush x:Key="Brush.BorderStrong" Color="#454545" />
-      <SolidColorBrush x:Key="Brush.GlassRim" Color="#22FFFFFF" />
+      <!-- Precision Instrument Studio (Signal Dark default tokens, updated live by ThemeService) -->
+      <SolidColorBrush x:Key="Brush.BgCanvasBase" Color="#0D131D" />
+      <SolidColorBrush x:Key="Brush.BgDeep" Color="#0D131D" />
+      <SolidColorBrush x:Key="Brush.BgApp" Color="#0D131D" />
+      <SolidColorBrush x:Key="Brush.BgTitlebar" Color="#161E2B" />
+      <SolidColorBrush x:Key="Brush.BgActivity" Color="#17202E" />
+      <SolidColorBrush x:Key="Brush.BgSidebar" Color="#17202E" />
+      <SolidColorBrush x:Key="Brush.BgPanel" Color="#17202E" />
+      <SolidColorBrush x:Key="Brush.BgPanelElevated" Color="#1E2839" />
+      <SolidColorBrush x:Key="Brush.BgEditor" Color="#121925" />
+      <SolidColorBrush x:Key="Brush.BgTerminal" Color="#121925" />
+      <SolidColorBrush x:Key="Brush.BgStatus" Color="#101722" />
+      <SolidColorBrush x:Key="Brush.BgCardDark" Color="#1A2434" />
+      <SolidColorBrush x:Key="Brush.BgInput" Color="#222E42" />
+      <SolidColorBrush x:Key="Brush.BgHover" Color="#1AFFFFFF" />
+      <SolidColorBrush x:Key="Brush.BgActiveRow" Color="#2E4E92F8" />
+      <SolidColorBrush x:Key="Brush.OverlayChip" Color="#3409101A" />
+      <SolidColorBrush x:Key="Brush.OverlayChip2" Color="#4809101A" />
+      <SolidColorBrush x:Key="Brush.SurfaceInset" Color="#26060B12" />
+      <SolidColorBrush x:Key="Brush.ModalBackdrop" Color="#6B050912" />
+      <SolidColorBrush x:Key="Brush.Hover" Color="#12FFFFFF" />
+      <SolidColorBrush x:Key="Brush.HoverStrong" Color="#1EFFFFFF" />
+      <SolidColorBrush x:Key="Brush.BorderSubtle" Color="#243145" />
+      <SolidColorBrush x:Key="Brush.BorderStrong" Color="#354762" />
+      <SolidColorBrush x:Key="Brush.ControlBorder" Color="#4B6080" />
+      <SolidColorBrush x:Key="Brush.GlassRim" Color="#293A52" />
       <CornerRadius x:Key="Radius.Pane">8</CornerRadius>
       <CornerRadius x:Key="Radius.Draft">10</CornerRadius>
       <BoxShadows x:Key="Shadow.Draft">0 0 0 0 Transparent</BoxShadows>
-      <SolidColorBrush x:Key="Brush.GlassAccent" Color="#0E639C" />
-      <SolidColorBrush x:Key="Brush.FrameTop" Color="#4A4A4A" />
-      <SolidColorBrush x:Key="Brush.FrameLeft" Color="#414141" />
-      <SolidColorBrush x:Key="Brush.FrameRight" Color="#282828" />
-      <SolidColorBrush x:Key="Brush.FrameBottom" Color="#282828" />
-      <SolidColorBrush x:Key="Brush.TextPrimary" Color="#E7E7E7" />
-      <SolidColorBrush x:Key="Brush.TextNormal" Color="#CCCCCC" />
-      <SolidColorBrush x:Key="Brush.TextSecondary" Color="#BBBBBB" />
-      <SolidColorBrush x:Key="Brush.TextMuted" Color="#8F8F8F" />
-      <SolidColorBrush x:Key="Brush.Receive" Color="#5CDBBE" />
-      <SolidColorBrush x:Key="Brush.Transmit" Color="#82B8FF" />
-      <SolidColorBrush x:Key="Brush.Failure" Color="#FF9595" />
-      <SolidColorBrush x:Key="Brush.Accent" Color="#0E639C" />
-      <SolidColorBrush x:Key="Brush.AccentSoft" Color="#2C007ACC" />
-      <SolidColorBrush x:Key="Brush.AccentHover" Color="#1177BB" />
-      <SolidColorBrush x:Key="Brush.AccentPressed" Color="#094771" />
-      <SolidColorBrush x:Key="Brush.ButtonHover" Color="#4A4A4F" />
-      <SolidColorBrush x:Key="Brush.ButtonPressed" Color="#2E4A66" />
-      <SolidColorBrush x:Key="Brush.Focus" Color="#007ACC" />
-      <SolidColorBrush x:Key="Brush.Caret" Color="#7CD4FF" />
-      <SolidColorBrush x:Key="Brush.Selection" Color="#6C007ACC" />
-      <SolidColorBrush x:Key="Brush.ScrollThumb" Color="#44FFFFFF" />
-      <SolidColorBrush x:Key="Brush.ScrollThumbHover" Color="#80FFFFFF" />
-      <SolidColorBrush x:Key="Brush.ScrollThumbPressed" Color="#D7007ACC" />
-      <SolidColorBrush x:Key="Brush.ScrollTrackHover" Color="#10FFFFFF" />
+      <SolidColorBrush x:Key="Brush.GlassAccent" Color="#2D6AE0" />
+      <SolidColorBrush x:Key="Brush.FrameTop" Color="#354762" />
+      <SolidColorBrush x:Key="Brush.FrameLeft" Color="#29384F" />
+      <SolidColorBrush x:Key="Brush.FrameRight" Color="#1F2B3E" />
+      <SolidColorBrush x:Key="Brush.FrameBottom" Color="#1F2B3E" />
+      <SolidColorBrush x:Key="Brush.TextPrimary" Color="#EDF2FA" />
+      <SolidColorBrush x:Key="Brush.TextNormal" Color="#CBD5E4" />
+      <SolidColorBrush x:Key="Brush.TextSecondary" Color="#B0BED2" />
+      <SolidColorBrush x:Key="Brush.TextMuted" Color="#8E9FB8" />
+      <SolidColorBrush x:Key="Brush.Receive" Color="#45D9B5" />
+      <SolidColorBrush x:Key="Brush.Transmit" Color="#7CB6FF" />
+      <SolidColorBrush x:Key="Brush.Failure" Color="#F87171" />
+      <SolidColorBrush x:Key="Brush.FailureSoft" Color="#22F87171" />
+      <SolidColorBrush x:Key="Brush.FailureBorder" Color="#5CF87171" />
+      <SolidColorBrush x:Key="Brush.FailureHover" Color="#34F87171" />
+      <SolidColorBrush x:Key="Brush.Success" Color="#3FD48F" />
+      <SolidColorBrush x:Key="Brush.SuccessSoft" Color="#1F3FD48F" />
+      <SolidColorBrush x:Key="Brush.SuccessBorder" Color="#593FD48F" />
+      <SolidColorBrush x:Key="Brush.SuccessHover" Color="#2E3FD48F" />
+      <SolidColorBrush x:Key="Brush.Warning" Color="#F0B429" />
+      <SolidColorBrush x:Key="Brush.WarningSoft" Color="#22F0B429" />
+      <SolidColorBrush x:Key="Brush.WarningBorder" Color="#5CF0B429" />
+      <SolidColorBrush x:Key="Brush.WarningHover" Color="#34F0B429" />
+      <SolidColorBrush x:Key="Brush.StatusIdle" Color="#6E7B8F" />
+      <SolidColorBrush x:Key="Brush.Danger" Color="#D63E4B" />
+      <SolidColorBrush x:Key="Brush.DangerHover" Color="#E64B58" />
+      <SolidColorBrush x:Key="Brush.DangerPressed" Color="#B02C38" />
+      <SolidColorBrush x:Key="Brush.DangerBorder" Color="#F06874" />
+      <SolidColorBrush x:Key="Brush.Positive" Color="#1D8F5A" />
+      <SolidColorBrush x:Key="Brush.PositiveHover" Color="#24A86B" />
+      <SolidColorBrush x:Key="Brush.PositivePressed" Color="#157045" />
+      <SolidColorBrush x:Key="Brush.PositiveBorder" Color="#3EC484" />
+      <SolidColorBrush x:Key="Brush.Accent" Color="#2D6AE0" />
+      <SolidColorBrush x:Key="Brush.AccentSoft" Color="#2B6AA8FF" />
+      <SolidColorBrush x:Key="Brush.AccentHover" Color="#3E7BF2" />
+      <SolidColorBrush x:Key="Brush.AccentPressed" Color="#2052B5" />
+      <SolidColorBrush x:Key="Brush.ButtonHover" Color="#2C3B54" />
+      <SolidColorBrush x:Key="Brush.ButtonPressed" Color="#243B61" />
+      <SolidColorBrush x:Key="Brush.Focus" Color="#6AA8FF" />
+      <SolidColorBrush x:Key="Brush.Caret" Color="#8DC4FF" />
+      <SolidColorBrush x:Key="Brush.Selection" Color="#662D6AE0" />
+      <SolidColorBrush x:Key="Brush.ScrollThumb" Color="#40FFFFFF" />
+      <SolidColorBrush x:Key="Brush.ScrollThumbHover" Color="#78FFFFFF" />
+      <SolidColorBrush x:Key="Brush.ScrollThumbPressed" Color="#D06AA8FF" />
+      <SolidColorBrush x:Key="Brush.ScrollTrackHover" Color="#0EFFFFFF" />
       <BoxShadows x:Key="Shadow.Sidebar">0 8 24 0 #38000000</BoxShadows>
+      <BoxShadows x:Key="Shadow.Popover">0 10 28 0 #64000000, 0 2 8 0 #36000000</BoxShadows>
+      <BoxShadows x:Key="Shadow.Floating">0 6 18 0 #50000000, 0 1 4 0 #2C000000</BoxShadows>
+      <BoxShadows x:Key="Shadow.Toast">0 8 24 0 #58000000</BoxShadows>
+      <BoxShadows x:Key="Shadow.Palette">0 18 48 0 #74000000, 0 2 10 0 #3A000000</BoxShadows>
       <FontFamily x:Key="Font.Ui">Segoe UI, Microsoft YaHei UI, Inter</FontFamily>
       <FontFamily x:Key="Font.Terminal">avares://HaGemiSerial.App/Assets/Fonts/JetBrainsMono#JetBrains Mono, Cascadia Mono, Consolas, Courier New</FontFamily>
     </ResourceDictionary>

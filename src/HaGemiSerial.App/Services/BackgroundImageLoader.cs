@@ -37,7 +37,18 @@ public static class BackgroundImageLoader
             var skiaBitmap = Bitmap.DecodeToWidth(stream, maxDimension);
             if (skiaBitmap is not null && skiaBitmap.PixelSize.Width > 0 && skiaBitmap.PixelSize.Height > 0)
             {
-                return skiaBitmap;
+                // Constrain tall portrait images whose height still exceeds maxDimension
+                if (skiaBitmap.PixelSize.Height > maxDimension && stream.CanSeek)
+                {
+                    skiaBitmap.Dispose();
+                    stream.Position = 0;
+                    skiaBitmap = Bitmap.DecodeToHeight(stream, maxDimension);
+                }
+
+                if (skiaBitmap is not null && skiaBitmap.PixelSize.Width > 0 && skiaBitmap.PixelSize.Height > 0)
+                {
+                    return skiaBitmap;
+                }
             }
 
             skiaBitmap?.Dispose();
@@ -63,10 +74,12 @@ public static class BackgroundImageLoader
         return null;
     }
 
-    public static Bitmap? TryCreateBlurredBitmap(Bitmap source, PixelRect cropRect, double blurRadius) =>
-        blurRadius > 0 && cropRect.Width > 0 && cropRect.Height > 0
-            ? CaptureBlurInput(source, cropRect, blurRadius).Blur().ToBitmap()
-            : null;
+    public static Bitmap? TryCreateBlurredBitmap(Bitmap source, PixelRect cropRect, double blurRadius)
+    {
+        if (blurRadius <= 0 || cropRect.Width <= 0 || cropRect.Height <= 0) return null;
+        using var input = CaptureBlurInput(source, cropRect, blurRadius);
+        return input.Blur().ToBitmap();
+    }
 
     // Snapshot only the crop while the UI owns the source. Workers never touch a live
     // Avalonia bitmap, so switching images and closing the window need no join or lock.
@@ -98,10 +111,14 @@ public static class BackgroundImageLoader
         }
     }
 
-    internal sealed class BlurInput(byte[] pixels, PixelSize size, double radius, PixelFormat format)
+    internal sealed class BlurInput(byte[] pixels, PixelSize size, double radius, PixelFormat format) : IDisposable
     {
+        private byte[]? _pixels = pixels;
+
         public BlurredPixels Blur()
         {
+            var srcPixels = Interlocked.Exchange(ref _pixels, null)
+                ?? throw new ObjectDisposedException(nameof(BlurInput));
             byte[]? scratch = null;
             try
             {
@@ -115,7 +132,7 @@ public static class BackgroundImageLoader
                     for (var x = 0; x < width; x++)
                     {
                         var sx = (int)((x + 0.5) * size.Width / width);
-                        pixels.AsSpan((sy * size.Width + sx) * 4, 4).CopyTo(output.AsSpan((y * width + x) * 4));
+                        srcPixels.AsSpan((sy * size.Width + sx) * 4, 4).CopyTo(output.AsSpan((y * width + x) * 4));
                     }
                 }
 
@@ -130,8 +147,17 @@ public static class BackgroundImageLoader
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(pixels);
+                ArrayPool<byte>.Shared.Return(srcPixels);
                 if (scratch is not null) ArrayPool<byte>.Shared.Return(scratch);
+            }
+        }
+
+        public void Dispose()
+        {
+            var buf = Interlocked.Exchange(ref _pixels, null);
+            if (buf is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buf);
             }
         }
     }

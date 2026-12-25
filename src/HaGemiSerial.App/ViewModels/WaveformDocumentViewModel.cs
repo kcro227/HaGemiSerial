@@ -150,6 +150,9 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
     private bool Accepts(string sessionId) => !_paused && !_disposed &&
         (_targetSessionId == WaveformDataSourceOption.AllSessionsId || _targetSessionId == sessionId);
 
+    [ThreadStatic]
+    private static List<(string Name, double Value)>? t_extractScratch;
+
     internal void ProcessRxFrame(string sessionId, ReadOnlySpan<byte> frame)
     {
         long generation;
@@ -161,11 +164,12 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
             snapshot = ExtractorEngine.Capture();
         }
 
-        var batch = snapshot.ExtractBatch(frame);
-        if (batch.Count == 0) return;
+        var scratch = t_extractScratch ??= new List<(string Name, double Value)>(8);
+        snapshot.ExtractBatchInto(frame, scratch);
+        if (scratch.Count == 0) return;
         lock (_ingress)
         {
-            if (generation == _generation) PlotData.FeedBatch(batch, DateTimeOffset.UtcNow);
+            if (generation == _generation) PlotData.FeedBatch(scratch, DateTimeOffset.UtcNow);
         }
     }
 
@@ -209,6 +213,16 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
     private long _lastDispatchedPlotVersion = -1;
     private long _lastStatsPlotVersion = -1;
     internal bool HasPendingRenderData => PlotData.Version != _lastDispatchedPlotVersion;
+    internal bool HasPendingStatsData => PlotData.Version != _lastStatsPlotVersion || Channels.Count != PlotData.ChannelCount;
+
+    partial void OnShowChannelPanelChanged(bool value)
+    {
+        if (value)
+        {
+            _lastStatsPlotVersion = -1;
+            RefreshStatsTick();
+        }
+    }
 
     public void RefreshPlotFrame()
     {
@@ -264,10 +278,12 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
             Channels.RemoveAt(Channels.Count - 1);
         }
 
+        var formatStats = ShowChannelPanel;
         for (var i = 0; i < count; i++)
         {
             var stat = _statsScratch[i];
-            if (i >= Channels.Count)
+            var created = i >= Channels.Count;
+            if (created)
             {
                 Channels.Add(new WaveformChannelStatItem());
             }
@@ -277,12 +293,15 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
             item.Name = stat.Name;
             item.ColorBrush = SerialPlotterControl.GetChannelBrush(stat.ChannelIndex, IsDarkTheme);
             item.SampleCount = stat.SampleCount;
-            item.LatestText = FormatStatNumber(stat.Latest);
-            item.MinText = FormatCompactStatNumber(stat.Min);
-            item.MaxText = FormatCompactStatNumber(stat.Max);
-            item.AvgText = FormatCompactStatNumber(stat.Average);
-            item.VppText = FormatCompactStatNumber(stat.PeakToPeak);
-            item.RateText = FormatRate(stat.SampleRateHz);
+            if (formatStats || created)
+            {
+                item.LatestText = FormatStatNumber(stat.Latest);
+                item.MinText = FormatCompactStatNumber(stat.Min);
+                item.MaxText = FormatCompactStatNumber(stat.Max);
+                item.AvgText = FormatCompactStatNumber(stat.Average);
+                item.VppText = FormatCompactStatNumber(stat.PeakToPeak);
+                item.RateText = FormatRate(stat.SampleRateHz);
+            }
         }
 
         RecomputeHiddenChannelMask(refreshPlot: false);
@@ -527,6 +546,7 @@ public sealed partial class WaveformDocumentViewModel : WorkspaceDocumentViewMod
         IsZoomed = false;
         IsAutoFollow = true;
         Channels.Clear();
+        _hiddenChannelNames.Clear();
         CursorDeltas.Clear();
         HasChannels = false;
         HasCursorReadout = false;

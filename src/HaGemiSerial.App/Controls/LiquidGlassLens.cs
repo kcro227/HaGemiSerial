@@ -136,10 +136,20 @@ public sealed class LiquidGlassLens : Control
         base.OnPropertyChanged(change);
         if (change.Property == IsVisibleProperty)
         {
-            if (IsVisible) EnsureResources();
+            if (IsVisible)
+            {
+                EnsureResources();
+                SyncBackdropSources();
+            }
+            else if (_sample is not null && _frost is not null)
+            {
+                // Release backdrop bitmap references when switching away from LiquidGlass
+                _sample.Source = null;
+                _frost.Source = null;
+            }
             if (VisualRoot is not null) UpdateHost();
         }
-        else if (change.Property == BackdropProperty && (IsVisible || _sample is not null))
+        else if (change.Property == BackdropProperty && IsVisible)
         {
             EnsureResources();
             SyncBackdropSources();
@@ -170,6 +180,11 @@ public sealed class LiquidGlassLens : Control
         _host.PointerExited -= EndHighlight;
         _host = null;
         _pointer = null;
+        if (!IsVisible && _sample is not null && _frost is not null)
+        {
+            _sample.Source = null;
+            _frost.Source = null;
+        }
     }
 
     private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) => InvalidateVisual();

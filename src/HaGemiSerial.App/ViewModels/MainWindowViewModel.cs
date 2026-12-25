@@ -63,6 +63,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private bool _isApplyingSettings;
     private int _uiShutdownDone;
     private SessionDocumentViewModel[]? _sessionsToDispose;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Task, byte> _pendingTabDisposals = new();
+    private readonly Lock _bgSaveLock = new();
+    private AppSettings? _pendingBgSaveSnapshot;
+    private Task? _bgSaveTask;
 
     private static readonly string ApplicationVersion =
         typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
@@ -134,7 +138,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 _services.ProtocolParser,
                 Protocols.OnParsedFrameReceived,
                 () => _plotExtractorEngine.HasAutoRule,
-                RouteProtocolFieldToWaveforms),
+                RouteProtocolFieldToWaveforms,
+                hasWaveformConsumers: () => Volatile.Read(ref _waveformSnapshot).Length > 0),
             new PlotterTextFrameProcessor(_plotExtractorEngine, RouteWaveformFrame),
             new AutoResponderFrameProcessor(_services.AutoResponder),
         };
@@ -156,6 +161,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _versionBadge = $"v{ApplicationVersion}";
         _isFocusMode = _settings.IsFocusMode;
         _useFloatingTabs = _settings.UseFloatingTabs;
+        _defaultFloatingTabDock = _settings.FloatingTabDock;
 
         Appearance.LoadFrom(_settings, initializeFonts: true, deferBackgroundImage: deferBackgroundImage);
         Display.LoadFrom(_settings);
@@ -360,6 +366,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _isVerticalSplit;
     [ObservableProperty] private bool _isFocusMode;
     [ObservableProperty] private bool _useFloatingTabs = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FloatingTabDockIndex))] private FloatingTabDockPosition _defaultFloatingTabDock = FloatingTabDockPosition.TopRight;
     [ObservableProperty] private bool _isWindowMaximized;
 
     // Sidebar Accordion States
@@ -651,7 +658,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     partial void OnSidebarWidthChanged(double value)
     {
-        if (_applyingAdaptiveSidebarWidth) return;
+        if (_applyingAdaptiveSidebarWidth || _isApplyingSettings) return;
         if (_resizingSidebar) _sidebarWidthChanged = true;
         else PersistSidebarWidth(value);
     }
@@ -1003,7 +1010,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [RelayCommand]
     public void SaveAllSettings()
     {
-        if (!TrySaveSettings())
+        if (!TrySaveSettings(synchronous: true))
         {
             ShowToast(Appearance.SettingsStatusMessage, ToastKind.Error);
             return;
@@ -1122,6 +1129,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             IsTxPaneHidden = imported.IsTxPaneHidden;
             IsFocusMode = imported.IsFocusMode;
             UseFloatingTabs = imported.UseFloatingTabs;
+            DefaultFloatingTabDock = imported.FloatingTabDock;
+            for (var i = 0; i < EditorGroups.Count; i++)
+            {
+                EditorGroups[i].ApplyFloatingTabDockSilently(imported.FloatingTabDock);
+            }
             _savedWindowWidth = Math.Clamp(imported.WindowWidth, 720.0, 3840.0);
             _savedWindowHeight = Math.Clamp(imported.WindowHeight, 480.0, 2160.0);
             _savedWindowMaximized = imported.IsWindowMaximized;
@@ -1167,7 +1179,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         Highlights.ApplyToEngine();
         ApplyAndNotifyTheme();
         RefreshAvailablePorts();
-        if (saveAfter && !TrySaveSettings()) throw new IOException(Appearance.SettingsStatusMessage);
+        if (saveAfter && !TrySaveSettings(synchronous: true)) throw new IOException(Appearance.SettingsStatusMessage);
     }
 
     private void RegisterBuiltInPaletteCommands()
@@ -1188,6 +1200,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
             new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
             new("视图：切换悬浮标签 / 经典标签栏 (Toggle Floating Tabs)", "", () => UseFloatingTabs = !UseFloatingTabs),
+            new("视图：切换当前分栏悬浮标签停靠位置 (Cycle Floating Tab Dock)", "", () => { if (UseFloatingTabs) _focusedGroup.CycleFloatingTabDock(); }),
             new("协议解析与自动应答 (Protocols & Auto Reply)", "", () => SelectActivity(nameof(SidebarActivity.Protocols))),
             new("插件：打开插件管理 (Plugins)", "", OpenPlugins),
             new("扩展：打开扩展视图 (Extensions)", "", OpenExtension),
@@ -1246,9 +1259,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private bool HasActiveStatsWork()
     {
-        if (Waveforms.Count > 0 || Protocols.HasPendingParsedFields || HasAnyDirtyRenderData())
+        if (Protocols.HasPendingParsedFields || HasAnyDirtyRenderData())
         {
             return true;
+        }
+
+        for (var i = 0; i < Waveforms.Count; i++)
+        {
+            if (Waveforms[i].HasPendingStatsData)
+            {
+                return true;
+            }
         }
 
         for (var i = 0; i < Sessions.Count; i++)
@@ -1600,9 +1621,71 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ThemeService.NotifyThemeUpdated();
     }
 
-    private void SaveSettingsQuietly() => TrySaveSettings();
+    private void SaveSettingsQuietly() => TrySaveSettings(synchronous: !_hostWindowOpen || Volatile.Read(ref _uiShutdownDone) != 0);
 
-    private bool TrySaveSettings()
+    private void EnqueueBackgroundSettingsSave(AppSettings snapshot)
+    {
+        using (_bgSaveLock.EnterScope())
+        {
+            _pendingBgSaveSnapshot = snapshot;
+            if (_bgSaveTask is not null && !_bgSaveTask.IsCompleted)
+            {
+                return;
+            }
+
+            _bgSaveTask = Task.Run(DrainBackgroundSettingsSaves);
+        }
+    }
+
+    private void DrainBackgroundSettingsSaves()
+    {
+        while (true)
+        {
+            AppSettings? next;
+            using (_bgSaveLock.EnterScope())
+            {
+                next = _pendingBgSaveSnapshot;
+                _pendingBgSaveSnapshot = null;
+                if (next is null)
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                _services.ConfigStore.Save(next);
+            }
+            catch (Exception error)
+            {
+                if (Volatile.Read(ref _uiShutdownDone) == 0)
+                {
+                    var msg = (LocalizationService.IsChinese ? "保存失败：" : "Save failed: ") + error.Message;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (Volatile.Read(ref _uiShutdownDone) == 0) Appearance.SettingsStatusMessage = msg;
+                    });
+                }
+            }
+        }
+    }
+
+    private void WaitPendingBackgroundSave()
+    {
+        Task? pending;
+        using (_bgSaveLock.EnterScope())
+        {
+            _pendingBgSaveSnapshot = null;
+            pending = _bgSaveTask;
+        }
+
+        if (pending is not null && !pending.IsCompleted)
+        {
+            try { pending.Wait(TimeSpan.FromSeconds(2)); } catch { /* best-effort flush */ }
+        }
+    }
+
+    private bool TrySaveSettings(bool synchronous = false)
     {
         if (_isApplyingSettings) return false;
         try
@@ -1614,7 +1697,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             var defaults = preserveWorkspace ? null : ActiveSession ?? _idleDraft;
             var updated = Appearance.ApplyTo(_settings);
             updated = Display.ApplyTo(updated);
-            _settings = updated with
+            var snapshot = updated with
             {
                 LeftDrawerWidth = SidebarWidth,
                 Workspace = preserveWorkspace ? _settings.Workspace : CapturePane(RootSplitNode),
@@ -1632,6 +1715,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 IsWindowMaximized = _savedWindowMaximized,
                 IsFocusMode = IsFocusMode,
                 UseFloatingTabs = UseFloatingTabs,
+                FloatingTabDock = DefaultFloatingTabDock,
                 DefaultPortSettings = defaults?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
                 DefaultFramingOptions = defaults?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
                 Recording = defaults?.BuildRecordingOptions() ?? _settings.Recording,
@@ -1644,8 +1728,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 AutoReplyRules = Protocols.ExportAutoReplyModels(),
                 SendHistory = [.. SendHistory],
             };
+            _settings = snapshot;
 
-            _services.ConfigStore.Save(_settings);
+            if (synchronous)
+            {
+                WaitPendingBackgroundSave();
+                _services.ConfigStore.Save(snapshot);
+            }
+            else
+            {
+                EnqueueBackgroundSettingsSave(snapshot);
+            }
+
             return true;
         }
         catch (Exception error)
@@ -1691,6 +1785,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         {
             activeWf.PropertyChanged -= OnActiveWaveformPropertyChanged;
         }
+
+        // Persist final settings BEFORE disposing child ViewModels (Waveforms/Appearance/PlotExtractor)
+        TrySaveSettings(synchronous: true);
+
         Volatile.Write(ref _waveformSnapshot, []);
         foreach (var wf in Waveforms.ToArray())
         {
@@ -1700,7 +1798,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         QuickCommandsPanel.Dispose();
         PlotExtractorPanel.Dispose();
         _services.ToastService.Dispose();
-        SaveSettingsQuietly();
 
         var snapshot = Sessions.ToArray();
         foreach (var s in snapshot)
@@ -1730,9 +1827,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             {
                 ShutdownUiOnMainThread();
             }
-            else
+            else if (Interlocked.Exchange(ref _uiShutdownDone, 1) == 0)
             {
                 _renderLoopRunning = false;
+                _hostWindowOpen = false;
                 if (_services.HotPlugMonitor is not null && _hotPlugDeviceChangedHandler is not null)
                 {
                     _services.HotPlugMonitor.DeviceChanged -= _hotPlugDeviceChangedHandler;
@@ -1746,16 +1844,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 {
                     activeWf.PropertyChanged -= OnActiveWaveformPropertyChanged;
                 }
+
+                TrySaveSettings(synchronous: true);
+
                 Volatile.Write(ref _waveformSnapshot, []);
                 foreach (var wf in Waveforms.ToArray())
                 {
                     wf.Dispose();
                 }
-                Appearance.Dispose();
                 QuickCommandsPanel.Dispose();
                 PlotExtractorPanel.Dispose();
                 _services.ToastService.Dispose();
-                SaveSettingsQuietly();
+                if (Avalonia.Application.Current is null)
+                {
+                    Appearance.Dispose();
+                }
+                else
+                {
+                    Dispatcher.UIThread.Post(Appearance.Dispose);
+                }
             }
         }
 
@@ -1770,6 +1877,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (_idleDraft is not null)
         {
             await _idleDraft.DisposeAsync().ConfigureAwait(false);
+        }
+
+        var inFlightDisposals = _pendingTabDisposals.Keys.ToArray();
+        if (inFlightDisposals.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(inFlightDisposals).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort wait for closing tabs on shutdown
+            }
         }
     }
 }

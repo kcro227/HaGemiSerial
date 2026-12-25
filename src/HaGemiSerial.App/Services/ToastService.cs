@@ -71,17 +71,14 @@ public sealed partial class ToastService : ViewModelBase, IToastService
             }
 
             var item = new ToastNotificationItem(message, kind);
-            using (_sync.EnterScope())
+            while (Toasts.Count >= 5)
             {
-                while (Toasts.Count >= 5)
-                {
-                    Toasts.RemoveAt(0);
-                }
-
-                Toasts.Add(item);
-                LatestMessage = message;
-                IsVisible = true;
+                Toasts.RemoveAt(0);
             }
+
+            Toasts.Add(item);
+            LatestMessage = message;
+            IsVisible = true;
 
             var delayMs = kind == ToastKind.Error ? 6000 : 3200;
             CancellationToken ct;
@@ -94,28 +91,7 @@ public sealed partial class ToastService : ViewModelBase, IToastService
                 return;
             }
 
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(delayMs, ct).ConfigureAwait(false);
-                    if (!ct.IsCancellationRequested)
-                    {
-                        if (Avalonia.Application.Current is null)
-                        {
-                            Dismiss(item);
-                        }
-                        else
-                        {
-                            Dispatcher.UIThread.Post(() => Dismiss(item));
-                        }
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    // Normal shutdown cancellation
-                }
-            }, CancellationToken.None);
+            _ = AutoDismissAfterAsync(item, delayMs, ct);
         }
 
         if (Avalonia.Application.Current is null || Dispatcher.UIThread.CheckAccess())
@@ -128,18 +104,37 @@ public sealed partial class ToastService : ViewModelBase, IToastService
         }
     }
 
+    private async Task AutoDismissAfterAsync(ToastNotificationItem item, int delayMs, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(delayMs, ct).ConfigureAwait(false);
+            if (!ct.IsCancellationRequested)
+            {
+                Dismiss(item);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown cancellation
+        }
+    }
+
     [RelayCommand]
     public void Dismiss(ToastNotificationItem? item)
     {
-        using (_sync.EnterScope())
+        if (Avalonia.Application.Current is not null && !Dispatcher.UIThread.CheckAccess())
         {
-            if (item is not null)
-            {
-                Toasts.Remove(item);
-            }
-
-            IsVisible = Toasts.Count > 0;
+            Dispatcher.UIThread.Post(() => Dismiss(item));
+            return;
         }
+
+        if (item is not null)
+        {
+            Toasts.Remove(item);
+        }
+
+        IsVisible = Toasts.Count > 0;
     }
 
     public void Dispose()

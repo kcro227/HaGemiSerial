@@ -228,6 +228,12 @@ public sealed class StreamFramer
 
         for (var i = 0; i < chunk.Length; i++)
         {
+            if (_count >= _buffer.Length)
+            {
+                EmitPending(_frameStartTimestampTicks != 0 ? _frameStartTimestampTicks : timestampTicks, onFrame);
+                _inHeaderFrame = false;
+            }
+
             if (_count == 0)
             {
                 _frameStartTimestampTicks = timestampTicks;
@@ -248,6 +254,11 @@ public sealed class StreamFramer
                     }
 
                     _inHeaderFrame = true;
+                    if (_count >= max)
+                    {
+                        EmitPending(_frameStartTimestampTicks != 0 ? _frameStartTimestampTicks : timestampTicks, onFrame);
+                        _inHeaderFrame = false;
+                    }
                 }
                 else if (_count >= max)
                 {

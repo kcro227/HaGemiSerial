@@ -19,6 +19,9 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
     [GeneratedRegex(@"PID_([0-9A-Fa-f]{4})", RegexOptions.CultureInvariant)]
     private static partial Regex PidRegex();
 
+    [GeneratedRegex(@"MI_([0-9A-Fa-f]{2})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MiRegex();
+
     [GeneratedRegex(@"^COM(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComNumberRegex();
 
@@ -204,9 +207,12 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
         string? vid = null;
         string? pid = null;
         string? serial = null;
+        string? miTag = null;
 
         TryParseVidPid(instanceId, ref vid, ref pid);
         TryParseVidPid(hardwareId, ref vid, ref pid);
+        TryParseMiTag(instanceId, ref miTag);
+        TryParseMiTag(hardwareId, ref miTag);
         TryParseSerial(instanceId, ref serial);
 
         // Walk parent USB device nodes (for composite USB-CDC / FTDI / CP210x / CH340 devices)
@@ -224,7 +230,28 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
             current = parent;
         }
 
+        // Preserve interface suffix (MI_00 / MI_02) on composite USB-CDC adapters so dual-COM boards never share one DeviceIdentityKey
+        if (!string.IsNullOrWhiteSpace(serial) && !string.IsNullOrWhiteSpace(miTag)
+            && !serial.Contains("MI_", StringComparison.OrdinalIgnoreCase))
+        {
+            serial = $"{serial}:{miTag}";
+        }
+
         return (vid, pid, serial);
+    }
+
+    private static void TryParseMiTag(string? source, ref string? miTag)
+    {
+        if (miTag is not null || string.IsNullOrWhiteSpace(source))
+        {
+            return;
+        }
+
+        var m = MiRegex().Match(source);
+        if (m.Success)
+        {
+            miTag = $"MI_{m.Groups[1].Value.ToUpperInvariant()}";
+        }
     }
 
     private static void TryParseVidPid(string? source, ref string? vid, ref string? pid)
@@ -269,13 +296,8 @@ public sealed unsafe partial class Win32DeviceEnumerator : ISerialDeviceEnumerat
                 var ftdiParts = parts[1].Split('+', StringSplitOptions.RemoveEmptyEntries);
                 if (ftdiParts.Length >= 3)
                 {
-                    var candidate = ftdiParts[2];
-                    if (candidate.EndsWith('A') || candidate.EndsWith('B'))
-                    {
-                        candidate = candidate[..^1];
-                    }
-
-                    serial = candidate;
+                    // Preserve FTDI channel suffix (A/B/C/D on FT2232H/FT4232H) so multi-channel adapters get distinct identity keys
+                    serial = ftdiParts[2];
                     return;
                 }
             }

@@ -23,7 +23,7 @@ public partial class ActivityBarView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        LayoutUpdated += OnActivityBarLayoutUpdated;
+        ActivityBarRoot.SizeChanged += OnActivityBarSizeChanged;
         if (_vm is null && DataContext is MainWindowViewModel vm)
         {
             _vm = vm;
@@ -35,7 +35,7 @@ public partial class ActivityBarView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        LayoutUpdated -= OnActivityBarLayoutUpdated;
+        ActivityBarRoot.SizeChanged -= OnActivityBarSizeChanged;
         if (_vm is not null)
         {
             _vm.PropertyChanged -= OnVmPropertyChanged;
@@ -69,7 +69,9 @@ public partial class ActivityBarView : UserControl
             or nameof(MainWindowViewModel.IsFilesTab)
             or nameof(MainWindowViewModel.IsHighlightsTab)
             or nameof(MainWindowViewModel.IsWaveformTab)
+            or nameof(MainWindowViewModel.IsProtocolsTab)
             or nameof(MainWindowViewModel.IsPluginsTab)
+            or nameof(MainWindowViewModel.IsPluginSection)
             or nameof(MainWindowViewModel.IsQuickCommandsTab)
             or nameof(MainWindowViewModel.IsSettingsTab)
             or nameof(MainWindowViewModel.IsAboutTab))
@@ -78,7 +80,7 @@ public partial class ActivityBarView : UserControl
         }
     }
 
-    private void OnActivityBarLayoutUpdated(object? sender, EventArgs e)
+    private void OnActivityBarSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (_vm is not null)
         {
@@ -114,13 +116,14 @@ public partial class ActivityBarView : UserControl
             return;
         }
 
-        var center = activeBtn.TranslatePoint(new Point(0, activeBtn.Bounds.Height / 2.0), ActivityBarRoot);
+        var host = ActiveIndicatorPill.Parent as Visual ?? ActivityBarRoot;
+        var center = activeBtn.TranslatePoint(new Point(0, activeBtn.Bounds.Height / 2.0), host);
         if (center is null)
         {
             return;
         }
 
-        var targetY = Math.Max(4.0, center.Value.Y - ActiveIndicatorPill.Height / 2.0);
+        var targetY = Math.Max(4.0, Math.Round(center.Value.Y - ActiveIndicatorPill.Height / 2.0));
         var open = _vm?.ShowSidebar == true;
         if (!double.IsNaN(_lastIndicatorY) && Math.Abs(_lastIndicatorY - targetY) < 0.25 && _lastSidebarOpen == open)
         {

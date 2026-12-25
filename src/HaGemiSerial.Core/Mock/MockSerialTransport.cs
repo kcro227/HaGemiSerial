@@ -46,7 +46,7 @@ public sealed class MockSerialTransport : ISerialTransport
 {
     private readonly Lock _loopbackRemainderLock = new();
     private readonly MockSerialOptions _options;
-    private readonly byte[] _patternBlock;
+    private byte[]? _patternBlock;
     private readonly Channel<(byte[] Buffer, int Length)> _loopbackChannel;
 
     private byte[]? _pendingLoopbackBuffer;
@@ -65,7 +65,6 @@ public sealed class MockSerialTransport : ISerialTransport
     public MockSerialTransport(MockSerialOptions? options = null)
     {
         _options = options ?? new MockSerialOptions();
-        _patternBlock = BuildPatternBlock(_options.UseAsciiTelemetryLines);
         _loopbackChannel = Channel.CreateBounded<(byte[], int)>(new BoundedChannelOptions(2048)
         {
             SingleReader = false,
@@ -132,13 +131,35 @@ public sealed class MockSerialTransport : ISerialTransport
 
         var sessionToken = CancellationToken.None;
         var cts = Volatile.Read(ref _sessionCts);
-        if (cts is not null)
+        CancellationTokenSource? linked = null;
+        CancellationToken ct;
+        try
         {
-            try { sessionToken = cts.Token; } catch (ObjectDisposedException) { throw new OperationCanceledException(cancellationToken); }
+            if (cts is not null)
+            {
+                sessionToken = cts.Token;
+            }
+
+            if (!cancellationToken.CanBeCanceled)
+            {
+                ct = sessionToken;
+            }
+            else if (!sessionToken.CanBeCanceled)
+            {
+                ct = cancellationToken;
+            }
+            else
+            {
+                linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionToken);
+                ct = linked.Token;
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new OperationCanceledException(cancellationToken);
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionToken);
-        var ct = linked.Token;
+        using var linkedScope = linked;
 
         // Prioritize unread remainder from a previous partial loopback read, then newly queued loopback data
         if (TryReadPendingLoopback(buffer.Span, out var remCount))
@@ -187,16 +208,17 @@ public sealed class MockSerialTransport : ISerialTransport
                 return toEmit;
             }
 
-            // Sleep/yield briefly to avoid 100% busy-wait on low rates while keeping 10 MB/s exact
-            var bytesNeeded = Math.Max(64, Math.Min(maxChunk / 4, 4096)) - budget;
+            // Pace in ~4ms bursts so High2MBps / Extreme10MBps never busy-spin a CPU core at 100%
+            var desiredBurst = Math.Clamp(targetBps / 250, 64, maxChunk);
+            var bytesNeeded = Math.Max(64, desiredBurst) - budget;
             var waitMs = (bytesNeeded * 1000.0) / targetBps;
-            if (waitMs >= 2.0)
+            if (waitMs >= 1.5)
             {
-                await Task.Delay((int)Math.Min(waitMs, 15), ct).ConfigureAwait(false);
+                await Task.Delay((int)Math.Clamp(Math.Round(waitMs), 1, 15), ct).ConfigureAwait(false);
             }
             else
             {
-                await Task.Yield();
+                await Task.Delay(1, ct).ConfigureAwait(false);
             }
         }
     }
@@ -259,6 +281,7 @@ public sealed class MockSerialTransport : ISerialTransport
     public ValueTask DisposeAsync()
     {
         _isOpen = false;
+        _loopbackChannel.Writer.TryComplete();
         var cts = Interlocked.Exchange(ref _sessionCts, null);
         if (cts is not null)
         {
@@ -324,15 +347,16 @@ public sealed class MockSerialTransport : ISerialTransport
 
     private void FillFromPattern(Span<byte> destination)
     {
+        var block = _patternBlock ??= BuildPatternBlock(_options.UseAsciiTelemetryLines);
         var written = 0;
         while (written < destination.Length)
         {
-            var available = _patternBlock.Length - _patternOffset;
+            var available = block.Length - _patternOffset;
             var take = Math.Min(available, destination.Length - written);
-            _patternBlock.AsSpan(_patternOffset, take).CopyTo(destination.Slice(written, take));
+            block.AsSpan(_patternOffset, take).CopyTo(destination.Slice(written, take));
             written += take;
             _patternOffset += take;
-            if (_patternOffset >= _patternBlock.Length)
+            if (_patternOffset >= block.Length)
             {
                 _patternOffset = 0;
             }

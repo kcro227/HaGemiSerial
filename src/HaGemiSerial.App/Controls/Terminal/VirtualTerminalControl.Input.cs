@@ -97,7 +97,7 @@ public sealed partial class VirtualTerminalControl
         }
 
         var copiedLines = 0;
-        var scanLimit = filtering ? endRow - startRow + 1 : Math.Min(endRow - startRow + 1, 5000);
+        var scanLimit = filtering ? Math.Min(endRow - startRow + 1, 50_000) : Math.Min(endRow - startRow + 1, 5000);
         for (var i = 0; i < scanLimit && copiedLines < 5000; i++)
         {
             var row = startRow + i;
@@ -219,6 +219,7 @@ public sealed partial class VirtualTerminalControl
         {
             SetIsSelecting(false);
             InvalidateVisual();
+            NotifySelectionSummary();
         }
     }
 

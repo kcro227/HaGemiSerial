@@ -17,11 +17,16 @@ public static class LocalizationService
     public static void ApplyLanguage(string languageCode)
     {
         var normalized = languageCode.Equals("en-US", StringComparison.OrdinalIgnoreCase) ? "en-US" : "zh-CN";
-        var previous = CurrentLanguage;
-        CurrentLanguage = normalized;
 
         if (Application.Current is null)
         {
+            var prevNoApp = CurrentLanguage;
+            CurrentLanguage = normalized;
+            if (!string.Equals(prevNoApp, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                LanguageChanged?.Invoke(null, normalized);
+            }
+
             return;
         }
 
@@ -30,6 +35,9 @@ public static class LocalizationService
             Dispatcher.UIThread.Post(() => ApplyLanguage(normalized));
             return;
         }
+
+        var previous = CurrentLanguage;
+        CurrentLanguage = normalized;
 
         var merged = Application.Current.Resources.MergedDictionaries;
         if (_activeDictionary is null)

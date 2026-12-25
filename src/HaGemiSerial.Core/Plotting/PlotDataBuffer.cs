@@ -98,6 +98,9 @@ public sealed class PlotDataBuffer
         public string Name { get; }
         public int Count => _count;
 
+        public (string Name, int Count, double[][] Values, long[][] Timestamps) SnapshotForExport() =>
+            (Name, _count, _chunks.ToArray(), _timestampChunks.ToArray());
+
         private static void EnsureSummaryCapacity(ref BlockSummary[] array, int index)
         {
             if ((uint)index < (uint)array.Length)
@@ -1061,18 +1064,21 @@ public sealed class PlotDataBuffer
                 return string.Empty;
             }
 
-            var selected = new List<ChannelSeries>(_channels.Count);
+            var selected = new List<(string Name, int Count, double[][] Values, long[][] Timestamps)>(_channels.Count);
             for (var i = 0; i < _channels.Count; i++)
             {
                 if (i >= 32 || ((hiddenChannelMask >> i) & 1u) == 0)
                 {
-                    selected.Add(_channels[i]);
+                    selected.Add(_channels[i].SnapshotForExport());
                 }
             }
 
             if (selected.Count == 0)
             {
-                selected.AddRange(_channels);
+                for (var i = 0; i < _channels.Count; i++)
+                {
+                    selected.Add(_channels[i].SnapshotForExport());
+                }
             }
 
             var maxSamples = 0;
@@ -1080,7 +1086,7 @@ public sealed class PlotDataBuffer
             foreach (var ch in selected)
             {
                 if (ch.Count > maxSamples) maxSamples = ch.Count;
-                if (ch.Count > 0) originTicks = Math.Min(originTicks, ch.GetTimestampAt(0));
+                if (ch.Count > 0) originTicks = Math.Min(originTicks, ch.Timestamps[0][0]);
             }
 
             if (maxSamples == 0)
@@ -1088,60 +1094,75 @@ public sealed class PlotDataBuffer
                 return string.Empty;
             }
 
-            var start = Math.Clamp(startSampleIndex ?? 0, 0, maxSamples - 1);
-            var end = Math.Clamp(endSampleIndex ?? (maxSamples - 1), start, maxSamples - 1);
-            var sb = new System.Text.StringBuilder((end - start + 2) * (32 + selected.Count * 12));
-            sb.Append("SampleIndex,TimestampUtc,ElapsedMs");
-            foreach (var ch in selected)
-            {
-                sb.Append(',');
-                AppendCsvEscaped(sb, ch.Name);
-            }
-            sb.AppendLine();
-
-            for (var row = start; row <= end; row++)
-            {
-                long rowTicks = 0;
-                var hasTicks = false;
-                for (var c = 0; c < selected.Count; c++)
-                {
-                    if (row < selected[c].Count)
-                    {
-                        rowTicks = selected[c].GetTimestampAt(row);
-                        hasTicks = true;
-                        break;
-                    }
-                }
-
-                sb.Append(row.ToString(CultureInfo.InvariantCulture));
-                sb.Append(',');
-                if (hasTicks)
-                {
-                    var dto = new DateTimeOffset(rowTicks, TimeSpan.Zero);
-                    sb.Append(dto.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
-                    sb.Append(',');
-                    var elapsedMs = (rowTicks - originTicks) / (double)TimeSpan.TicksPerMillisecond;
-                    sb.Append(elapsedMs.ToString("F3", CultureInfo.InvariantCulture));
-                }
-                else
-                {
-                    sb.Append(',');
-                }
-
-                for (var c = 0; c < selected.Count; c++)
-                {
-                    sb.Append(',');
-                    if (row < selected[c].Count)
-                    {
-                        sb.Append(selected[c].GetAt(row).ToString("G15", CultureInfo.InvariantCulture));
-                    }
-                }
-
-                sb.AppendLine();
-            }
-
-            return sb.ToString();
+            // Release _sync BEFORE formatting the CSV string so large exports never stall RX FeedBatch.
+            return FormatCsvSnapshot(selected, maxSamples, originTicks, startSampleIndex, endSampleIndex);
         }
+    }
+
+    private static string FormatCsvSnapshot(
+        List<(string Name, int Count, double[][] Values, long[][] Timestamps)> selected,
+        int maxSamples,
+        long originTicks,
+        int? startSampleIndex,
+        int? endSampleIndex)
+    {
+        var start = Math.Clamp(startSampleIndex ?? 0, 0, maxSamples - 1);
+        var end = Math.Clamp(endSampleIndex ?? (maxSamples - 1), start, maxSamples - 1);
+        var estimatedBytes = (long)(end - start + 2) * (32L + selected.Count * 12L);
+        var initialCapacity = (int)Math.Clamp(estimatedBytes, 256L, 16L * 1024 * 1024);
+        var sb = new System.Text.StringBuilder(initialCapacity);
+        sb.Append("SampleIndex,TimestampUtc,ElapsedMs");
+        foreach (var ch in selected)
+        {
+            sb.Append(',');
+            AppendCsvEscaped(sb, ch.Name);
+        }
+        sb.AppendLine();
+
+        for (var row = start; row <= end; row++)
+        {
+            var chunkIdx = row >> ChunkShift;
+            var offset = row & ChunkMask;
+            long rowTicks = 0;
+            var hasTicks = false;
+            for (var c = 0; c < selected.Count; c++)
+            {
+                if (row < selected[c].Count)
+                {
+                    rowTicks = selected[c].Timestamps[chunkIdx][offset];
+                    hasTicks = true;
+                    break;
+                }
+            }
+
+            sb.Append(row.ToString(CultureInfo.InvariantCulture));
+            sb.Append(',');
+            if (hasTicks)
+            {
+                var dto = new DateTimeOffset(rowTicks, TimeSpan.Zero);
+                sb.Append(dto.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+                sb.Append(',');
+                var elapsedMs = (rowTicks - originTicks) / (double)TimeSpan.TicksPerMillisecond;
+                sb.Append(elapsedMs.ToString("F3", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                sb.Append(',');
+            }
+
+            for (var c = 0; c < selected.Count; c++)
+            {
+                sb.Append(',');
+                if (row < selected[c].Count)
+                {
+                    sb.Append(selected[c].Values[chunkIdx][offset].ToString("G15", CultureInfo.InvariantCulture));
+                }
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
     }
 
     private static void AppendCsvEscaped(System.Text.StringBuilder sb, string value)
