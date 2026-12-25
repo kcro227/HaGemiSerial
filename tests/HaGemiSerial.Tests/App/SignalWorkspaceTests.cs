@@ -50,7 +50,8 @@ public sealed class SignalWorkspaceTests
             var draft = Assert.Single(vm.Sessions);
             Assert.True(draft.IsDraft);
             Assert.Empty(vm.OpenedSessions);
-            Assert.True(vm.PrimaryGroup.ShowTabBar);
+            Assert.True(vm.ShowTitleBarTabs);
+            Assert.False(vm.PrimaryGroup.ShowTabBar);
             Click(vm.PrimaryGroup.CloseTabCommand, draft);
             Assert.Empty(vm.Sessions);
             Click(vm.SelectActivityCommand, "Protocols");

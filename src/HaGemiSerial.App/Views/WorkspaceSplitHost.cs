@@ -262,7 +262,13 @@ public sealed class WorkspaceSplitHost : Panel
             foreach (var v in newlyCreated)
             {
                 v.Opacity = 0.0;
-                Dispatcher.UIThread.Post(() => v.Opacity = 1.0, DispatcherPriority.Render);
+                v.RenderTransformOrigin = RelativePoint.Center;
+                v.RenderTransform = TransformOperations.Parse("scale(0.975)");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    v.Opacity = 1.0;
+                    v.RenderTransform = TransformOperations.Parse("scale(1)");
+                }, DispatcherPriority.Render);
             }
         }
 
@@ -286,8 +292,14 @@ public sealed class WorkspaceSplitHost : Panel
                     new Avalonia.Animation.DoubleTransition
                     {
                         Property = OpacityProperty,
-                        Duration = TimeSpan.FromMilliseconds(180),
-                        Easing = Avalonia.Animation.Easings.Easing.Parse("0.22,1,0.36,1"),
+                        Duration = TimeSpan.FromMilliseconds(220),
+                        Easing = Avalonia.Animation.Easings.Easing.Parse("0.16,1,0.3,1"),
+                    },
+                    new Avalonia.Animation.TransformOperationsTransition
+                    {
+                        Property = RenderTransformProperty,
+                        Duration = TimeSpan.FromMilliseconds(240),
+                        Easing = Avalonia.Animation.Easings.Easing.Parse("0.16,1,0.3,1"),
                     },
                 ];
                 _viewPool[leaf.Group.GroupId] = view;
@@ -610,6 +622,25 @@ public sealed class WorkspaceSplitHost : Panel
 
     public EditorGroupView? FindViewForGroup(EditorGroupViewModel? group) =>
         group is not null && _viewPool.TryGetValue(group.GroupId, out var view) ? view : null;
+
+    internal EditorGroupView? FindViewAtWindowPoint(Visual window, Point pointInWindow)
+    {
+        foreach (var view in _viewPool.Values)
+        {
+            if (!view.IsEffectivelyVisible || view.Bounds.Width <= 0 || view.Bounds.Height <= 0)
+            {
+                continue;
+            }
+
+            var origin = view.TranslatePoint(new Point(0, 0), window);
+            if (origin is not null && new Rect(origin.Value, view.Bounds.Size).Contains(pointInWindow))
+            {
+                return view;
+            }
+        }
+
+        return null;
+    }
 
     public EditorGroupView? FindViewForSession(SessionDocumentViewModel? session)
     {

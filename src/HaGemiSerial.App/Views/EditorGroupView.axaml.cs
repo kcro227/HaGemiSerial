@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
@@ -20,6 +21,7 @@ public partial class EditorGroupView : UserControl
     private EditorGroupViewModel? _groupVm;
     private SessionDocumentViewModel? _activeSession;
     private WaveformDocumentViewModel? _activeWaveform;
+    private WorkspaceDocumentViewModel? _lastAnimatedDocument;
     private bool _updatingScrollBar;
     internal bool IsReparenting { get; set; }
 
@@ -34,6 +36,7 @@ public partial class EditorGroupView : UserControl
             this,
             () => _groupVm,
             () => MainVm);
+        InitializeFloatingTabMotion();
         // Tunnel PointerPressed + GotFocus so clicking ANY child (VirtualTerminalControl, SerialPlotterControl,
         // ScrollBar, ComboBox, Button, etc.) immediately activates this split pane as the focused target!
         AddHandler(PointerPressedEvent, OnPanePointerPressedTunnel, RoutingStrategies.Tunnel);
@@ -41,8 +44,11 @@ public partial class EditorGroupView : UserControl
         DataContextChanged += OnDataContextChanged;
         SizeChanged += OnPaneSizeChanged;
         PaneTabBar.SizeChanged += OnFloatingDependencySizeChanged;
+        TabStripItems.SizeChanged += OnFloatingDependencySizeChanged;
         FindBarHost.SizeChanged += OnFloatingDependencySizeChanged;
         PrimaryChannelHeader.SizeChanged += OnFloatingDependencySizeChanged;
+        PrimaryChannelRightTools.SizeChanged += OnFloatingDependencySizeChanged;
+        WaveformHeaderTools.SizeChanged += OnFloatingDependencySizeChanged;
         SelectionInspectorPill.SizeChanged += OnFloatingDependencySizeChanged;
         JumpToBottomButton.SizeChanged += OnFloatingDependencySizeChanged;
         WaveformCursorBar.SizeChanged += OnFloatingDependencySizeChanged;
@@ -134,22 +140,54 @@ public partial class EditorGroupView : UserControl
                 CancelFloatingDockDrag();
             }
 
-            UpdateFloatingTabBarLayout();
+            var animate = e.PropertyName is nameof(EditorGroupViewModel.FloatingTabDock)
+                or nameof(EditorGroupViewModel.IsActiveTabWaveform)
+                or nameof(EditorGroupViewModel.IsActiveTabDraft)
+                or nameof(EditorGroupViewModel.IsActiveTabTerminal);
+            UpdateFloatingTabBarLayout(allowSpringAnimation: animate);
         }
     }
 
-    private void OnPaneSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout();
-    private void OnFloatingDependencySizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout();
+    private void OnPaneSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout(allowSpringAnimation: false);
+    private void OnFloatingDependencySizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarLayout(allowSpringAnimation: false);
 
     private void OnTerminalSelectionDraggingChanged(object? sender, bool isDragging) =>
         PaneTabBar.Classes.Set("selecting-ghost", isDragging);
 
     private void AttachActiveDocument(WorkspaceDocumentViewModel? doc)
     {
+        var previous = _lastAnimatedDocument;
         PaneTabBar.Classes.Set("selecting-ghost", false);
         AttachActiveSession(doc as SessionDocumentViewModel);
         AttachActiveWaveform(doc as WaveformDocumentViewModel);
-        UpdateFloatingTabBarLayout();
+        UpdateFloatingTabBarLayout(allowSpringAnimation: previous is not null && doc is not null && !ReferenceEquals(previous, doc));
+
+        if (previous is not null && doc is not null && !ReferenceEquals(previous, doc) && App.VisualVerification is null)
+        {
+            PlayActiveTabContentTransition(doc);
+        }
+
+        _lastAnimatedDocument = doc;
+    }
+
+    private void PlayActiveTabContentTransition(WorkspaceDocumentViewModel doc)
+    {
+        Panel? host = doc switch
+        {
+            WaveformDocumentViewModel => WaveformCardHost,
+            SessionDocumentViewModel { IsDraft: true } => DraftCardHost,
+            SessionDocumentViewModel { HasTerminal: true } => TerminalCardHost,
+            _ => null,
+        };
+        if (host is null) return;
+
+        host.Opacity = 0.72;
+        host.RenderTransform = TransformOperations.Parse("translateY(5px)");
+        Dispatcher.UIThread.Post(() =>
+        {
+            host.Opacity = 1.0;
+            host.RenderTransform = TransformOperations.Parse("translateY(0px)");
+        }, DispatcherPriority.Render);
     }
 
     private void AttachActiveSession(SessionDocumentViewModel? session)
@@ -285,6 +323,7 @@ public partial class EditorGroupView : UserControl
 
         PaneTabBar.Classes.Set("selecting-ghost", false);
         CancelFloatingDockDrag();
+        StopFloatingTabMotion();
         _tabDragController.StopAnimation();
         ThemeService.ThemeUpdated -= OnThemeUpdated;
         if (_groupVm is not null)
@@ -394,7 +433,7 @@ public partial class EditorGroupView : UserControl
             case nameof(SessionDocumentViewModel.ShowSplitChannels):
             case nameof(SessionDocumentViewModel.IsAtBottom):
             case nameof(SessionDocumentViewModel.SelectionInspectorText):
-                UpdateFloatingTabBarLayout();
+                UpdateFloatingTabBarLayout(allowSpringAnimation: true);
                 break;
         }
     }
@@ -407,7 +446,7 @@ public partial class EditorGroupView : UserControl
             or nameof(WaveformDocumentViewModel.ShowChannelPanel)
             or nameof(WaveformDocumentViewModel.HasChannels))
         {
-            UpdateFloatingTabBarLayout();
+            UpdateFloatingTabBarLayout(allowSpringAnimation: true);
         }
     }
 
@@ -470,12 +509,8 @@ public partial class EditorGroupView : UserControl
 
     private void OnWaveformHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (sender is Border header)
-        {
-            header.Classes.Set("compact-wf", e.NewSize.Width < 700.0);
-        }
-
-        UpdateFloatingTabBarLayout();
+        UpdateWaveformHeaderCompactState(e.NewSize.Width);
+        UpdateFloatingTabBarLayout(allowSpringAnimation: false);
     }
 
     private void OnWaveformExportAllCsvClick(object? sender, RoutedEventArgs e) =>

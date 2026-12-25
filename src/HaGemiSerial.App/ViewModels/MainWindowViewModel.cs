@@ -366,7 +366,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _isVerticalSplit;
     [ObservableProperty] private bool _isFocusMode;
     [ObservableProperty] private bool _useFloatingTabs = true;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(FloatingTabDockIndex))] private FloatingTabDockPosition _defaultFloatingTabDock = FloatingTabDockPosition.TopRight;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FloatingTabDockIndex))] private FloatingTabDockPosition _defaultFloatingTabDock = FloatingTabDockPosition.Auto;
     [ObservableProperty] private bool _isWindowMaximized;
 
     // Sidebar Accordion States
@@ -398,12 +398,26 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsWaveformTab => ActiveActivity == SidebarActivity.Waveform;
     public double TitleBarHeight => IsFocusMode ? 28.0 : 38.0;
     public bool HasWorkspaceTabs => Sessions.Count > 0 || Waveforms.Count > 0;
-    public bool ShowTitleBarTabs => IsFocusMode && HasWorkspaceTabs;
+    public bool ShowTitleBarTabs => HasWorkspaceTabs && HasAnyTitleBarHostedGroup();
+    public bool ShowTitleBarDockHandle => ShowTitleBarTabs && !IsFocusMode;
     public bool ShowTitleBarBrandText => !ShowTitleBarTabs;
     public bool ShowFocusStatusChip => IsFocusMode && !ShowTitleBarTabs;
-    public bool ShowSplitFocusChip => IsSplitActive && !IsFocusMode;
+    public bool ShowSplitFocusChip => IsSplitActive && !IsFocusMode && !_focusedGroup.IsVisibleInTitleBarTabs;
     public bool ShowTitleBarTxToggle => !IsFocusMode && ToolbarSession.HasTerminal;
     public WorkspaceDocumentViewModel? FocusedActiveTab => _focusedGroup.ActiveTab;
+
+    private bool HasAnyTitleBarHostedGroup()
+    {
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            if (EditorGroups[i].IsVisibleInTitleBarTabs)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
     public bool ShowSharedTxPane =>
         !IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false, IsTxHidden: false };
@@ -693,8 +707,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         OnPropertyChanged(nameof(ShowSidebar));
         OnPropertyChanged(nameof(TitleBarHeight));
-        OnPropertyChanged(nameof(ShowSplitFocusChip));
-        NotifyTitleBarTabVisibility();
+        SyncTitleBarTabGroups();
         NotifySharedTxProperties();
         _settings = _settings with { IsFocusMode = value };
         SaveSettingsQuietly();
@@ -776,8 +789,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     {
         OnPropertyChanged(nameof(HasWorkspaceTabs));
         OnPropertyChanged(nameof(ShowTitleBarTabs));
+        OnPropertyChanged(nameof(ShowTitleBarDockHandle));
         OnPropertyChanged(nameof(ShowTitleBarBrandText));
         OnPropertyChanged(nameof(ShowFocusStatusChip));
+        OnPropertyChanged(nameof(ShowSplitFocusChip));
     }
 
     private void NotifySharedTxProperties()

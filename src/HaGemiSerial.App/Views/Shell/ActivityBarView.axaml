@@ -28,16 +28,15 @@
           CornerRadius="{DynamicResource Radius.Pane}" Margin="3,3,0,3" ClipToBounds="True">
     <Panel>
       <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgActivity}" />
-      <!-- Smoothly gliding vertical accent indicator pill (GPU RenderTransform) -->
+      <!-- Smoothly gliding vertical accent indicator pill (120Hz Apple/Argus spring physics with velocity stretch) -->
       <Border Name="ActiveIndicatorPill" Width="3" Height="20" CornerRadius="1.5"
               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,0,0,0"
               Background="{DynamicResource Brush.Focus}"
               IsHitTestVisible="False" Opacity="0"
-              RenderTransformOrigin="50%,50%" RenderTransform="scaleY(1) translateY(12px)">
+              RenderTransformOrigin="50%,50%">
         <Border.Transitions>
           <Transitions>
-            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="0.22,1,0.36,1" />
-            <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+            <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.16,1,0.3,1" />
           </Transitions>
         </Border.Transitions>
       </Border>

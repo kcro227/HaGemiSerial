@@ -15,6 +15,18 @@ public sealed partial class MainWindowViewModel
 
     partial void OnRestoreWorkspaceChanged(bool value) => ScheduleDeferredSettingsSave();
 
+    public static readonly FloatingTabDockPosition[] FloatingTabDockChoices =
+    [
+        FloatingTabDockPosition.Auto,
+        FloatingTabDockPosition.TitleBar,
+        FloatingTabDockPosition.TopRight,
+        FloatingTabDockPosition.TopCenter,
+        FloatingTabDockPosition.TopLeft,
+        FloatingTabDockPosition.BottomRight,
+        FloatingTabDockPosition.BottomCenter,
+        FloatingTabDockPosition.BottomLeft,
+    ];
+
     partial void OnUseFloatingTabsChanged(bool value)
     {
         _standbySecondaryGroup.UseFloatingTabs = value;
@@ -23,6 +35,7 @@ public sealed partial class MainWindowViewModel
             EditorGroups[i].UseFloatingTabs = value;
         }
 
+        SyncTitleBarTabGroups();
         if (!_isApplyingSettings)
         {
             _settings = _settings with { UseFloatingTabs = value };
@@ -42,16 +55,21 @@ public sealed partial class MainWindowViewModel
 
     public int FloatingTabDockIndex
     {
-        get => (int)_focusedGroup.FloatingTabDock;
+        get
+        {
+            var idx = Array.IndexOf(FloatingTabDockChoices, _focusedGroup.FloatingTabDock);
+            return idx >= 0 ? idx : 0;
+        }
         set
         {
-            var dock = (FloatingTabDockPosition)value;
-            if (!Enum.IsDefined(dock))
+            if (value < 0 || value >= FloatingTabDockChoices.Length)
             {
                 return;
             }
 
+            var dock = FloatingTabDockChoices[value];
             _focusedGroup.ApplyFloatingTabDockSilently(dock);
+            SyncTitleBarTabGroups();
             OnPropertyChanged(nameof(FloatingTabDockIndex));
             if (DefaultFloatingTabDock != dock)
             {
@@ -66,6 +84,7 @@ public sealed partial class MainWindowViewModel
 
     private void OnGroupFloatingTabDockChanged(EditorGroupViewModel group, FloatingTabDockPosition dock)
     {
+        SyncTitleBarTabGroups();
         if (ReferenceEquals(group, _focusedGroup))
         {
             OnPropertyChanged(nameof(FloatingTabDockIndex));
@@ -80,6 +99,36 @@ public sealed partial class MainWindowViewModel
             ScheduleDeferredSettingsSave();
         }
     }
+
+    private void OnGroupTitleBarHostingChanged(EditorGroupViewModel group) => SyncTitleBarTabGroups();
+
+    internal void SyncTitleBarTabGroups()
+    {
+        var seenVisible = false;
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            var g = EditorGroups[i];
+            var vis = g.IsVisibleInTitleBarTabs;
+            g.ShowTitleBarGroupSeparator = vis && seenVisible;
+            if (vis)
+            {
+                seenVisible = true;
+            }
+        }
+
+        NotifyTitleBarTabVisibility();
+    }
+
+    public void SetWorkspaceTabDock(WorkspaceDocumentViewModel? tab, FloatingTabDockPosition dock)
+    {
+        var target = (tab is not null ? FindGroupContaining(tab) : null) ?? _focusedGroup;
+        target.SetFloatingTabDock(dock);
+    }
+
+    public void SetFocusedGroupFloatingTabDock(FloatingTabDockPosition dock) =>
+        _focusedGroup.SetFloatingTabDock(dock);
+
+    public EditorGroupViewModel FocusedGroup => _focusedGroup;
 
     public double SelectedPortFontSize
     {

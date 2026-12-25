@@ -20,7 +20,9 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     private readonly Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> _onSplitTab;
     private readonly Action<EditorGroupViewModel> _onMergeGroupAway;
     private readonly Action<EditorGroupViewModel, FloatingTabDockPosition>? _onFloatingTabDockChanged;
+    private readonly Action<EditorGroupViewModel>? _onTitleBarHostingChanged;
     private readonly Func<SessionDocumentViewModel> _emptyToolbarSession;
+    private bool _lastVisibleInTitleBar;
 
     public EditorGroupViewModel(
         string groupId,
@@ -33,7 +35,8 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         Action<EditorGroupViewModel, WorkspaceDocumentViewModel> onCloseTab,
         Action<EditorGroupViewModel, WorkspaceDocumentViewModel?, SplitDropDirection> onSplitTab,
         Action<EditorGroupViewModel> onMergeGroupAway,
-        Action<EditorGroupViewModel, FloatingTabDockPosition>? onFloatingTabDockChanged = null)
+        Action<EditorGroupViewModel, FloatingTabDockPosition>? onFloatingTabDockChanged = null,
+        Action<EditorGroupViewModel>? onTitleBarHostingChanged = null)
     {
         GroupId = groupId;
         IsSecondaryPane = isSecondaryPane;
@@ -46,10 +49,11 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _onSplitTab = onSplitTab;
         _onMergeGroupAway = onMergeGroupAway;
         _onFloatingTabDockChanged = onFloatingTabDockChanged;
+        _onTitleBarHostingChanged = onTitleBarHostingChanged;
         Tabs.CollectionChanged += (_, _) =>
         {
-            OnPropertyChanged(nameof(ShowTabBar));
             OnPropertyChanged(nameof(HasSingleTab));
+            NotifyTabHostingState();
         };
     }
 
@@ -58,42 +62,103 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     public ObservableCollection<WorkspaceDocumentViewModel> Tabs { get; } = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent)), NotifyPropertyChangedFor(nameof(IsHostedInWindowTitleBar)), NotifyPropertyChangedFor(nameof(IsVisibleInTitleBarTabs))]
     private bool _isSplitActive;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(IsFloatingTabBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(IsFloatingTabBar)), NotifyPropertyChangedFor(nameof(IsHostedInWindowTitleBar)), NotifyPropertyChangedFor(nameof(IsVisibleInTitleBarTabs))]
     private bool _isFocusMode;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFloatingTabBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFloatingTabBar)), NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(IsHostedInWindowTitleBar)), NotifyPropertyChangedFor(nameof(IsVisibleInTitleBarTabs))]
     private bool _useFloatingTabs = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    [NotifyPropertyChangedFor(nameof(IsHostedInWindowTitleBar))]
+    [NotifyPropertyChangedFor(nameof(IsVisibleInTitleBarTabs))]
     [NotifyPropertyChangedFor(nameof(IsFloatingDockLeft))]
     [NotifyPropertyChangedFor(nameof(IsFloatingDockCenter))]
     [NotifyPropertyChangedFor(nameof(IsFloatingDockRight))]
     [NotifyPropertyChangedFor(nameof(IsFloatingDockTop))]
     [NotifyPropertyChangedFor(nameof(IsFloatingDockBottom))]
+    [NotifyPropertyChangedFor(nameof(IsDockAuto))]
+    [NotifyPropertyChangedFor(nameof(IsDockTitleBar))]
     [NotifyPropertyChangedFor(nameof(IsDockTopLeft))]
     [NotifyPropertyChangedFor(nameof(IsDockTopCenter))]
     [NotifyPropertyChangedFor(nameof(IsDockTopRight))]
     [NotifyPropertyChangedFor(nameof(IsDockBottomLeft))]
     [NotifyPropertyChangedFor(nameof(IsDockBottomCenter))]
     [NotifyPropertyChangedFor(nameof(IsDockBottomRight))]
-    private FloatingTabDockPosition _floatingTabDock = FloatingTabDockPosition.TopRight;
+    private FloatingTabDockPosition _floatingTabDock = FloatingTabDockPosition.Auto;
 
     public bool IsFloatingTabBar => UseFloatingTabs && !IsFocusMode;
     public bool HasSingleTab => Tabs.Count == 1;
+    public bool HasBuiltInPaneHeader =>
+        IsActiveTabWaveform
+        || (ActiveSessionTab?.ShowSplitChannels == true);
+
+    /// <summary>
+    /// True when this pane's tabs are hosted in the topmost Window Title Bar (Focus Mode, explicit TitleBar dock,
+    /// or Smart Auto mode when no pane-local built-in header owns this pane).
+    /// </summary>
+    public bool IsHostedInWindowTitleBar
+    {
+        get
+        {
+            if (IsFocusMode) return true;
+            if (!UseFloatingTabs) return false;
+            if (FloatingTabDock == FloatingTabDockPosition.TitleBar) return true;
+            if (FloatingTabDock == FloatingTabDockPosition.Auto)
+            {
+                if (HasBuiltInPaneHeader && (IsSplitActive || Tabs.Count <= 1))
+                {
+                    return false;
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    public bool IsVisibleInTitleBarTabs => IsHostedInWindowTitleBar && Tabs.Count > 0;
     public bool IsFloatingDockLeft => FloatingTabDock is FloatingTabDockPosition.TopLeft or FloatingTabDockPosition.BottomLeft;
     public bool IsFloatingDockCenter => FloatingTabDock is FloatingTabDockPosition.TopCenter or FloatingTabDockPosition.BottomCenter;
-    public bool IsFloatingDockRight => FloatingTabDock is FloatingTabDockPosition.TopRight or FloatingTabDockPosition.BottomRight;
-    public bool IsFloatingDockTop => FloatingTabDock is FloatingTabDockPosition.TopLeft or FloatingTabDockPosition.TopCenter or FloatingTabDockPosition.TopRight;
+    public bool IsFloatingDockRight => FloatingTabDock is FloatingTabDockPosition.Auto or FloatingTabDockPosition.TopRight or FloatingTabDockPosition.BottomRight;
+    public bool IsFloatingDockTop => FloatingTabDock is FloatingTabDockPosition.Auto or FloatingTabDockPosition.TopLeft or FloatingTabDockPosition.TopCenter or FloatingTabDockPosition.TopRight;
     public bool IsFloatingDockBottom => FloatingTabDock is FloatingTabDockPosition.BottomLeft or FloatingTabDockPosition.BottomCenter or FloatingTabDockPosition.BottomRight;
+    public bool IsDockAuto => FloatingTabDock == FloatingTabDockPosition.Auto;
+    public bool IsDockTitleBar => FloatingTabDock == FloatingTabDockPosition.TitleBar;
     public bool IsDockTopLeft => FloatingTabDock == FloatingTabDockPosition.TopLeft;
     public bool IsDockTopCenter => FloatingTabDock == FloatingTabDockPosition.TopCenter;
     public bool IsDockTopRight => FloatingTabDock == FloatingTabDockPosition.TopRight;
     public bool IsDockBottomLeft => FloatingTabDock == FloatingTabDockPosition.BottomLeft;
     public bool IsDockBottomCenter => FloatingTabDock == FloatingTabDockPosition.BottomCenter;
     public bool IsDockBottomRight => FloatingTabDock == FloatingTabDockPosition.BottomRight;
+
+    partial void OnIsSplitActiveChanged(bool value) => NotifyTitleBarHostingIfChanged();
+    partial void OnIsFocusModeChanged(bool value) => NotifyTitleBarHostingIfChanged();
+    partial void OnUseFloatingTabsChanged(bool value) => NotifyTitleBarHostingIfChanged();
+    partial void OnFloatingTabDockChanged(FloatingTabDockPosition value) => NotifyTitleBarHostingIfChanged();
+
+    private void NotifyTabHostingState()
+    {
+        OnPropertyChanged(nameof(HasBuiltInPaneHeader));
+        OnPropertyChanged(nameof(IsHostedInWindowTitleBar));
+        OnPropertyChanged(nameof(IsVisibleInTitleBarTabs));
+        OnPropertyChanged(nameof(ShowTabBar));
+        NotifyTitleBarHostingIfChanged();
+    }
+
+    private void NotifyTitleBarHostingIfChanged()
+    {
+        var visible = IsVisibleInTitleBarTabs;
+        if (visible != _lastVisibleInTitleBar)
+        {
+            _lastVisibleInTitleBar = visible;
+            _onTitleBarHostingChanged?.Invoke(this);
+        }
+    }
 
     public void ApplyFloatingTabDockSilently(FloatingTabDockPosition dock)
     {
@@ -115,11 +180,11 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     public bool ShowFocusedPaneAccent => IsSplitActive && IsFocusedGroup;
 
     /// <summary>
-    /// Hide the pane tab strip in focus mode (tabs move into the title bar to maximize RX space)
-    /// and in single-pane single-tab mode so the RX terminal stretches right under the title bar.
-    /// Keep drafts and waveforms closable even when they are the only document in normal mode.
+    /// Hide the in-pane tab strip when hosted in the Window Title Bar (Focus Mode, TitleBar dock, or Smart Auto)
+    /// and in single-pane single-terminal mode so the RX terminal stretches unobstructed.
+    /// Keep drafts, waveforms, and split-channel panes closable even when they are the only document.
     /// </summary>
-    public bool ShowTabBar => !IsFocusMode && (IsSplitActive || Tabs.Count > 1 || IsActiveTabDraft || IsActiveTabWaveform);
+    public bool ShowTabBar => !IsHostedInWindowTitleBar && (IsSplitActive || Tabs.Count > 1 || IsActiveTabDraft || IsActiveTabWaveform || HasBuiltInPaneHeader);
 
     /// <summary>
     /// Any pane in a multi-pane split layout can be collapsed/merged into its neighbor.
@@ -137,6 +202,9 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    [NotifyPropertyChangedFor(nameof(HasBuiltInPaneHeader))]
+    [NotifyPropertyChangedFor(nameof(IsHostedInWindowTitleBar))]
+    [NotifyPropertyChangedFor(nameof(IsVisibleInTitleBarTabs))]
     [NotifyPropertyChangedFor(nameof(ToolbarSession))]
     [NotifyPropertyChangedFor(nameof(ActiveSessionTab))]
     [NotifyPropertyChangedFor(nameof(ActiveWaveformTab))]
@@ -167,15 +235,19 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         {
             newSession.PropertyChanged += OnActiveSessionTabPropertyChanged;
         }
+
+        NotifyTitleBarHostingIfChanged();
     }
 
     private void OnActiveSessionTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SessionDocumentViewModel.IsDraft) or nameof(SessionDocumentViewModel.HasTerminal))
+        if (e.PropertyName is nameof(SessionDocumentViewModel.IsDraft)
+            or nameof(SessionDocumentViewModel.HasTerminal)
+            or nameof(SessionDocumentViewModel.ShowSplitChannels))
         {
-            OnPropertyChanged(nameof(ShowTabBar));
             OnPropertyChanged(nameof(IsActiveTabDraft));
             OnPropertyChanged(nameof(IsActiveTabTerminal));
+            NotifyTabHostingState();
         }
     }
 
@@ -248,12 +320,14 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     {
         var next = FloatingTabDock switch
         {
+            FloatingTabDockPosition.Auto => FloatingTabDockPosition.TitleBar,
+            FloatingTabDockPosition.TitleBar => FloatingTabDockPosition.TopRight,
             FloatingTabDockPosition.TopRight => FloatingTabDockPosition.BottomRight,
             FloatingTabDockPosition.BottomRight => FloatingTabDockPosition.BottomCenter,
             FloatingTabDockPosition.BottomCenter => FloatingTabDockPosition.BottomLeft,
             FloatingTabDockPosition.BottomLeft => FloatingTabDockPosition.TopLeft,
             FloatingTabDockPosition.TopLeft => FloatingTabDockPosition.TopCenter,
-            _ => FloatingTabDockPosition.TopRight,
+            _ => FloatingTabDockPosition.Auto,
         };
         SetFloatingTabDock(next);
     }

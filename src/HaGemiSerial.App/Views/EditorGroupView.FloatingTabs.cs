@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using HaGemiSerial.App.Views.Interactions;
 using HaGemiSerial.Core.Configuration;
 
 namespace HaGemiSerial.App.Views;
@@ -9,7 +10,16 @@ namespace HaGemiSerial.App.Views;
 public partial class EditorGroupView
 {
     private const double FloatingPillHeight = 24.0;
+    private const double AttachedCompactPillHeight = 22.0;
     private const double FloatingDragThresholdPx = 5.0;
+
+    internal enum BuiltInHeaderTarget
+    {
+        None = 0,
+        WaveformHeader = 1,
+        PrimaryChannelHeader = 2,
+        FindBar = 3,
+    }
 
     private static readonly FloatingTabDockPosition[] AllFloatingDockAnchors =
     [
@@ -29,44 +39,194 @@ public partial class EditorGroupView
         Thickness Margin,
         double TopLeftLegendInset,
         double TopRightLegendInset,
-        Rect SlotRect);
+        Rect SlotRect,
+        BuiltInHeaderTarget AttachedHeader = BuiltInHeaderTarget.None,
+        double AttachedTabScrollMaxWidth = double.PositiveInfinity);
 
     private bool _dockDragPressed;
     private bool _dockDragActive;
+    private bool _dockDragToTitleBar;
     private Point _dockDragStartInPane;
     private Point _dockDragStartPillCenter;
     private FloatingTabDockPosition _dockDragTarget = FloatingTabDockPosition.TopRight;
     private TranslateTransform? _dockDragTransform;
     private Border[]? _dockPreviewSlots;
 
-    private void UpdateFloatingTabBarLayout()
+    // Apple/Argus FLIP spring morph for PaneTabBar (corner <-> built-in header <-> avoidance shifts)
+    private SpringMotion2D? _floatingPillSpring;
+    private TranslateTransform? _pillSpringTranslate;
+    private ScaleTransform? _pillSpringScale;
+    private TransformGroup? _pillSpringGroup;
+    private bool _hasLastPillSlot;
+    private Rect _lastPillSlot;
+    private BuiltInHeaderTarget _attachedHeaderTarget;
+
+    internal BuiltInHeaderTarget AttachedHeaderTarget => _attachedHeaderTarget;
+    internal bool IsAttachedToBuiltInHeader => _attachedHeaderTarget != BuiltInHeaderTarget.None;
+
+    private void InitializeFloatingTabMotion()
+    {
+        _pillSpringScale = new ScaleTransform(1.0, 1.0);
+        _pillSpringTranslate = new TranslateTransform(0.0, 0.0);
+        _pillSpringGroup = new TransformGroup();
+        _pillSpringGroup.Children.Add(_pillSpringScale);
+        _pillSpringGroup.Children.Add(_pillSpringTranslate);
+        _floatingPillSpring = new SpringMotion2D(
+            PaneTabBar,
+            ApplyPillSpringVisual,
+            OnPillSpringSettled,
+            omega: 22.0,
+            zeta: 0.86);
+    }
+
+    private void StopFloatingTabMotion()
+    {
+        _floatingPillSpring?.Stop();
+        _hasLastPillSlot = false;
+        ClearPillSpringTransform();
+    }
+
+    private void ApplyPillSpringVisual(double tx, double ty, double scale)
+    {
+        if (_dockDragActive || _pillSpringTranslate is null || _pillSpringScale is null || _pillSpringGroup is null)
+        {
+            return;
+        }
+
+        _pillSpringTranslate.X = tx;
+        _pillSpringTranslate.Y = ty;
+        _pillSpringScale.ScaleX = scale;
+        _pillSpringScale.ScaleY = scale;
+        if (!ReferenceEquals(PaneTabBar.RenderTransform, _pillSpringGroup))
+        {
+            PaneTabBar.RenderTransformOrigin = RelativePoint.Center;
+            PaneTabBar.RenderTransform = _pillSpringGroup;
+        }
+    }
+
+    private void OnPillSpringSettled()
+    {
+        if (!_dockDragActive)
+        {
+            ClearPillSpringTransform();
+        }
+    }
+
+    private void ClearPillSpringTransform()
+    {
+        if (_pillSpringTranslate is not null)
+        {
+            _pillSpringTranslate.X = 0;
+            _pillSpringTranslate.Y = 0;
+        }
+
+        if (_pillSpringScale is not null)
+        {
+            _pillSpringScale.ScaleX = 1.0;
+            _pillSpringScale.ScaleY = 1.0;
+        }
+
+        if (!_dockDragActive && ReferenceEquals(PaneTabBar.RenderTransform, _pillSpringGroup))
+        {
+            PaneTabBar.ClearValue(RenderTransformProperty);
+        }
+    }
+
+    private void UpdateWaveformHeaderCompactState(double headerWidth)
+    {
+        if (headerWidth <= 0)
+        {
+            return;
+        }
+
+        var wantsHeaderTabs = _groupVm is { IsFloatingTabBar: true, ShowTabBar: true, IsActiveTabWaveform: true }
+            && _groupVm.FloatingTabDock is FloatingTabDockPosition.Auto or FloatingTabDockPosition.TopRight;
+        var compactThreshold = wantsHeaderTabs ? 920.0 : 700.0;
+        WaveformHeaderBar.Classes.Set("compact-wf", headerWidth < compactThreshold);
+    }
+
+    private void UpdateFloatingTabBarLayout(bool allowSpringAnimation = false)
     {
         if (_dockDragActive)
         {
             return;
         }
 
-        if (_groupVm?.IsFloatingTabBar != true)
+        if (_groupVm is not { IsFloatingTabBar: true, ShowTabBar: true })
         {
+            ClearBuiltInHeaderAttachments();
+            _floatingPillSpring?.Stop();
+            ClearPillSpringTransform();
+            _hasLastPillSlot = false;
             PaneTabBar.ClearValue(MarginProperty);
             if (!double.IsPositiveInfinity(PaneTabBar.MaxWidth))
             {
                 PaneTabBar.MaxWidth = double.PositiveInfinity;
             }
 
+            if (!double.IsPositiveInfinity(TabStripScrollViewer.MaxWidth))
+            {
+                TabStripScrollViewer.MaxWidth = double.PositiveInfinity;
+            }
+
             ResetPlotterLegendInsets();
+            if (WaveformHeaderBar.Bounds.Width > 0)
+            {
+                UpdateWaveformHeaderCompactState(WaveformHeaderBar.Bounds.Width);
+            }
+
             return;
         }
 
         var isWaveform = _groupVm.IsActiveTabWaveform;
-        var maxPillW = ResolveFloatingMaxWidth(isWaveform);
-        if (!double.IsPositiveInfinity(maxPillW)
-            && (double.IsInfinity(PaneTabBar.MaxWidth) || Math.Abs(PaneTabBar.MaxWidth - maxPillW) >= 0.5))
+        if (isWaveform && WaveformHeaderBar.Bounds.Width > 0)
         {
-            PaneTabBar.MaxWidth = maxPillW;
+            UpdateWaveformHeaderCompactState(WaveformHeaderBar.Bounds.Width);
         }
 
-        var layout = ComputeFloatingDockLayout(_groupVm.FloatingTabDock, PaneTabBar.Bounds.Width, maxPillW);
+        var maxPillW = ResolveFloatingMaxWidth(isWaveform);
+        FloatingDockLayout layout;
+        if (TryComputeBuiltInHeaderLayout(out var headerLayout))
+        {
+            layout = headerLayout;
+        }
+        else
+        {
+            ClearBuiltInHeaderAnchors();
+            _attachedHeaderTarget = BuiltInHeaderTarget.None;
+            PaneTabBar.Classes.Set("attached-header", false);
+            PaneTabBar.Classes.Set("attached-compact", false);
+            if (!double.IsPositiveInfinity(TabStripScrollViewer.MaxWidth))
+            {
+                TabStripScrollViewer.MaxWidth = double.PositiveInfinity;
+            }
+
+            if (!double.IsPositiveInfinity(maxPillW)
+                && (double.IsInfinity(PaneTabBar.MaxWidth) || Math.Abs(PaneTabBar.MaxWidth - maxPillW) >= 0.5))
+            {
+                PaneTabBar.MaxWidth = maxPillW;
+            }
+
+            layout = ComputeFloatingDockLayout(_groupVm.FloatingTabDock, PaneTabBar.Bounds.Width, maxPillW);
+        }
+
+        if (layout.AttachedHeader != BuiltInHeaderTarget.None)
+        {
+            _attachedHeaderTarget = layout.AttachedHeader;
+            PaneTabBar.Classes.Set("attached-header", true);
+            PaneTabBar.Classes.Set("attached-compact", layout.AttachedHeader == BuiltInHeaderTarget.PrimaryChannelHeader);
+            if (!double.IsPositiveInfinity(PaneTabBar.MaxWidth))
+            {
+                PaneTabBar.MaxWidth = double.PositiveInfinity;
+            }
+
+            if (double.IsFinite(layout.AttachedTabScrollMaxWidth)
+                && (double.IsInfinity(TabStripScrollViewer.MaxWidth)
+                    || Math.Abs(TabStripScrollViewer.MaxWidth - layout.AttachedTabScrollMaxWidth) >= 0.5))
+            {
+                TabStripScrollViewer.MaxWidth = layout.AttachedTabScrollMaxWidth;
+            }
+        }
 
         if (!PaneTabBar.Margin.Equals(layout.Margin))
         {
@@ -81,6 +241,212 @@ public partial class EditorGroupView
         if (Math.Abs(PlotterControl.TopRightLegendInset - layout.TopRightLegendInset) >= 0.5)
         {
             PlotterControl.TopRightLegendInset = layout.TopRightLegendInset;
+        }
+
+        // Apple/Argus FLIP spring morph when moving cleanly between corners, headers, or avoidance offsets
+        if (allowSpringAnimation && _hasLastPillSlot && PaneTabBar.IsEffectivelyVisible && _floatingPillSpring is not null)
+        {
+            var dx = (_lastPillSlot.X - layout.SlotRect.X) + _floatingPillSpring.CurrentX;
+            var dy = (_lastPillSlot.Y - layout.SlotRect.Y) + _floatingPillSpring.CurrentY;
+            if (Math.Abs(dx) >= 3.0 || Math.Abs(dy) >= 3.0)
+            {
+                _floatingPillSpring.AnimateFrom(
+                    Math.Clamp(dx, -420.0, 420.0),
+                    Math.Clamp(dy, -320.0, 320.0),
+                    0.965,
+                    0.0,
+                    0.0,
+                    1.0,
+                    preserveVelocity: true);
+            }
+        }
+        else if (!allowSpringAnimation && _floatingPillSpring is { IsRunning: true })
+        {
+            _floatingPillSpring.SnapTo(0.0, 0.0, 1.0);
+        }
+
+        _lastPillSlot = layout.SlotRect;
+        _hasLastPillSlot = Bounds.Width > 0 && Bounds.Height > 0;
+    }
+
+    private double MeasureRestingPillWidth(double fallbackWidth)
+    {
+        var itemsW = TabStripItems.Bounds.Width;
+        if (itemsW <= 0 && TabStripItems.DesiredSize.Width > 0)
+        {
+            itemsW = TabStripItems.DesiredSize.Width;
+        }
+
+        if (itemsW > 0)
+        {
+            // Resting pill = tab items + grip handle (14px) + horizontal padding/borders (10px)
+            return itemsW + 24.0;
+        }
+
+        if (!PaneActionsPanel.IsVisible && PaneTabBar.Bounds.Width > 0)
+        {
+            return PaneTabBar.Bounds.Width;
+        }
+
+        return Math.Max(84.0, fallbackWidth);
+    }
+
+    private bool TryComputeBuiltInHeaderLayout(out FloatingDockLayout layout)
+    {
+        layout = default;
+        if (_groupVm is not { IsFloatingTabBar: true, ShowTabBar: true }
+            || _groupVm.FloatingTabDock is not (FloatingTabDockPosition.Auto or FloatingTabDockPosition.TopRight))
+        {
+            return false;
+        }
+
+        var paneW = Bounds.Width;
+        if (paneW <= 0)
+        {
+            return false;
+        }
+
+        var restingW = MeasureRestingPillWidth(116.0);
+
+        // 1. Waveform view -> embed cleanly into WaveformHeaderBar (34px built-in instrument title bar)
+        if (_groupVm.IsActiveTabWaveform)
+        {
+            var headerW = WaveformHeaderBar.Bounds.Width > 0 ? WaveformHeaderBar.Bounds.Width : Math.Max(0.0, paneW - 2.0);
+            var headerH = WaveformHeaderBar.Bounds.Height > 0 ? WaveformHeaderBar.Bounds.Height : 34.0;
+            var rightW = WaveformHeaderTools.Bounds.Width > 0
+                ? WaveformHeaderTools.Bounds.Width
+                : (headerW < 920.0 ? 228.0 : 435.0);
+            const double minLeftW = 122.0;
+            var availableW = headerW - 16.0 - rightW - minLeftW - 14.0;
+            if (headerW >= 380.0 && availableW >= 88.0)
+            {
+                var slotW = Math.Clamp(restingW, 72.0, availableW);
+                SetSingleHeaderAnchor(WaveformTabAnchor, slotW, new Thickness(6, 0, 8, 0));
+                var topOffset = Math.Round(1.0 + (headerH - FloatingPillHeight) * 0.5);
+                var rightInset = Math.Round(1.0 + 8.0 + rightW + 8.0);
+                var slotX = Math.Max(4.0, paneW - rightInset - slotW);
+                layout = new FloatingDockLayout(
+                    new Thickness(0, topOffset, rightInset, 0),
+                    TopLeftLegendInset: 0.0,
+                    TopRightLegendInset: 0.0,
+                    new Rect(slotX, topOffset, slotW, FloatingPillHeight),
+                    AttachedHeader: BuiltInHeaderTarget.WaveformHeader,
+                    AttachedTabScrollMaxWidth: Math.Max(48.0, availableW - 24.0));
+                return true;
+            }
+
+            return false;
+        }
+
+        // 2. Split-Channel terminal view -> embed cleanly into PrimaryChannelHeader (#1 28px header bar)
+        if (_activeSession is { ShowSplitChannels: true })
+        {
+            var headerW = PrimaryChannelHeader.Bounds.Width > 0 ? PrimaryChannelHeader.Bounds.Width : Math.Max(0.0, paneW - 2.0);
+            var headerH = PrimaryChannelHeader.Bounds.Height > 0 ? PrimaryChannelHeader.Bounds.Height : 28.0;
+            var rightToolsW = PrimaryChannelRightTools.Bounds.Width > 0 ? PrimaryChannelRightTools.Bounds.Width : 156.0;
+            const double minLeftW = 104.0;
+            var availableW = headerW - 12.0 - rightToolsW - minLeftW - 12.0;
+            if (headerW >= 300.0 && availableW >= 84.0)
+            {
+                var slotW = Math.Clamp(restingW, 68.0, availableW);
+                SetSingleHeaderAnchor(PrimaryChannelTabAnchor, slotW, new Thickness(6, 0, 6, 0));
+                var findH = _activeSession.IsFindBarOpen
+                    ? (FindBarHost.Bounds.Height > 0 ? FindBarHost.Bounds.Height : 38.0)
+                    : 0.0;
+                var topOffset = Math.Round(1.0 + findH + (headerH - AttachedCompactPillHeight) * 0.5);
+                var headerRightInPane = paneW - 1.0;
+                if (PrimaryChannelHeader.Bounds.Width > 0 && TerminalCardHost.Bounds.Width > 0)
+                {
+                    var rightPt = PrimaryChannelHeader.TranslatePoint(new Point(PrimaryChannelHeader.Bounds.Width, 0), TerminalCardHost);
+                    if (rightPt is not null && rightPt.Value.X > 0)
+                    {
+                        headerRightInPane = rightPt.Value.X;
+                    }
+                }
+
+                var rightInset = Math.Round(Math.Max(8.0, (paneW - headerRightInPane) + 6.0 + rightToolsW + 6.0));
+                var slotX = Math.Max(4.0, paneW - rightInset - slotW);
+                layout = new FloatingDockLayout(
+                    new Thickness(0, topOffset, rightInset, 0),
+                    TopLeftLegendInset: 0.0,
+                    TopRightLegendInset: 0.0,
+                    new Rect(slotX, topOffset, slotW, AttachedCompactPillHeight),
+                    AttachedHeader: BuiltInHeaderTarget.PrimaryChannelHeader,
+                    AttachedTabScrollMaxWidth: Math.Max(44.0, availableW - 24.0));
+                return true;
+            }
+        }
+
+        // 3. Open Find Bar on wide terminal -> embed cleanly on right side of FindBarHost (38px bar)
+        if (_activeSession is { IsFindBarOpen: true })
+        {
+            var barW = FindBarHost.Bounds.Width > 0 ? FindBarHost.Bounds.Width : Math.Max(0.0, paneW - 2.0);
+            var barH = FindBarHost.Bounds.Height > 0 ? FindBarHost.Bounds.Height : 38.0;
+            var availableW = Math.Min(barW - 320.0, barW * 0.42);
+            if (barW >= 500.0 && availableW >= 92.0)
+            {
+                var slotW = Math.Clamp(restingW, 72.0, availableW);
+                SetSingleHeaderAnchor(FindBarTabAnchor, slotW, new Thickness(8, 0, 0, 0));
+                var topOffset = Math.Round(1.0 + (barH - FloatingPillHeight) * 0.5);
+                const double rightInset = 11.0;
+                var slotX = Math.Max(4.0, paneW - rightInset - slotW);
+                layout = new FloatingDockLayout(
+                    new Thickness(0, topOffset, rightInset, 0),
+                    TopLeftLegendInset: 0.0,
+                    TopRightLegendInset: 0.0,
+                    new Rect(slotX, topOffset, slotW, FloatingPillHeight),
+                    AttachedHeader: BuiltInHeaderTarget.FindBar,
+                    AttachedTabScrollMaxWidth: Math.Max(48.0, availableW - 24.0));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ClearBuiltInHeaderAttachments()
+    {
+        ClearBuiltInHeaderAnchors();
+        _attachedHeaderTarget = BuiltInHeaderTarget.None;
+        PaneTabBar.Classes.Set("attached-header", false);
+        PaneTabBar.Classes.Set("attached-compact", false);
+    }
+
+    private void ClearBuiltInHeaderAnchors()
+    {
+        ResetAnchor(WaveformTabAnchor);
+        ResetAnchor(PrimaryChannelTabAnchor);
+        ResetAnchor(FindBarTabAnchor);
+    }
+
+    private void SetSingleHeaderAnchor(Border target, double width, Thickness margin)
+    {
+        if (!ReferenceEquals(target, WaveformTabAnchor)) ResetAnchor(WaveformTabAnchor);
+        if (!ReferenceEquals(target, PrimaryChannelTabAnchor)) ResetAnchor(PrimaryChannelTabAnchor);
+        if (!ReferenceEquals(target, FindBarTabAnchor)) ResetAnchor(FindBarTabAnchor);
+
+        var roundedW = Math.Round(width);
+        if (Math.Abs(target.Width - roundedW) >= 1.0)
+        {
+            target.Width = roundedW;
+        }
+
+        if (!target.Margin.Equals(margin))
+        {
+            target.Margin = margin;
+        }
+    }
+
+    private static void ResetAnchor(Border anchor)
+    {
+        if (anchor.Width != 0.0)
+        {
+            anchor.Width = 0.0;
+        }
+
+        if (!anchor.Margin.Equals(default))
+        {
+            anchor.Margin = default;
         }
     }
 
@@ -114,6 +480,11 @@ public partial class EditorGroupView
         double measuredPillWidth,
         double maxPillWidth)
     {
+        if (dock is FloatingTabDockPosition.Auto or FloatingTabDockPosition.TitleBar)
+        {
+            dock = FloatingTabDockPosition.TopRight;
+        }
+
         var paneW = Bounds.Width;
         var paneH = Bounds.Height;
         var pillW = measuredPillWidth > 0 ? measuredPillWidth : 120.0;
@@ -138,8 +509,6 @@ public partial class EditorGroupView
 
         if (isWaveform)
         {
-            // Top docks sit cleanly inside SerialPlotterControl's 26px PadTop strip, dynamically below
-            // both WaveformHeaderBar and multi-line WaveformCursorBar (zero button overlap).
             var headerH = WaveformHeaderBar.Bounds.Height > 0 ? WaveformHeaderBar.Bounds.Height : 34.0;
             var showCursorBar = _activeWaveform?.ShowCursorReadoutBar == true;
             var cursorH = showCursorBar
@@ -147,7 +516,6 @@ public partial class EditorGroupView
                 : 0.0;
             topSafe = 1.0 + headerH + cursorH + 1.0;
 
-            // Bottom docks clear WaveformChannelStatsBar, X-axis tick labels, and the timeline scrubber.
             var showStatsBar = _activeWaveform?.ShowChannelStatsBar == true;
             var statsH = showStatsBar
                 ? (WaveformChannelStatsBar.Bounds.Height > 0 ? WaveformChannelStatsBar.Bounds.Height : 78.0)
@@ -155,7 +523,7 @@ public partial class EditorGroupView
             var plotterBottomPad = PlotterControl.BottomReservedHeight;
             bottomSafe = 1.0 + statsH + plotterBottomPad + 6.0;
 
-            leftSafe = isBottom ? 64.0 : 10.0; // Bottom-left clears Plotter PadLeft (58px Y-axis ticks)
+            leftSafe = isBottom ? 64.0 : 10.0;
             rightSafe = isBottom ? 18.0 : 10.0;
 
             if (showTabBar && !isBottom)
@@ -183,7 +551,6 @@ public partial class EditorGroupView
         }
         else
         {
-            // Terminal view: clear FindBar & #1/#2 SplitChannel header at top; clear JumpToBottom & SelectionInspector at bottom.
             var findH = _activeSession?.IsFindBarOpen == true
                 ? (FindBarHost.Bounds.Height > 0 ? FindBarHost.Bounds.Height : 40.0)
                 : 0.0;
@@ -193,7 +560,7 @@ public partial class EditorGroupView
             topSafe = 1.0 + findH + channelH + 6.0;
 
             leftSafe = 10.0;
-            rightSafe = 18.0; // Clears right vertical TerminalScrollBar
+            rightSafe = 18.0;
 
             var hasSplitChannels = _activeSession is { ShowSplitChannels: true, ChannelPanes.Count: > 0 };
             var isHorizontalSplit = hasSplitChannels && !_activeSession!.IsSplitChannelsVertical;
@@ -313,17 +680,20 @@ public partial class EditorGroupView
             return;
         }
 
-        // Double-click grip handle to quickly snap back to the default TopRight corner.
+        // Double-click grip handle to quickly snap back to Smart Auto (built-in header / top window title bar).
         if (e.ClickCount >= 2)
         {
             CancelFloatingDockDrag();
-            _groupVm.SetFloatingTabDock(FloatingTabDockPosition.TopRight);
+            _groupVm.SetFloatingTabDock(FloatingTabDockPosition.Auto);
             e.Handled = true;
             return;
         }
 
+        _floatingPillSpring?.Stop();
+        ClearPillSpringTransform();
         _dockDragPressed = true;
         _dockDragActive = false;
+        _dockDragToTitleBar = false;
         _dockDragStartInPane = e.GetPosition(this);
         var origin = PaneTabBar.TranslatePoint(
             new Point(PaneTabBar.Bounds.Width * 0.5, PaneTabBar.Bounds.Height * 0.5),
@@ -365,14 +735,19 @@ public partial class EditorGroupView
             PaneTabBar.RenderTransform = _dockDragTransform;
         }
 
-        // Clamp translation so the dragged pill stays inside the pane viewport.
+        var mainWin = TopLevel.GetTopLevel(this) as MainWindow;
+        var inTitleBarZone = mainWin is not null && mainWin.IsWindowPointInTitleBarDockZone(e.GetPosition(mainWin));
+        _dockDragToTitleBar = inTitleBarZone;
+        mainWin?.SetTitleBarDockPreview(inTitleBarZone);
+
         var pillW = Math.Max(48.0, PaneTabBar.Bounds.Width);
         var pillH = Math.Max(FloatingPillHeight, PaneTabBar.Bounds.Height);
         var clampedCenterX = Bounds.Width > 0
             ? Math.Clamp(_dockDragStartPillCenter.X + dx, pillW * 0.5 + 4.0, Math.Max(pillW * 0.5 + 4.0, Bounds.Width - pillW * 0.5 - 4.0))
             : _dockDragStartPillCenter.X + dx;
+        var minY = inTitleBarZone ? -28.0 : pillH * 0.5 + 4.0;
         var clampedCenterY = Bounds.Height > 0
-            ? Math.Clamp(_dockDragStartPillCenter.Y + dy, pillH * 0.5 + 4.0, Math.Max(pillH * 0.5 + 4.0, Bounds.Height - pillH * 0.5 - 4.0))
+            ? Math.Clamp(_dockDragStartPillCenter.Y + dy, minY, Math.Max(pillH * 0.5 + 4.0, Bounds.Height - pillH * 0.5 - 4.0))
             : _dockDragStartPillCenter.Y + dy;
 
         if (_dockDragTransform is not null)
@@ -381,8 +756,18 @@ public partial class EditorGroupView
             _dockDragTransform.Y = clampedCenterY - _dockDragStartPillCenter.Y;
         }
 
-        _dockDragTarget = ResolveFloatingDockAnchor(new Point(clampedCenterX, clampedCenterY));
-        UpdateFloatingDockPreview(_dockDragTarget);
+        if (inTitleBarZone)
+        {
+            _dockDragTarget = FloatingTabDockPosition.TitleBar;
+            FloatingDockPreviewLayer.IsVisible = false;
+        }
+        else
+        {
+            // Resolve target anchor from the pointer itself so wide pills can still reach Left/Right corners
+            _dockDragTarget = ResolveFloatingDockAnchor(pos);
+            UpdateFloatingDockPreview(_dockDragTarget);
+        }
+
         e.Handled = true;
     }
 
@@ -394,15 +779,28 @@ public partial class EditorGroupView
         }
 
         var wasDragging = _dockDragActive;
-        var target = _dockDragTarget;
+        var toTitleBar = _dockDragToTitleBar;
+        var target = toTitleBar ? FloatingTabDockPosition.TitleBar : _dockDragTarget;
+        var releaseOffsetX = _dockDragTransform?.X ?? 0.0;
+        var releaseOffsetY = _dockDragTransform?.Y ?? 0.0;
         _dockDragPressed = false;
         e.Pointer.Capture(null);
         EndFloatingDockVisualState();
 
         if (wasDragging && _groupVm is { IsFloatingTabBar: true } group)
         {
+            // Seed FLIP spring from the exact release point so the pill springs magnetically into its slot!
+            if (_hasLastPillSlot && !toTitleBar)
+            {
+                _lastPillSlot = new Rect(
+                    _lastPillSlot.X + releaseOffsetX,
+                    _lastPillSlot.Y + releaseOffsetY,
+                    _lastPillSlot.Width,
+                    _lastPillSlot.Height);
+            }
+
             group.SetFloatingTabDock(target);
-            UpdateFloatingTabBarLayout();
+            UpdateFloatingTabBarLayout(allowSpringAnimation: !toTitleBar);
             e.Handled = true;
         }
     }
@@ -419,6 +817,8 @@ public partial class EditorGroupView
     private void EndFloatingDockVisualState()
     {
         _dockDragActive = false;
+        _dockDragToTitleBar = false;
+        (TopLevel.GetTopLevel(this) as MainWindow)?.SetTitleBarDockPreview(false);
         PaneTabBar.Classes.Set("dragging-dock", false);
         if (_dockDragTransform is not null)
         {
@@ -429,6 +829,28 @@ public partial class EditorGroupView
         PaneTabBar.ClearValue(RenderTransformProperty);
         FloatingDockPreviewLayer.IsVisible = false;
     }
+
+    internal FloatingTabDockPosition? ShowExternalDockPreview(Visual window, Point pointInWindow)
+    {
+        if (_groupVm?.IsFloatingTabBar != true || Bounds.Width <= 0 || Bounds.Height <= 0)
+        {
+            FloatingDockPreviewLayer.IsVisible = false;
+            return null;
+        }
+
+        var localPt = window.TranslatePoint(pointInWindow, this);
+        if (localPt is null)
+        {
+            FloatingDockPreviewLayer.IsVisible = false;
+            return null;
+        }
+
+        var anchor = ResolveFloatingDockAnchor(localPt.Value);
+        UpdateFloatingDockPreview(anchor);
+        return anchor;
+    }
+
+    internal void ClearExternalDockPreview() => FloatingDockPreviewLayer.IsVisible = false;
 
     internal FloatingTabDockPosition ResolveFloatingDockAnchor(Point pillCenterInPane)
     {
@@ -470,6 +892,15 @@ public partial class EditorGroupView
             {
                 CornerRadius = new CornerRadius(7),
                 IsHitTestVisible = false,
+                Transitions =
+                [
+                    new Avalonia.Animation.DoubleTransition
+                    {
+                        Property = OpacityProperty,
+                        Duration = TimeSpan.FromMilliseconds(140),
+                        Easing = Avalonia.Animation.Easings.Easing.Parse("0.16,1,0.3,1"),
+                    },
+                ],
             };
             _dockPreviewSlots[i] = slot;
             FloatingDockPreviewLayer.Children.Add(slot);
@@ -486,7 +917,7 @@ public partial class EditorGroupView
 
         EnsureFloatingDockPreviewSlots();
         var maxPillW = ResolveFloatingMaxWidth(_groupVm.IsActiveTabWaveform);
-        var pillW = Math.Max(80.0, PaneTabBar.Bounds.Width);
+        var pillW = Math.Max(80.0, PaneTabBar.Bounds.Width > 0 ? PaneTabBar.Bounds.Width : 120.0);
         var focusBrush = this.FindResource("Brush.Focus") as IBrush ?? Brushes.DeepSkyBlue;
 
         for (var i = 0; i < AllFloatingDockAnchors.Length; i++)

@@ -607,7 +607,7 @@
   </Style>
   <Style Selector="Expander.accordion[IsExpanded=True] /template/ Border#PART_AccordionBody">
     <Style.Animations>
-      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.22" Easing="0.16,1,0.3,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
           <Setter Property="TranslateTransform.Y" Value="-6" />
@@ -798,7 +798,48 @@
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
-  <!-- ==================== SESSION TAB PILLS ==================== -->
+  <!-- ==================== SESSION TAB PILLS & WINDOW TITLE BAR TAB CAPSULE ==================== -->
+  <Style Selector="Border.titlebar-tabs-host[IsVisible=True]">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="0.16,1,0.3,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.X" Value="-8" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.X" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.titlebar-dock-handle">
+    <Setter Property="Opacity" Value="0.62" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="0.16,1,0.3,1" />
+        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.16,1,0.3,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.titlebar-dock-handle:pointerover">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip2}" />
+  </Style>
+
+  <Style Selector="Button.tx-collapse-btn Path.tx-chev">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.16,1,0.3,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tx-collapse-btn.collapsed Path.tx-chev">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
+  </Style>
+
   <Style Selector="Border.feiyu-tab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -808,11 +849,14 @@
     <Setter Property="Padding" Value="7,0,5,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.16,1,0.3,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" Easing="0.16,1,0.3,1" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.16,1,0.3,1" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="0.16,1,0.3,1" />
       </Transitions>
     </Setter>
   </Style>
@@ -825,10 +869,15 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
   </Style>
   <Style Selector="Border.feiyu-tab.titlebar-tab">
-    <Setter Property="Height" Value="21" />
+    <Setter Property="Height" Value="22" />
     <Setter Property="Padding" Value="7,0,4,0" />
     <Setter Property="Margin" Value="0,0,3,0" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Border.titlebar-tabs-host.normal-mode Border.feiyu-tab.titlebar-tab">
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="8,0,5,0" />
+    <Setter Property="CornerRadius" Value="6" />
   </Style>
   <Style Selector="Border.feiyu-tab.titlebar-tab.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
@@ -1072,10 +1121,10 @@
           <Border Name="SwitchThumb" Width="11" Height="11" CornerRadius="6"
                   HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"
                   Background="#FFFFFF" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="0.6"
-                  RenderTransform="translateX(0px)">
+                  RenderTransformOrigin="50%,50%" RenderTransform="translateX(0px)">
             <Border.Transitions>
               <Transitions>
-                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.34,1.22,0.64,1" />
               </Transitions>
             </Border.Transitions>
           </Border>
@@ -1609,16 +1658,21 @@
     <Setter Property="Background" Value="{DynamicResource Brush.ScrollThumbPressed}" />
   </Style>
 
-  <!-- ==================== MOTION ENTRANCE CLASSES (Popovers, Panels, Floating Pills, Toasts) ==================== -->
+  <!-- ==================== APPLE / ARGUS MOTION ENTRANCE CLASSES ==================== -->
   <Style Selector="Border.ios-toast">
+    <Setter Property="RenderTransformOrigin" Value="50%,100%" />
     <Style.Animations>
-      <Animation Duration="0:0:0.28" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.30" Easing="0.34,1.22,0.64,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="20" />
+          <Setter Property="ScaleTransform.ScaleX" Value="0.94" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.94" />
+          <Setter Property="TranslateTransform.Y" Value="18" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
           <Setter Property="TranslateTransform.Y" Value="0" />
         </KeyFrame>
       </Animation>
@@ -1627,10 +1681,10 @@
 
   <Style Selector="Border.anim-slide-down[IsVisible=True]">
     <Style.Animations>
-      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.22" Easing="0.16,1,0.3,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="-12" />
+          <Setter Property="TranslateTransform.Y" Value="-10" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
@@ -1641,14 +1695,19 @@
   </Style>
 
   <Style Selector="Border.anim-pop-up[IsVisible=True]">
+    <Setter Property="RenderTransformOrigin" Value="50%,100%" />
     <Style.Animations>
-      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.22" Easing="0.16,1,0.3,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="14" />
+          <Setter Property="ScaleTransform.ScaleX" Value="0.96" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.96" />
+          <Setter Property="TranslateTransform.Y" Value="10" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
           <Setter Property="TranslateTransform.Y" Value="0" />
         </KeyFrame>
       </Animation>
@@ -1656,29 +1715,52 @@
   </Style>
 
   <Style Selector="Button.anim-pop-up[IsVisible=True]">
+    <Setter Property="RenderTransformOrigin" Value="50%,100%" />
     <Style.Animations>
-      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.22" Easing="0.34,1.20,0.64,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="12" />
+          <Setter Property="ScaleTransform.ScaleX" Value="0.94" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.94" />
+          <Setter Property="TranslateTransform.Y" Value="10" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
           <Setter Property="TranslateTransform.Y" Value="0" />
         </KeyFrame>
       </Animation>
     </Style.Animations>
   </Style>
 
-  <Style Selector="Border.anim-palette-card">
+  <Style Selector="Border.anim-modal-backdrop[IsVisible=True]">
     <Style.Animations>
-      <Animation Duration="0:0:0.22" Easing="0.22,1,0.36,1" FillMode="Forward">
+      <Animation Duration="0:0:0.18" Easing="0.16,1,0.3,1" FillMode="Forward">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
-          <Setter Property="TranslateTransform.Y" Value="-16" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.anim-palette-card">
+    <Setter Property="RenderTransformOrigin" Value="50%,0%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.24" Easing="0.16,1,0.3,1" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="ScaleTransform.ScaleX" Value="0.96" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.96" />
+          <Setter Property="TranslateTransform.Y" Value="-12" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="ScaleTransform.ScaleX" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
           <Setter Property="TranslateTransform.Y" Value="0" />
         </KeyFrame>
       </Animation>

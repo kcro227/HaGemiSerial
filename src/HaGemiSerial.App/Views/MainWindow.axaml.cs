@@ -3,12 +3,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.App.Views.Interactions;
 using HaGemiSerial.App.Views.Sidebar;
+using HaGemiSerial.Core.Configuration;
 
 namespace HaGemiSerial.App.Views;
 
@@ -21,6 +23,12 @@ public partial class MainWindow : Window
     private readonly OrthogonalSashHandle _txSashHandle;
     private readonly Dictionary<SidebarActivity, Control> _sidebarPages = [];
     private MainWindowViewModel? _boundVm;
+    private int _lastActivityIndex = -1;
+    private bool _titleBarDockDragPressed;
+    private bool _titleBarDockDragActive;
+    private Point _titleBarDockDragStart;
+    private EditorGroupView? _titleBarDockPreviewView;
+    private FloatingTabDockPosition? _titleBarDockTargetAnchor;
 
     public MainWindow()
     {
@@ -114,6 +122,7 @@ public partial class MainWindow : Window
 
     private void OnMainWindowDataContextChanged(object? sender, EventArgs e)
     {
+        CancelTitleBarDockDrag();
         _titleBarTabDragController.StopAnimation();
         if (_boundVm is not null)
         {
@@ -220,6 +229,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        CancelTitleBarDockDrag();
         _titleBarTabDragController.StopAnimation();
         RemoveHandler(PointerWheelChangedEvent, OnWindowPointerWheelChangedTunnel);
         WorkspaceColumnGrid.SizeChanged -= OnWorkspaceColumnSizeChanged;
@@ -257,21 +267,34 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainWindowViewModel.ShowSidebar) && _boundVm?.ShowSidebar == true && App.VisualVerification is null)
         {
             SidebarCard.Opacity = 0.0;
-            SidebarCard.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(-14px)");
+            SidebarCard.RenderTransform = TransformOperations.Parse("translateX(-16px) scale(0.985)");
             Dispatcher.UIThread.Post(() =>
             {
                 SidebarCard.Opacity = 1.0;
-                SidebarCard.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(0px)");
+                SidebarCard.RenderTransform = TransformOperations.Parse("translateX(0px) scale(1)");
             }, DispatcherPriority.Render);
         }
         else if (e.PropertyName is nameof(MainWindowViewModel.ActiveActivity) or nameof(MainWindowViewModel.ActiveActivityIndex) && _boundVm?.ShowSidebar == true && App.VisualVerification is null)
         {
-            SidebarContentHost.Opacity = 0.35;
-            SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(10px)");
+            var nextIdx = _boundVm.ActiveActivityIndex;
+            var offsetY = _lastActivityIndex >= 0 && nextIdx < _lastActivityIndex ? -10 : 10;
+            _lastActivityIndex = nextIdx;
+            SidebarContentHost.Opacity = 0.32;
+            SidebarContentHost.RenderTransform = TransformOperations.Parse($"translateY({offsetY}px)");
             Dispatcher.UIThread.Post(() =>
             {
                 SidebarContentHost.Opacity = 1.0;
-                SidebarContentHost.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
+                SidebarContentHost.RenderTransform = TransformOperations.Parse("translateY(0px)");
+            }, DispatcherPriority.Render);
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.ShowSharedTxPane) && _boundVm?.ShowSharedTxPane == true && !_txSashController.IsDragging && App.VisualVerification is null)
+        {
+            SharedTxCard.Opacity = 0.0;
+            SharedTxCard.RenderTransform = TransformOperations.Parse("translateY(14px)");
+            Dispatcher.UIThread.Post(() =>
+            {
+                SharedTxCard.Opacity = 1.0;
+                SharedTxCard.RenderTransform = TransformOperations.Parse("translateY(0px)");
             }, DispatcherPriority.Render);
         }
         else if (e.PropertyName == nameof(MainWindowViewModel.IsTxPaneHidden) && _boundVm is { } vm && App.VisualVerification is null)
@@ -520,10 +543,175 @@ public partial class MainWindow : Window
         for (var visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
         {
             if (visual is Button or TextBox or ComboBox or CheckBox) return true;
-            if (visual is Border border && border.Classes.Contains("titlebar-tab")) return true;
+            if (visual is Border border && (border.Classes.Contains("titlebar-tab") || border.Classes.Contains("titlebar-dock-handle"))) return true;
         }
 
         return false;
+    }
+
+    internal bool IsWindowPointInTitleBarDockZone(Point pointInWindow)
+    {
+        if (_boundVm is not { UseFloatingTabs: true, IsFocusMode: false })
+        {
+            return false;
+        }
+
+        var barH = TitleBarHost.Bounds.Height > 0 ? TitleBarHost.Bounds.Height : 38.0;
+        return pointInWindow.Y <= barH + 18.0;
+    }
+
+    internal void SetTitleBarDockPreview(bool visible)
+    {
+        if (visible)
+        {
+            TitleBarDockDropPreview.IsVisible = true;
+            TitleBarDockDropPreview.Opacity = 1.0;
+            TitleBarDockDropPreview.RenderTransform = TransformOperations.Parse("scale(1)");
+        }
+        else
+        {
+            TitleBarDockDropPreview.Opacity = 0.0;
+            TitleBarDockDropPreview.RenderTransform = TransformOperations.Parse("scale(0.95)");
+            TitleBarDockDropPreview.IsVisible = false;
+        }
+    }
+
+    private void OnTitleBarDockHandlePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_boundVm is not { UseFloatingTabs: true, IsFocusMode: false } vm
+            || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (e.ClickCount >= 2)
+        {
+            CancelTitleBarDockDrag();
+            var target = FindFocusedTitleBarHostedGroup(vm);
+            target?.SetFloatingTabDock(FloatingTabDockPosition.TopRight);
+            e.Handled = true;
+            return;
+        }
+
+        _titleBarDockDragPressed = true;
+        _titleBarDockDragActive = false;
+        _titleBarDockDragStart = e.GetPosition(this);
+        _titleBarDockTargetAnchor = null;
+        e.Pointer.Capture(TitleBarDockHandle);
+        e.Handled = true;
+    }
+
+    private void OnTitleBarDockHandlePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_titleBarDockDragPressed || _boundVm is not { UseFloatingTabs: true, IsFocusMode: false } vm)
+        {
+            return;
+        }
+
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            e.Pointer.Capture(null);
+            CancelTitleBarDockDrag();
+            return;
+        }
+
+        var pos = e.GetPosition(this);
+        if (!_titleBarDockDragActive)
+        {
+            if (Math.Abs(pos.X - _titleBarDockDragStart.X) < 6.0 && Math.Abs(pos.Y - _titleBarDockDragStart.Y) < 6.0)
+            {
+                return;
+            }
+
+            _titleBarDockDragActive = true;
+        }
+
+        if (IsWindowPointInTitleBarDockZone(pos))
+        {
+            ClearTitleBarDockPanePreview();
+            SetTitleBarDockPreview(true);
+            _titleBarDockTargetAnchor = FloatingTabDockPosition.TitleBar;
+            e.Handled = true;
+            return;
+        }
+
+        SetTitleBarDockPreview(false);
+        var hostGroup = FindFocusedTitleBarHostedGroup(vm);
+        var targetView = WorkspaceSplitHost.FindViewAtWindowPoint(this, pos)
+            ?? WorkspaceSplitHost.FindViewForGroup(hostGroup);
+        if (!ReferenceEquals(_titleBarDockPreviewView, targetView))
+        {
+            _titleBarDockPreviewView?.ClearExternalDockPreview();
+            _titleBarDockPreviewView = targetView;
+        }
+
+        _titleBarDockTargetAnchor = targetView?.ShowExternalDockPreview(this, pos);
+        e.Handled = true;
+    }
+
+    private void OnTitleBarDockHandlePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_titleBarDockDragPressed)
+        {
+            return;
+        }
+
+        var wasDragging = _titleBarDockDragActive;
+        var anchor = _titleBarDockTargetAnchor;
+        var previewGroup = _titleBarDockPreviewView?.DataContext as EditorGroupViewModel;
+        _titleBarDockDragPressed = false;
+        e.Pointer.Capture(null);
+        CancelTitleBarDockDrag();
+
+        if (wasDragging && anchor is { } dock && _boundVm is { UseFloatingTabs: true, IsFocusMode: false } vm)
+        {
+            var group = previewGroup is { IsHostedInWindowTitleBar: true } ? previewGroup : FindFocusedTitleBarHostedGroup(vm);
+            group?.SetFloatingTabDock(dock);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTitleBarDockHandlePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
+        CancelTitleBarDockDrag();
+
+    private void CancelTitleBarDockDrag()
+    {
+        _titleBarDockDragPressed = false;
+        _titleBarDockDragActive = false;
+        _titleBarDockTargetAnchor = null;
+        SetTitleBarDockPreview(false);
+        ClearTitleBarDockPanePreview();
+    }
+
+    private void ClearTitleBarDockPanePreview()
+    {
+        _titleBarDockPreviewView?.ClearExternalDockPreview();
+        _titleBarDockPreviewView = null;
+    }
+
+    private static EditorGroupViewModel? FindFocusedTitleBarHostedGroup(MainWindowViewModel vm) =>
+        vm.FocusedGroup.IsVisibleInTitleBarTabs
+            ? vm.FocusedGroup
+            : vm.EditorGroups.FirstOrDefault(g => g.IsVisibleInTitleBarTabs);
+
+    private void OnTitleBarTabSetDockClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag, DataContext: WorkspaceDocumentViewModel tab }
+            && Enum.TryParse<FloatingTabDockPosition>(tag, out var dock))
+        {
+            _boundVm?.SetWorkspaceTabDock(tab, dock);
+        }
+    }
+
+    private void OnTitleBarHostSetDockClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag }
+            && Enum.TryParse<FloatingTabDockPosition>(tag, out var dock)
+            && _boundVm is { } vm)
+        {
+            var group = FindFocusedTitleBarHostedGroup(vm) ?? vm.FocusedGroup;
+            group.SetFloatingTabDock(dock);
+        }
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)

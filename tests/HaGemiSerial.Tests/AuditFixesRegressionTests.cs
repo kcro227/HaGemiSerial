@@ -52,7 +52,7 @@ public sealed class AuditFixesRegressionTests
         var sanitized = AppConfigStore.ImportSettingsJson(json);
         Assert.Single(sanitized.PortAliases);
         Assert.Equal("PrimarySensor", sanitized.PortAliases["COM3"]);
-        Assert.Equal(FloatingTabDockPosition.TopRight, sanitized.FloatingTabDock);
+        Assert.Equal(FloatingTabDockPosition.Auto, sanitized.FloatingTabDock);
         Assert.Null(sanitized.Workspace?.FloatingTabDock);
     }
 

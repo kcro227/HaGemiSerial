@@ -411,7 +411,8 @@ public sealed partial class MainWindowViewModel
             OnGroupCloseTab,
             OnGroupSplitTab,
             MergeGroupAway,
-            OnGroupFloatingTabDockChanged)
+            OnGroupFloatingTabDockChanged,
+            OnGroupTitleBarHostingChanged)
         {
             IsFocusMode = IsFocusMode,
             UseFloatingTabs = UseFloatingTabs,
@@ -442,7 +443,6 @@ public sealed partial class MainWindowViewModel
             leaves[i].IsFocusedGroup = ReferenceEquals(leaves[i], _focusedGroup);
             leaves[i].IsFocusMode = IsFocusMode;
             leaves[i].UseFloatingTabs = UseFloatingTabs;
-            leaves[i].ShowTitleBarGroupSeparator = split && i > 0;
         }
 
         IsSplitActive = split;
@@ -451,7 +451,7 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(SecondaryGroup));
         OnPropertyChanged(nameof(PaneCount));
         OnPropertyChanged(nameof(FocusedActiveTab));
-        NotifyTitleBarTabVisibility();
+        SyncTitleBarTabGroups();
 
         if (notifyLayoutChanged)
         {
@@ -469,6 +469,7 @@ public sealed partial class MainWindowViewModel
 
         OnPropertyChanged(nameof(FocusedActiveTab));
         OnPropertyChanged(nameof(FloatingTabDockIndex));
+        OnPropertyChanged(nameof(ShowSplitFocusChip));
     }
 
     private SerialPortInfo? PickNextAvailablePort()

@@ -5,6 +5,7 @@
         xmlns:ctrl="using:HaGemiSerial.App.Controls"
         xmlns:shell="using:HaGemiSerial.App.Views.Shell"
         xmlns:models="using:HaGemiSerial.Core.Models"
+        xmlns:cfg="using:HaGemiSerial.Core.Configuration"
         x:Class="HaGemiSerial.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Classes.liquid="{Binding Appearance.IsLiquidGlass}"
@@ -43,6 +44,11 @@
                 Background="{DynamicResource Brush.BgTitlebar}"
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                 PointerPressed="OnTitleBarPointerPressed">
+          <Border.Transitions>
+            <Transitions>
+              <DoubleTransition Property="Height" Duration="0:0:0.24" Easing="0.16,1,0.3,1" />
+            </Transitions>
+          </Border.Transitions>
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
               <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True" ToolTip.Tip="{Binding ApplicationTitle}">
@@ -67,102 +73,187 @@
               </Border>
             </StackPanel>
 
-            <!-- Focus-Mode Title Bar Tabs (left, scrollable with drag gap) + Integrated RX Action Toolbar (right) -->
+            <!-- Title Bar Tabs (Smart/TitleBar dock & Focus Mode, scrollable with drag gap) + Integrated RX Action Toolbar (right) -->
             <Grid Name="TitleBarWorkspaceGrid" Grid.Column="1" ColumnDefinitions="*,Auto" ClipToBounds="True">
-              <Border Name="TitleBarTabStripHost" Grid.Column="0"
-                      IsVisible="{Binding ShowTitleBarTabs}"
-                      Background="Transparent" Margin="2,0,14,0"
-                      VerticalAlignment="Stretch" ClipToBounds="True">
-                <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center" LastChildFill="True">
-                  <Button Name="TitleBarAddTabBtn" DockPanel.Dock="Right"
-                          Classes="ghost titlebar-add-tab" Focusable="False"
-                          Width="21" Height="21" Padding="0" Margin="2,0,0,0"
-                          VerticalAlignment="Center"
-                          Command="{Binding AddNewSessionCommand}"
-                          ToolTip.Tip="{DynamicResource Loc.Tab.NewConnection}">
-                    <PathIcon Data="{StaticResource IconPlus}" Width="9.5" Height="9.5" />
-                  </Button>
+              <Panel Grid.Column="0" ClipToBounds="True">
+                <Border Name="TitleBarTabStripHost"
+                        Classes="titlebar-tabs-host"
+                        Classes.normal-mode="{Binding !IsFocusMode}"
+                        IsVisible="{Binding ShowTitleBarTabs}"
+                        Background="Transparent" Margin="2,0,14,0"
+                        VerticalAlignment="Stretch" ClipToBounds="True">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="新建连接 (Ctrl+N)" Command="{Binding AddNewSessionCommand}" />
+                      <MenuItem Header="打开波形视图" Command="{Binding OpenWaveformWorkspaceCommand}" />
+                      <Separator IsVisible="{Binding ShowTitleBarDockHandle}" />
+                      <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockMenu}" IsVisible="{Binding ShowTitleBarDockHandle}">
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockAuto}" Tag="Auto" Click="OnTitleBarHostSetDockClick" />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTitleBar}" Tag="TitleBar" Click="OnTitleBarHostSetDockClick" />
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopLeft}" Tag="TopLeft" Click="OnTitleBarHostSetDockClick" />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopCenter}" Tag="TopCenter" Click="OnTitleBarHostSetDockClick" />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopRight}" Tag="TopRight" Click="OnTitleBarHostSetDockClick" />
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomLeft}" Tag="BottomLeft" Click="OnTitleBarHostSetDockClick" />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomCenter}" Tag="BottomCenter" Click="OnTitleBarHostSetDockClick" />
+                        <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomRight}" Tag="BottomRight" Click="OnTitleBarHostSetDockClick" />
+                      </MenuItem>
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center" LastChildFill="True">
+                    <Border Name="TitleBarDockHandle"
+                            DockPanel.Dock="Left"
+                            Classes="titlebar-dock-handle"
+                            IsVisible="{Binding ShowTitleBarDockHandle}"
+                            Width="13" Height="20" CornerRadius="4"
+                            Margin="0,0,3,0" Background="Transparent" Cursor="SizeAll"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="{DynamicResource Loc.FloatingTabs.TitleBarHandleTip}"
+                            PointerPressed="OnTitleBarDockHandlePointerPressed"
+                            PointerMoved="OnTitleBarDockHandlePointerMoved"
+                            PointerReleased="OnTitleBarDockHandlePointerReleased"
+                            PointerCaptureLost="OnTitleBarDockHandlePointerCaptureLost">
+                      <Canvas Width="6" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <Ellipse Canvas.Left="0" Canvas.Top="0" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                        <Ellipse Canvas.Left="4" Canvas.Top="0" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                        <Ellipse Canvas.Left="0" Canvas.Top="4" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                        <Ellipse Canvas.Left="4" Canvas.Top="4" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                        <Ellipse Canvas.Left="0" Canvas.Top="8" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                        <Ellipse Canvas.Left="4" Canvas.Top="8" Width="2" Height="2" Fill="{DynamicResource Brush.TextMuted}" />
+                      </Canvas>
+                    </Border>
 
-                  <ScrollViewer Name="TitleBarTabScrollViewer"
-                                HorizontalScrollBarVisibility="Hidden"
-                                VerticalScrollBarVisibility="Disabled"
-                                VerticalAlignment="Center"
-                                PointerWheelChanged="OnTitleBarTabScrollWheel">
-                    <ItemsControl Name="TitleBarTabGroups" ItemsSource="{Binding EditorGroups}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:EditorGroupViewModel">
-                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
-                                      Classes.split-group="{Binding IsSplitActive}"
-                                      Classes.focused-group="{Binding IsFocusedGroup}">
-                            <Border IsVisible="{Binding ShowTitleBarGroupSeparator}"
-                                    Width="1" Height="13" Margin="2,0,5,0"
-                                    Background="{DynamicResource Brush.BorderStrong}"
-                                    VerticalAlignment="Center" IsHitTestVisible="False" />
-                            <ItemsControl ItemsSource="{Binding Tabs}">
-                              <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
-                                </ItemsPanelTemplate>
-                              </ItemsControl.ItemsPanel>
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:WorkspaceDocumentViewModel">
-                                  <Border Classes="feiyu-tab titlebar-tab"
-                                          Classes.active="{Binding IsActiveTab}"
-                                          ToolTip.Tip="{Binding TabDisplayLabel}"
-                                          PointerPressed="OnTitleBarTabPointerPressed"
-                                          PointerMoved="OnTitleBarTabPointerMoved"
-                                          PointerReleased="OnTitleBarTabPointerReleased"
-                                          PointerCaptureLost="OnTitleBarTabPointerCaptureLost">
-                                    <Border.ContextMenu>
-                                      <ContextMenu>
-                                        <MenuItem Header="{DynamicResource Loc.Tab.ToggleConnection}"
-                                                  IsVisible="{Binding IsSession}"
-                                                  Click="OnTitleBarTabToggleConnectionClick" />
-                                        <MenuItem Header="{DynamicResource Loc.Tab.SplitRight}"
-                                                  Click="OnTitleBarTabSplitRightClick" />
-                                        <MenuItem Header="{DynamicResource Loc.Tab.SplitDown}"
-                                                  Click="OnTitleBarTabSplitDownClick" />
-                                        <MenuItem Header="{DynamicResource Loc.Tab.MergePaneAway}"
-                                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSplitActive}"
-                                                  Click="OnTitleBarTabMergePaneClick" />
-                                        <Separator />
-                                        <MenuItem Header="{DynamicResource Loc.Tab.Close}"
-                                                  Foreground="{DynamicResource Brush.Failure}"
-                                                  Click="OnTitleBarTabCloseClick" />
-                                      </ContextMenu>
-                                    </Border.ContextMenu>
+                    <Button Name="TitleBarAddTabBtn" DockPanel.Dock="Right"
+                            Classes="ghost titlebar-add-tab" Focusable="False"
+                            Width="21" Height="21" Padding="0" Margin="2,0,0,0"
+                            VerticalAlignment="Center"
+                            Command="{Binding AddNewSessionCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Tab.NewConnection}">
+                      <PathIcon Data="{StaticResource IconPlus}" Width="9.5" Height="9.5" />
+                    </Button>
 
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
-                                      <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
-                                      <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11"
-                                                 MaxWidth="172" TextTrimming="CharacterEllipsis"
-                                                 Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
-                                                 IsHitTestVisible="False" />
-                                      <Button Name="TabCloseBtn" Classes="ghost" Width="16" Height="16" Padding="0" CornerRadius="4"
-                                              Focusable="False" ClickMode="Press"
-                                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Click="OnTitleBarTabCloseClick"
-                                              ToolTip.Tip="{DynamicResource Loc.Tab.Close}">
-                                        <PathIcon Data="{StaticResource IconClose}" Width="7.5" Height="7.5" IsHitTestVisible="False" />
-                                      </Button>
-                                    </StackPanel>
-                                  </Border>
-                                </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                          </StackPanel>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
-                </DockPanel>
-              </Border>
+                    <ScrollViewer Name="TitleBarTabScrollViewer"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled"
+                                  VerticalAlignment="Center"
+                                  PointerWheelChanged="OnTitleBarTabScrollWheel">
+                      <ItemsControl Name="TitleBarTabGroups" ItemsSource="{Binding EditorGroups}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:EditorGroupViewModel">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsVisibleInTitleBarTabs}"
+                                        Classes.split-group="{Binding IsSplitActive}"
+                                        Classes.focused-group="{Binding IsFocusedGroup}">
+                              <Border IsVisible="{Binding ShowTitleBarGroupSeparator}"
+                                      Width="1" Height="13" Margin="2,0,5,0"
+                                      Background="{DynamicResource Brush.BorderStrong}"
+                                      VerticalAlignment="Center" IsHitTestVisible="False" />
+                              <ItemsControl ItemsSource="{Binding Tabs}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                                  </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:WorkspaceDocumentViewModel">
+                                    <Border Classes="feiyu-tab titlebar-tab"
+                                            Classes.active="{Binding IsActiveTab}"
+                                            ToolTip.Tip="{Binding TabDisplayLabel}"
+                                            PointerPressed="OnTitleBarTabPointerPressed"
+                                            PointerMoved="OnTitleBarTabPointerMoved"
+                                            PointerReleased="OnTitleBarTabPointerReleased"
+                                            PointerCaptureLost="OnTitleBarTabPointerCaptureLost">
+                                      <Border.ContextMenu>
+                                        <ContextMenu>
+                                          <MenuItem Header="{DynamicResource Loc.Tab.ToggleConnection}"
+                                                    IsVisible="{Binding IsSession}"
+                                                    Click="OnTitleBarTabToggleConnectionClick" />
+                                          <MenuItem Header="{DynamicResource Loc.Tab.SplitRight}"
+                                                    Click="OnTitleBarTabSplitRightClick" />
+                                          <MenuItem Header="{DynamicResource Loc.Tab.SplitDown}"
+                                                    Click="OnTitleBarTabSplitDownClick" />
+                                          <MenuItem Header="{DynamicResource Loc.Tab.MergePaneAway}"
+                                                    IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSplitActive}"
+                                                    Click="OnTitleBarTabMergePaneClick" />
+                                          <Separator IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTitleBarDockHandle}" />
+                                          <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockMenu}"
+                                                    IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTitleBarDockHandle}">
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockAuto}" Tag="Auto" Click="OnTitleBarTabSetDockClick" />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTitleBar}" Tag="TitleBar" Click="OnTitleBarTabSetDockClick" />
+                                            <Separator />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopLeft}" Tag="TopLeft" Click="OnTitleBarTabSetDockClick" />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopCenter}" Tag="TopCenter" Click="OnTitleBarTabSetDockClick" />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockTopRight}" Tag="TopRight" Click="OnTitleBarTabSetDockClick" />
+                                            <Separator />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomLeft}" Tag="BottomLeft" Click="OnTitleBarTabSetDockClick" />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomCenter}" Tag="BottomCenter" Click="OnTitleBarTabSetDockClick" />
+                                            <MenuItem Header="{DynamicResource Loc.FloatingTabs.DockBottomRight}" Tag="BottomRight" Click="OnTitleBarTabSetDockClick" />
+                                          </MenuItem>
+                                          <Separator />
+                                          <MenuItem Header="{DynamicResource Loc.Tab.Close}"
+                                                    Foreground="{DynamicResource Brush.Failure}"
+                                                    Click="OnTitleBarTabCloseClick" />
+                                        </ContextMenu>
+                                      </Border.ContextMenu>
+
+                                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+                                        <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                        <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11"
+                                                   MaxWidth="172" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
+                                                   IsHitTestVisible="False" />
+                                        <Button Name="TabCloseBtn" Classes="ghost" Width="16" Height="16" Padding="0" CornerRadius="4"
+                                                Focusable="False" ClickMode="Press"
+                                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Command="{Binding $parent[ItemsControl].((vm:EditorGroupViewModel)DataContext).CloseTabCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="{DynamicResource Loc.Tab.Close}">
+                                          <PathIcon Data="{StaticResource IconClose}" Width="7.5" Height="7.5" IsHitTestVisible="False" />
+                                        </Button>
+                                      </StackPanel>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+
+                <!-- Magnetic Drop Zone Preview when dragging a floating pane tab pill up into the Window Title Bar -->
+                <Border Name="TitleBarDockDropPreview"
+                        IsVisible="False" IsHitTestVisible="False"
+                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Height="24" Margin="4,0,12,0" Padding="10,0"
+                        CornerRadius="6"
+                        Background="{DynamicResource Brush.AccentSoft}"
+                        BorderBrush="{DynamicResource Brush.Focus}"
+                        BorderThickness="1.5"
+                        Opacity="0"
+                        RenderTransformOrigin="50%,50%" RenderTransform="scale(0.95)">
+                  <Border.Transitions>
+                    <Transitions>
+                      <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="0.16,1,0.3,1" />
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.16,1,0.3,1" />
+                    </Transitions>
+                  </Border.Transitions>
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="↑" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" />
+                    <TextBlock Text="{DynamicResource Loc.FloatingTabs.TitleBarDropHint}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Panel>
 
               <!-- Integrated RX Action Toolbar (reclaims vertical height above the terminal; left portion remains draggable) -->
               <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -382,15 +473,15 @@
                   RenderTransformOrigin="0%,50%" RenderTransform="translateX(0px)">
             <Border.Transitions>
               <Transitions>
-                <DoubleTransition Property="Opacity" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
-                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.22,1,0.36,1" />
+                <DoubleTransition Property="Opacity" Duration="0:0:0.24" Easing="0.16,1,0.3,1" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.28" Easing="0.16,1,0.3,1" />
               </Transitions>
             </Border.Transitions>
             <Panel Name="SidebarContentHost" RenderTransformOrigin="50%,0%" RenderTransform="translateY(0px)">
               <Panel.Transitions>
                 <Transitions>
-                  <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
-                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="0.22,1,0.36,1" />
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.20" Easing="0.16,1,0.3,1" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="0.16,1,0.3,1" />
                 </Transitions>
               </Panel.Transitions>
               <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgSidebar}" Margin="0,-1,0,0" />
@@ -465,9 +556,17 @@
 
             <!-- Row 2: Single Shared Focus-Following TX Send Card (targets focused pane's ToolbarSession) -->
             <Border Name="SharedTxCard" Grid.Row="2"
+                    Classes="anim-tx-card"
                     IsVisible="{Binding ShowSharedTxPane}"
                     Height="{Binding ToolbarSession.TxCardHeight}"
-                    CornerRadius="{DynamicResource Radius.Pane}" MinHeight="32">
+                    CornerRadius="{DynamicResource Radius.Pane}" MinHeight="32"
+                    RenderTransformOrigin="50%,100%" RenderTransform="translateY(0px)">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="0.16,1,0.3,1" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="0.16,1,0.3,1" />
+                </Transitions>
+              </Border.Transitions>
               <Panel>
                 <!-- Layer 0: Clipped content surface (1px inset keeps opaque TX header bar strictly inside rounded corners) -->
                 <Border Background="{DynamicResource Brush.BgEditor}"
@@ -505,11 +604,16 @@
                         </StackPanel>
                       </Button>
 
-                      <Button Classes="icon-btn" Focusable="False" Width="24" Height="24" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="精简折叠 / 展开发送区">
-                        <Panel>
-                          <TextBlock Text="⌄" FontSize="13" IsVisible="{Binding !IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-3,0,0" />
-                          <TextBlock Text="⌃" FontSize="13" IsVisible="{Binding IsTxCollapsed}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,3,0,0" />
-                        </Panel>
+                      <Button Classes="icon-btn tx-collapse-btn" Classes.collapsed="{Binding IsTxCollapsed}"
+                              Focusable="False" Width="24" Height="24" Command="{Binding ToggleTxCollapsedCommand}" ToolTip.Tip="精简折叠 / 展开发送区">
+                        <Viewbox Width="11" Height="11">
+                          <Canvas Width="16" Height="16">
+                            <Path Classes="tx-chev" Data="M4 6l4 4 4-4"
+                                  Fill="Transparent" Stretch="None"
+                                  Stroke="{Binding $parent[Button].Foreground}"
+                                  StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Canvas>
+                        </Viewbox>
                       </Button>
 
                       <Button Classes="icon-btn" Focusable="False" Width="24" Height="24" Command="{Binding HideTxPaneCommand}" ToolTip.Tip="完全隐藏发送区 (Ctrl+J，可从标题栏「发送」重新打开)">
@@ -687,7 +791,7 @@
     </Border>
 
     <!-- ==================== OVERLAY 1: VS CODE COMMAND PALETTE (Ctrl+Shift+P) ==================== -->
-    <Border IsVisible="{Binding CommandPalette.IsOpen}" Background="{DynamicResource Brush.ModalBackdrop}"
+    <Border Classes="anim-modal-backdrop" IsVisible="{Binding CommandPalette.IsOpen}" Background="{DynamicResource Brush.ModalBackdrop}"
             PointerPressed="OnPaletteBackdropPointerPressed">
       <Border Classes="anim-palette-card" Width="540" MaxHeight="420" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,68,0,0"
               Background="{DynamicResource Brush.BgPanelElevated}"

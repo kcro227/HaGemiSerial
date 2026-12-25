@@ -1,10 +1,10 @@
 using System.ComponentModel;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media.Transformation;
+using Avalonia.Media;
 using Avalonia.Threading;
 using HaGemiSerial.App.ViewModels;
+using HaGemiSerial.App.Views.Interactions;
 
 namespace HaGemiSerial.App.Views.Shell;
 
@@ -13,11 +13,32 @@ public partial class ActivityBarView : UserControl
     private MainWindowViewModel? _vm;
     private double _lastIndicatorY = double.NaN;
     private bool? _lastSidebarOpen;
+    private readonly ScaleTransform _indicatorScale = new(1.0, 1.0);
+    private readonly TranslateTransform _indicatorTranslate = new(0.0, 12.0);
+    private readonly TransformGroup _indicatorTransform = new();
+    private readonly SpringMotion1D _indicatorSpring;
 
     public ActivityBarView()
     {
         InitializeComponent();
+        _indicatorTransform.Children.Add(_indicatorScale);
+        _indicatorTransform.Children.Add(_indicatorTranslate);
+        ActiveIndicatorPill.RenderTransform = _indicatorTransform;
+        _indicatorSpring = new SpringMotion1D(
+            ActiveIndicatorPill,
+            ApplyIndicatorPhysics,
+            omega: 24.0,
+            zeta: 0.80);
         DataContextChanged += OnDataContextChanged;
+    }
+
+    private void ApplyIndicatorPhysics(double y, double velocity)
+    {
+        var baseScaleY = _vm?.ShowSidebar == true ? 1.0 : 0.45;
+        // Apple Dynamic Island / Argus fluid stretch proportional to instantaneous glide velocity
+        var velocityStretch = 1.0 + Math.Clamp(Math.Abs(velocity) / 1450.0, 0.0, 0.42);
+        _indicatorScale.ScaleY = baseScaleY * velocityStretch;
+        _indicatorTranslate.Y = y;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -30,11 +51,12 @@ public partial class ActivityBarView : UserControl
             _vm.PropertyChanged += OnVmPropertyChanged;
         }
 
-        Dispatcher.UIThread.Post(UpdateIndicatorPosition, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => UpdateIndicatorPosition(instant: true), DispatcherPriority.Loaded);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _indicatorSpring.Stop();
         ActivityBarRoot.SizeChanged -= OnActivityBarSizeChanged;
         if (_vm is not null)
         {
@@ -56,7 +78,7 @@ public partial class ActivityBarView : UserControl
         if (_vm is not null)
         {
             _vm.PropertyChanged += OnVmPropertyChanged;
-            Dispatcher.UIThread.Post(UpdateIndicatorPosition, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() => UpdateIndicatorPosition(instant: true), DispatcherPriority.Loaded);
         }
     }
 
@@ -76,7 +98,7 @@ public partial class ActivityBarView : UserControl
             or nameof(MainWindowViewModel.IsSettingsTab)
             or nameof(MainWindowViewModel.IsAboutTab))
         {
-            Dispatcher.UIThread.Post(UpdateIndicatorPosition, DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() => UpdateIndicatorPosition(instant: false), DispatcherPriority.Render);
         }
     }
 
@@ -84,7 +106,7 @@ public partial class ActivityBarView : UserControl
     {
         if (_vm is not null)
         {
-            UpdateIndicatorPosition();
+            UpdateIndicatorPosition(instant: true);
         }
     }
 
@@ -107,7 +129,7 @@ public partial class ActivityBarView : UserControl
         return null;
     }
 
-    private void UpdateIndicatorPosition()
+    private void UpdateIndicatorPosition(bool instant = false)
     {
         var activeBtn = ResolveActiveButton();
         if (activeBtn is null || activeBtn.Bounds.Height <= 0)
@@ -130,11 +152,10 @@ public partial class ActivityBarView : UserControl
             return;
         }
 
+        var firstPosition = double.IsNaN(_lastIndicatorY);
         _lastIndicatorY = targetY;
         _lastSidebarOpen = open;
-        var scaleY = open ? 1.0 : 0.45;
-        ActiveIndicatorPill.RenderTransform = TransformOperations.Parse(
-            string.Create(CultureInfo.InvariantCulture, $"scaleY({scaleY:0.##}) translateY({targetY:0.##}px)"));
         ActiveIndicatorPill.Opacity = open ? 1.0 : 0.4;
+        _indicatorSpring.AnimateTo(targetY, instant: instant || firstPosition);
     }
 }

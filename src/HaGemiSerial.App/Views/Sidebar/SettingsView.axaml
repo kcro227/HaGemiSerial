@@ -67,10 +67,12 @@
             <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabs}" TextWrapping="Wrap" FontSize="11.5" />
           </CheckBox>
           <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabsHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="*,112" IsVisible="{Binding UseFloatingTabs}">
+          <Grid ColumnDefinitions="*,132" IsVisible="{Binding UseFloatingTabs}">
             <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabsDock}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
             <ComboBox Grid.Column="1" Classes="compact" HorizontalAlignment="Stretch"
                       SelectedIndex="{Binding FloatingTabDockIndex, Mode=TwoWay}">
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockAuto}" />
+              <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTitleBar}" />
               <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopRight}" />
               <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopCenter}" />
               <ComboBoxItem Content="{DynamicResource Loc.FloatingTabs.DockTopLeft}" />

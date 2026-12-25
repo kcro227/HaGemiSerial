@@ -48,6 +48,8 @@ public enum FloatingTabDockPosition
     BottomRight = 3,
     BottomCenter = 4,
     BottomLeft = 5,
+    TitleBar = 6,
+    Auto = 7,
 }
 
 public sealed record SavedPane
@@ -181,7 +183,7 @@ public sealed record AppSettings
     public bool IsWindowMaximized { get; init; }
     public bool IsFocusMode { get; init; }
     public bool UseFloatingTabs { get; init; } = true;
-    public FloatingTabDockPosition FloatingTabDock { get; init; } = FloatingTabDockPosition.TopRight;
+    public FloatingTabDockPosition FloatingTabDock { get; init; } = FloatingTabDockPosition.Auto;
 
     // FeiyuSerial Display view settings
     public string EncodingName { get; init; } = "utf8";
@@ -711,7 +713,7 @@ public sealed class AppConfigStore
                 : 180.0,
             WindowWidth = ClampFinite(settings.WindowWidth, 1024.0, 7680.0, 1280.0),
             WindowHeight = ClampFinite(settings.WindowHeight, 640.0, 4320.0, 800.0),
-            FloatingTabDock = Enum.IsDefined(settings.FloatingTabDock) ? settings.FloatingTabDock : FloatingTabDockPosition.TopRight,
+            FloatingTabDock = Enum.IsDefined(settings.FloatingTabDock) ? settings.FloatingTabDock : FloatingTabDockPosition.Auto,
             Workspace = SanitizeSavedPane(settings.Workspace),
             SendHistoryLimit = historyLimit,
             PortAliases = aliases,
