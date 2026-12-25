@@ -214,6 +214,8 @@
   <sys:String x:Key="Loc.Settings.BufferHint">1–256 MB，仅对新建会话生效。</sys:String>
   <sys:String x:Key="Loc.Settings.RestoreWorkspace">启动时恢复标签和分栏</sys:String>
   <sys:String x:Key="Loc.Settings.RestoreHint">按串口记住参数和字号。仅自动连接已勾选“启动时打开”的设备。</sys:String>
+  <sys:String x:Key="Loc.Settings.FloatingTabs">右上角悬浮标签栏</sys:String>
+  <sys:String x:Key="Loc.Settings.FloatingTabsHint">将分栏标签悬浮叠加于工作区右上角以释放垂直空间；取消勾选可切回经典顶部标签栏。</sys:String>
   <sys:String x:Key="Loc.Settings.ConfigFolder">配置存储目录</sys:String>
   <sys:String x:Key="Loc.Settings.ChangeFolder">更改目录…</sys:String>
   <sys:String x:Key="Loc.Settings.RevealFolder">打开目录</sys:String>

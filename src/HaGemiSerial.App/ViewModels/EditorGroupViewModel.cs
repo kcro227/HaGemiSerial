@@ -42,7 +42,11 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
         _onCloseTab = onCloseTab;
         _onSplitTab = onSplitTab;
         _onMergeGroupAway = onMergeGroupAway;
-        Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowTabBar));
+        Tabs.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(ShowTabBar));
+            OnPropertyChanged(nameof(HasSingleTab));
+        };
     }
 
     public string GroupId { get; }
@@ -53,8 +57,14 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
     private bool _isSplitActive;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(IsFloatingTabBar))]
     private bool _isFocusMode;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFloatingTabBar))]
+    private bool _useFloatingTabs = true;
+
+    public bool IsFloatingTabBar => UseFloatingTabs && !IsFocusMode;
+    public bool HasSingleTab => Tabs.Count == 1;
 
     [ObservableProperty]
     private bool _showTitleBarGroupSeparator;

@@ -39,12 +39,14 @@ public partial class EditorGroupView : UserControl
         AddHandler(PointerPressedEvent, OnPanePointerPressedTunnel, RoutingStrategies.Tunnel);
         GotFocus += OnPaneGotFocus;
         DataContextChanged += OnDataContextChanged;
+        SizeChanged += OnPaneSizeChanged;
         TerminalControl.ViewportChanged += OnTerminalViewportChanged;
         TerminalControl.FontSizeZoomed += OnTerminalFontZoomed;
         TerminalControl.TextCopied += OnTerminalTextCopied;
         TerminalControl.TerminalInputBytes += OnTerminalInputBytes;
         TerminalControl.TerminalPasteRequested += OnPasteRequested;
         TerminalControl.SelectionSummaryChanged += OnTerminalSelectionSummaryChanged;
+        TerminalControl.SelectionDraggingChanged += OnTerminalSelectionDraggingChanged;
         TerminalControl.GotFocus += OnPrimaryTerminalFocused;
         TerminalControl.AddHandler(PointerPressedEvent, OnPrimaryTerminalPointerPressed, RoutingStrategies.Tunnel);
         PlotterControl.ViewportChanged += OnPlotterViewportChanged;
@@ -103,6 +105,7 @@ public partial class EditorGroupView : UserControl
         }
 
         AttachActiveDocument(_groupVm?.ActiveTab);
+        UpdateFloatingTabBarMaxWidth();
     }
 
     private void OnGroupPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -111,10 +114,33 @@ public partial class EditorGroupView : UserControl
         {
             AttachActiveDocument(_groupVm.ActiveTab);
         }
+        else if (e.PropertyName is nameof(EditorGroupViewModel.IsFloatingTabBar) or nameof(EditorGroupViewModel.ShowTabBar))
+        {
+            UpdateFloatingTabBarMaxWidth();
+        }
     }
+
+    private void OnPaneSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateFloatingTabBarMaxWidth();
+
+    private void UpdateFloatingTabBarMaxWidth()
+    {
+        if (_groupVm?.IsFloatingTabBar == true && Bounds.Width > 0)
+        {
+            var available = Math.Max(140.0, Bounds.Width - 36.0);
+            PaneTabBar.MaxWidth = Math.Min(available, Math.Max(220.0, Bounds.Width * 0.76));
+        }
+        else
+        {
+            PaneTabBar.MaxWidth = double.PositiveInfinity;
+        }
+    }
+
+    private void OnTerminalSelectionDraggingChanged(object? sender, bool isDragging) =>
+        PaneTabBar.Classes.Set("selecting-ghost", isDragging);
 
     private void AttachActiveDocument(WorkspaceDocumentViewModel? doc)
     {
+        PaneTabBar.Classes.Set("selecting-ghost", false);
         AttachActiveSession(doc as SessionDocumentViewModel);
         AttachActiveWaveform(doc as WaveformDocumentViewModel);
     }
@@ -237,6 +263,7 @@ public partial class EditorGroupView : UserControl
         }
 
         ApplyTerminalTheme();
+        UpdateFloatingTabBarMaxWidth();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -247,6 +274,7 @@ public partial class EditorGroupView : UserControl
             return;
         }
 
+        PaneTabBar.Classes.Set("selecting-ghost", false);
         _tabDragController.StopAnimation();
         ThemeService.ThemeUpdated -= OnThemeUpdated;
         if (_groupVm is not null)
@@ -688,11 +716,39 @@ public partial class EditorGroupView : UserControl
         }
     }
 
-    // Tab Drag-to-Split / Cross-Pane Move delegation
-    private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e) => _tabDragController.OnTabPointerPressed(sender, e);
+    // Tab Drag-to-Split / Cross-Pane Move delegation + Middle-Click Close + Horizontal Wheel Scroll
+    private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed
+            && sender is Border { DataContext: WorkspaceDocumentViewModel tab })
+        {
+            _groupVm?.CloseTab(tab);
+            e.Handled = true;
+            return;
+        }
+
+        _tabDragController.OnTabPointerPressed(sender, e);
+    }
+
     private void OnTabPointerMoved(object? sender, PointerEventArgs e) => _tabDragController.OnTabPointerMoved(sender, e);
     private void OnTabPointerReleased(object? sender, PointerReleasedEventArgs e) => _tabDragController.OnTabPointerReleased(e);
     private void OnTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _tabDragController.OnTabPointerCaptureLost();
+
+    private void OnTabStripPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer sv || sv.Extent.Width <= sv.Viewport.Width + 1.0)
+        {
+            return;
+        }
+
+        var delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X : e.Delta.Y;
+        if (Math.Abs(delta) < 1e-6) return;
+
+        var maxX = Math.Max(0.0, sv.Extent.Width - sv.Viewport.Width);
+        var nextX = Math.Clamp(sv.Offset.X - delta * 36.0, 0.0, maxX);
+        sv.Offset = new Vector(nextX, sv.Offset.Y);
+        e.Handled = true;
+    }
 
     private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
     {

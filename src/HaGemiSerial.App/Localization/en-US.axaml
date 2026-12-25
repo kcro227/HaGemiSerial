@@ -214,6 +214,8 @@
   <sys:String x:Key="Loc.Settings.BufferHint">1–256 MB. Applies to new sessions only.</sys:String>
   <sys:String x:Key="Loc.Settings.RestoreWorkspace">Restore tabs and panes on startup</sys:String>
   <sys:String x:Key="Loc.Settings.RestoreHint">Port settings and font sizes are remembered. Only ports set to open on startup will connect.</sys:String>
+  <sys:String x:Key="Loc.Settings.FloatingTabs">Floating top-right tab bar</sys:String>
+  <sys:String x:Key="Loc.Settings.FloatingTabsHint">Overlay pane tabs in the top-right corner to maximize workspace area; uncheck for the classic top tab strip.</sys:String>
   <sys:String x:Key="Loc.Settings.ConfigFolder">Settings folder</sys:String>
   <sys:String x:Key="Loc.Settings.ChangeFolder">Change…</sys:String>
   <sys:String x:Key="Loc.Settings.RevealFolder">Open folder</sys:String>

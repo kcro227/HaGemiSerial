@@ -76,6 +76,7 @@ public partial class EditorGroupView
 
             var paneView = new ChannelRulePaneView();
             paneView.Bind(session, session.ChannelPanes[i], i + 1);
+            paneView.PaneTerminal.SelectionDraggingChanged += OnTerminalSelectionDraggingChanged;
             Grid.SetRow(paneView, vertical ? gridIndex : 0);
             Grid.SetColumn(paneView, vertical ? 0 : gridIndex);
             SplitChannelsHost.Children.Add(paneView);
@@ -92,6 +93,7 @@ public partial class EditorGroupView
         for (var i = 0; i < _channelPaneViews.Count; i++)
         {
             var view = _channelPaneViews[i];
+            view.PaneTerminal.SelectionDraggingChanged -= OnTerminalSelectionDraggingChanged;
             view.Unbind();
             SplitChannelsHost.Children.Remove(view);
         }

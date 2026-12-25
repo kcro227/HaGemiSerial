@@ -15,6 +15,21 @@ public sealed partial class MainWindowViewModel
 
     partial void OnRestoreWorkspaceChanged(bool value) => ScheduleDeferredSettingsSave();
 
+    partial void OnUseFloatingTabsChanged(bool value)
+    {
+        _standbySecondaryGroup.UseFloatingTabs = value;
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            EditorGroups[i].UseFloatingTabs = value;
+        }
+
+        if (!_isApplyingSettings)
+        {
+            _settings = _settings with { UseFloatingTabs = value };
+            ScheduleDeferredSettingsSave();
+        }
+    }
+
     public double SelectedPortFontSize
     {
         get => SidebarSession.ResolveTerminalFontSize(Appearance.TerminalFontSize);

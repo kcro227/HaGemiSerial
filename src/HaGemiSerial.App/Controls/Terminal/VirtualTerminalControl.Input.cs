@@ -58,13 +58,20 @@ public sealed partial class VirtualTerminalControl
         InvalidateVisual();
     }
 
+    private void SetIsSelecting(bool value)
+    {
+        if (_isSelecting == value) return;
+        _isSelecting = value;
+        SelectionDraggingChanged?.Invoke(this, value);
+    }
+
     public void ClearSelection()
     {
         _selAnchor = (-1, -1);
         _selActive = (-1, -1);
         _selAnchorSeq = -1;
         _selActiveSeq = -1;
-        _isSelecting = false;
+        SetIsSelecting(false);
         SelectionSummaryChanged?.Invoke(this, null);
         InvalidateVisual();
     }
@@ -150,7 +157,7 @@ public sealed partial class VirtualTerminalControl
             _selActive = (pos.Row, 10000);
             _selAnchorSeq = ResolveSequenceForRow(pos.Row);
             _selActiveSeq = _selAnchorSeq;
-            _isSelecting = false;
+            SetIsSelecting(false);
             if (pos.Row >= 0) PauseAutoScrollForSelection();
             NotifySelectionSummary();
         }
@@ -160,7 +167,7 @@ public sealed partial class VirtualTerminalControl
             _selActive = pos;
             _selAnchorSeq = ResolveSequenceForRow(pos.Row);
             _selActiveSeq = _selAnchorSeq;
-            _isSelecting = pos.Row >= 0;
+            SetIsSelecting(pos.Row >= 0);
             if (_isSelecting) e.Pointer.Capture(this);
         }
 
@@ -190,7 +197,7 @@ public sealed partial class VirtualTerminalControl
         base.OnPointerReleased(e);
         if (_isSelecting)
         {
-            _isSelecting = false;
+            SetIsSelecting(false);
             e.Pointer.Capture(null);
             if (!HasNonEmptySelection && _autoScroll)
             {
@@ -210,7 +217,7 @@ public sealed partial class VirtualTerminalControl
         base.OnPointerCaptureLost(e);
         if (_isSelecting)
         {
-            _isSelecting = false;
+            SetIsSelecting(false);
             InvalidateVisual();
         }
     }

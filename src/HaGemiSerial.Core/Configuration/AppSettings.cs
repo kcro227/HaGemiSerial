@@ -169,6 +169,7 @@ public sealed record AppSettings
     public double WindowHeight { get; init; } = 800.0;
     public bool IsWindowMaximized { get; init; }
     public bool IsFocusMode { get; init; }
+    public bool UseFloatingTabs { get; init; } = true;
 
     // FeiyuSerial Display view settings
     public string EncodingName { get; init; } = "utf8";

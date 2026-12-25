@@ -155,6 +155,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _applicationTitle = GetApplicationTitle(_settings.Language);
         _versionBadge = $"v{ApplicationVersion}";
         _isFocusMode = _settings.IsFocusMode;
+        _useFloatingTabs = _settings.UseFloatingTabs;
 
         Appearance.LoadFrom(_settings, initializeFonts: true, deferBackgroundImage: deferBackgroundImage);
         Display.LoadFrom(_settings);
@@ -358,6 +359,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     [ObservableProperty] private bool _isSplitActive;
     [ObservableProperty] private bool _isVerticalSplit;
     [ObservableProperty] private bool _isFocusMode;
+    [ObservableProperty] private bool _useFloatingTabs = true;
     [ObservableProperty] private bool _isWindowMaximized;
 
     // Sidebar Accordion States
@@ -1119,6 +1121,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             IsTxPaneCollapsed = imported.IsTxPaneCollapsed;
             IsTxPaneHidden = imported.IsTxPaneHidden;
             IsFocusMode = imported.IsFocusMode;
+            UseFloatingTabs = imported.UseFloatingTabs;
             _savedWindowWidth = Math.Clamp(imported.WindowWidth, 720.0, 3840.0);
             _savedWindowHeight = Math.Clamp(imported.WindowHeight, 480.0, 2160.0);
             _savedWindowMaximized = imported.IsWindowMaximized;
@@ -1184,6 +1187,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new("布局：合并全部分栏为单栏 (Reset to Single Pane)", "", ResetToSinglePane),
             new("视图：切换左侧边栏 (Toggle Sidebar)", "Ctrl+B", ToggleSidebar),
             new("视图：专注接收模式 (Focus Mode)", "F11", ToggleFocusMode),
+            new("视图：切换悬浮标签 / 经典标签栏 (Toggle Floating Tabs)", "", () => UseFloatingTabs = !UseFloatingTabs),
             new("协议解析与自动应答 (Protocols & Auto Reply)", "", () => SelectActivity(nameof(SidebarActivity.Protocols))),
             new("插件：打开插件管理 (Plugins)", "", OpenPlugins),
             new("扩展：打开扩展视图 (Extensions)", "", OpenExtension),
@@ -1627,6 +1631,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
                 WindowHeight = _savedWindowHeight,
                 IsWindowMaximized = _savedWindowMaximized,
                 IsFocusMode = IsFocusMode,
+                UseFloatingTabs = UseFloatingTabs,
                 DefaultPortSettings = defaults?.BuildCurrentSettings() ?? _settings.DefaultPortSettings,
                 DefaultFramingOptions = defaults?.BuildFramingOptions() ?? _settings.DefaultFramingOptions,
                 Recording = defaults?.BuildRecordingOptions() ?? _settings.Recording,

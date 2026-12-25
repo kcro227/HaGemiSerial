@@ -47,6 +47,10 @@
             <TextBlock Text="{DynamicResource Loc.Settings.RestoreWorkspace}" TextWrapping="Wrap" FontSize="11.5" />
           </CheckBox>
           <TextBlock Text="{DynamicResource Loc.Settings.RestoreHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+          <CheckBox IsChecked="{Binding UseFloatingTabs}">
+            <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabs}" TextWrapping="Wrap" FontSize="11.5" />
+          </CheckBox>
+          <TextBlock Text="{DynamicResource Loc.Settings.FloatingTabsHint}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
 

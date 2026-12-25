@@ -646,7 +646,7 @@ public sealed class WorkspaceSplitHost : Panel
             && new Rect(tabBar.Bounds.Size).Contains(tabPoint);
         var dir = overTabBar
             ? (samePane ? SplitDropDirection.None : SplitDropDirection.Center)
-            : ResolveDropDirectionInPane(localPos, paneRect.Width, paneRect.Height, samePane);
+            : ResolveDropDirectionInPane(localPos, paneRect.Width, paneRect.Height, samePane, targetGroup.IsFloatingTabBar);
 
         // Dropping the only tab of a pane onto its own edge when already split is a no-op
         if (samePane && dir != SplitDropDirection.None && targetGroup.Tabs.Count <= 1 && (_vm?.PaneCount ?? 1) > 1)
@@ -743,7 +743,12 @@ public sealed class WorkspaceSplitHost : Panel
         return false;
     }
 
-    private static SplitDropDirection ResolveDropDirectionInPane(Point localPos, double w, double h, bool samePane)
+    private static SplitDropDirection ResolveDropDirectionInPane(
+        Point localPos,
+        double w,
+        double h,
+        bool samePane,
+        bool isFloatingTabBar = false)
     {
         if (w <= 0 || h <= 0) return SplitDropDirection.None;
 
@@ -759,7 +764,7 @@ public sealed class WorkspaceSplitHost : Panel
             return SplitDropDirection.Center;
         }
 
-        if (localPos.Y >= 34 || localPos.X < 32 || localPos.X > w - 32)
+        if (isFloatingTabBar || localPos.Y >= 34 || localPos.X < 32 || localPos.X > w - 32)
         {
             if (rx < 0.28) return SplitDropDirection.Left;
             if (rx > 0.72) return SplitDropDirection.Right;

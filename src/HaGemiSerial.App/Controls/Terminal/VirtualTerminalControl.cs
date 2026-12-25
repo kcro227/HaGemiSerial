@@ -145,6 +145,7 @@ public sealed partial class VirtualTerminalControl : Control
     public event EventHandler<byte[]>? TerminalInputBytes;
     public event EventHandler? TerminalPasteRequested;
     public event EventHandler<string?>? SelectionSummaryChanged;
+    public event EventHandler<bool>? SelectionDraggingChanged;
 
     public bool IsInteractiveTerminalMode
     {

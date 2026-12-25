@@ -413,6 +413,7 @@ public sealed partial class MainWindowViewModel
             MergeGroupAway)
         {
             IsFocusMode = IsFocusMode,
+            UseFloatingTabs = UseFloatingTabs,
         };
     }
 
@@ -438,6 +439,7 @@ public sealed partial class MainWindowViewModel
             leaves[i].IsSplitActive = split;
             leaves[i].IsFocusedGroup = ReferenceEquals(leaves[i], _focusedGroup);
             leaves[i].IsFocusMode = IsFocusMode;
+            leaves[i].UseFloatingTabs = UseFloatingTabs;
             leaves[i].ShowTitleBarGroupSeparator = split && i > 0;
         }
 
