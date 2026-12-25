@@ -633,7 +633,11 @@ public static class ThemeService
 
     public static void ApplyBackdrop(Window window, AppSettings settings, Color? solidDeepColor = null)
     {
-        if (settings.BackdropMode == AppBackdropMode.Solid)
+        var forceSolid = settings.BackdropMode == AppBackdropMode.Solid
+            || Program.IsSoftwareRendering
+            || !Win32TransportModule.SupportsNativeAcrylic;
+
+        if (forceSolid)
         {
             var preset = FindThemePreset(settings.ThemePreset, settings.CustomThemes);
             var bg = solidDeepColor ?? TryParseColor(

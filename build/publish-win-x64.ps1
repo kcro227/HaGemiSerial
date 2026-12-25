@@ -1,6 +1,7 @@
 param(
     [switch]$SelfContained = $true,
     [switch]$ReadyToRun = $true,
+    [switch]$SingleFile = $true,
     [string]$Runtime = 'win-x64',
     [string]$Configuration = 'Release'
 )
@@ -20,19 +21,22 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $appProj = Join-Path $repoRoot 'src\HaGemiSerial.App\HaGemiSerial.App.csproj'
 $outDir = Join-Path $repoRoot "publish\$Runtime"
 
-Write-Host "Publishing HaGemiSerial ($Configuration / $Runtime / SelfContained=$SelfContained / ReadyToRun=$ReadyToRun)..." -ForegroundColor Cyan
+Write-Host "Publishing HaGemiSerial ($Configuration / $Runtime / SelfContained=$SelfContained / ReadyToRun=$ReadyToRun / SingleFile=$SingleFile)..." -ForegroundColor Cyan
 
 $argsList = @(
     'publish', $appProj,
     '-c', $Configuration,
     '-r', $Runtime,
     '-o', $outDir,
-    '-p:PublishSingleFile=true',
-    '-p:IncludeNativeLibrariesForSelfExtract=true',
-    '-p:EnableCompressionInSingleFile=true',
     '-p:DebugType=none',
     '-p:DebugSymbols=false'
 )
+
+if ($SingleFile) {
+    $argsList += '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true'
+} else {
+    $argsList += '-p:PublishSingleFile=false'
+}
 
 if ($ReadyToRun) {
     $argsList += '-p:PublishReadyToRun=true'
@@ -53,6 +57,10 @@ if ($LASTEXITCODE -ne 0) {
 
 # Remove native Skia/HarfBuzz PDB debug symbols from release output
 Get-ChildItem $outDir -Filter '*.pdb' -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# Add a compatibility launcher for legacy GPUs / broken iGPU drivers (forces Software rendering)
+$softwareLauncher = Join-Path $outDir 'HaGemiSerial-Software.cmd'
+"@echo off`r`nstart `"`" `"%~dp0HaGemiSerial.App.exe`" --software %*`r`n" | Set-Content -Path $softwareLauncher -Encoding Ascii -NoNewline
 
 Write-Host "Published successfully to: $outDir" -ForegroundColor Green
 Get-ChildItem $outDir | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}}
