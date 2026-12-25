@@ -181,25 +181,25 @@ public static class ThemeService
             || trimmed.Equals("JetBrains Mono", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("JetBrains Mono (内置)", StringComparison.OrdinalIgnoreCase))
         {
-            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#JetBrains Mono, Cascadia Mono, Consolas, Courier New");
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts/JetBrainsMono#JetBrains Mono, Cascadia Mono, Consolas, Courier New");
         }
 
         if (trimmed.Equals("IBM Plex Mono", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("IBM Plex Mono (内置)", StringComparison.OrdinalIgnoreCase))
         {
-            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#IBM Plex Mono, Cascadia Mono, Consolas, Courier New");
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts/IBMPlexMono#IBM Plex Mono, Cascadia Mono, Consolas, Courier New");
         }
 
         if (trimmed.Equals("Hack", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("Hack (内置)", StringComparison.OrdinalIgnoreCase))
         {
-            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#Hack, Cascadia Mono, Consolas, Courier New");
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts/Hack#Hack, Cascadia Mono, Consolas, Courier New");
         }
 
         if (trimmed.Equals("Fira Code", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("Fira Code (内置)", StringComparison.OrdinalIgnoreCase))
         {
-            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts#Fira Code, Cascadia Mono, Consolas, Courier New");
+            return new FontFamily("avares://HaGemiSerial.App/Assets/Fonts/FiraCode#Fira Code, Cascadia Mono, Consolas, Courier New");
         }
 
         return new FontFamily(trimmed);
@@ -282,9 +282,11 @@ public static class ThemeService
             return;
         }
 
-        Application.Current.RequestedThemeVariant = settings.IsDarkTheme
-            ? ThemeVariant.Dark
-            : ThemeVariant.Light;
+        var targetVariant = settings.IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
+        if (Application.Current.RequestedThemeVariant != targetVariant)
+        {
+            Application.Current.RequestedThemeVariant = targetVariant;
+        }
 
         var res = Application.Current.Resources;
         var (accent, accentHover, focus) = ResolveAccentTriplet(settings);
@@ -622,6 +624,11 @@ public static class ThemeService
 
     private static void SetBrush(IResourceDictionary res, string key, Color color)
     {
+        if (res.TryGetValue(key, out var existing) && existing is SolidColorBrush scb && scb.Color == color)
+        {
+            return;
+        }
+
         res[key] = new SolidColorBrush(color);
     }
 }

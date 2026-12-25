@@ -32,6 +32,16 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     private readonly Lazy<SerialSession> _session;
     private int _disposed;
     private bool _isConnectionTransitioning;
+    private long _lastStatRxBytes = -1;
+    private long _lastStatTxBytes = -1;
+    private long _lastStatRxFrames = -1;
+    private long _lastStatTxFrames = -1;
+    private long _lastStatLoggedBytes = -1;
+    private long _lastStatLoggedSkippedBytes = -1;
+    private long _lastStatConnectedSeconds = -1;
+    private long _lastStatLoggedSeconds = -1;
+    private double _lastStatRxRate = -1;
+    private double _lastStatTxRate = -1;
 
     public static string[] BaudRatePresets { get; } =
     [
@@ -511,41 +521,122 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     {
         ReceiveHistory.Clear();
         TransmitHistory.Clear();
+        _lastStatRxRate = -1;
+        _lastStatTxRate = -1;
         RxRateText = TxRateText = "0 B/s";
     }
 
-    public void RefreshStatsTick()
+    private void ResetStatFormattingCache()
     {
-        if (IsDraft) return;
+        _lastStatRxBytes = -1;
+        _lastStatTxBytes = -1;
+        _lastStatRxFrames = -1;
+        _lastStatTxFrames = -1;
+        _lastStatLoggedBytes = -1;
+        _lastStatLoggedSkippedBytes = -1;
+        _lastStatConnectedSeconds = -1;
+        _lastStatLoggedSeconds = -1;
+        _lastStatRxRate = -1;
+        _lastStatTxRate = -1;
+    }
+
+    public void RefreshStatsTick(bool updateRateHistory = true)
+    {
+        if (IsDraft || !_session.IsValueCreated) return;
         var st = Session.SampleStats();
         LineCount = RingBuffer.GetStats().Count;
         if (IsConnected)
         {
-            RxRateText = DisplayFormatters.FormatRate(st.RxBytesPerSecond);
-            TxRateText = DisplayFormatters.FormatRate(st.TxBytesPerSecond);
-            ReceiveHistory.Push(st.RxBytesPerSecond);
-            TransmitHistory.Push(st.TxBytesPerSecond);
+            if (st.RxBytesPerSecond != _lastStatRxRate)
+            {
+                _lastStatRxRate = st.RxBytesPerSecond;
+                RxRateText = DisplayFormatters.FormatRate(st.RxBytesPerSecond);
+            }
+
+            if (st.TxBytesPerSecond != _lastStatTxRate)
+            {
+                _lastStatTxRate = st.TxBytesPerSecond;
+                TxRateText = DisplayFormatters.FormatRate(st.TxBytesPerSecond);
+            }
+
+            if (updateRateHistory)
+            {
+                ReceiveHistory.Push(st.RxBytesPerSecond);
+                TransmitHistory.Push(st.TxBytesPerSecond);
+            }
         }
-        StatusRxBytes = st.TotalRxBytes;
-        StatusRxBytesText = DisplayFormatters.FormatBytes(st.TotalRxBytes);
-        StatusTxBytesText = DisplayFormatters.FormatBytes(st.TotalTxBytes);
-        StatusRxFrames = st.TotalRxFrames;
-        StatusTxFrames = st.TotalTxFrames;
-        RxTotalText = $"RX: {StatusRxBytesText} ({st.TotalRxFrames:N0})";
-        TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
+
+        if (st.TotalRxBytes != _lastStatRxBytes || st.TotalRxFrames != _lastStatRxFrames)
+        {
+            if (st.TotalRxBytes != _lastStatRxBytes)
+            {
+                StatusRxBytes = st.TotalRxBytes;
+                StatusRxBytesText = DisplayFormatters.FormatBytes(st.TotalRxBytes);
+            }
+
+            StatusRxFrames = st.TotalRxFrames;
+            RxTotalText = $"RX: {StatusRxBytesText} ({st.TotalRxFrames:N0})";
+            _lastStatRxBytes = st.TotalRxBytes;
+            _lastStatRxFrames = st.TotalRxFrames;
+        }
+
+        if (st.TotalTxBytes != _lastStatTxBytes || st.TotalTxFrames != _lastStatTxFrames)
+        {
+            if (st.TotalTxBytes != _lastStatTxBytes)
+            {
+                StatusTxBytesText = DisplayFormatters.FormatBytes(st.TotalTxBytes);
+            }
+
+            StatusTxFrames = st.TotalTxFrames;
+            TxTotalText = $"TX: {StatusTxBytesText} ({st.TotalTxFrames:N0})";
+            _lastStatTxBytes = st.TotalTxBytes;
+            _lastStatTxFrames = st.TotalTxFrames;
+        }
+
         DroppedFrames = st.DroppedFrames;
-        DurationText = IsConnected ? DisplayFormatters.FormatDuration(st.ConnectedDuration) : "—";
+
+        if (IsConnected)
+        {
+            var connectedSec = (long)st.ConnectedDuration.TotalSeconds;
+            if (connectedSec != _lastStatConnectedSeconds)
+            {
+                _lastStatConnectedSeconds = connectedSec;
+                DurationText = DisplayFormatters.FormatDuration(st.ConnectedDuration);
+            }
+        }
+        else if (_lastStatConnectedSeconds != -1 || DurationText != "—")
+        {
+            _lastStatConnectedSeconds = -1;
+            DurationText = "—";
+        }
+
         if (IsLogTransitioning) return;
         var wasLogging = IsLoggingToDisk;
         IsLoggingToDisk = st.IsLoggingToDisk;
-        LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
+        if (st.LoggedBytes != _lastStatLoggedBytes)
+        {
+            _lastStatLoggedBytes = st.LoggedBytes;
+            LoggedBytesText = DisplayFormatters.FormatBytes(st.LoggedBytes);
+        }
+
         LoggedDisplayLines = st.LoggedDisplayLines;
-        LogDurationText = DisplayFormatters.FormatDuration(st.LoggingDuration);
+        var loggedSec = (long)st.LoggingDuration.TotalSeconds;
+        if (loggedSec != _lastStatLoggedSeconds)
+        {
+            _lastStatLoggedSeconds = loggedSec;
+            LogDurationText = DisplayFormatters.FormatDuration(st.LoggingDuration);
+        }
+
         if (st.IsLoggingToDisk)
         {
             RefreshRecordingPaths();
             IsLoggingPaused = Session.IsLoggingPaused;
-            LoggedSkippedBytesText = DisplayFormatters.FormatBytes(Session.LoggedSkippedBytes);
+            var skipped = Session.LoggedSkippedBytes;
+            if (skipped != _lastStatLoggedSkippedBytes)
+            {
+                _lastStatLoggedSkippedBytes = skipped;
+                LoggedSkippedBytesText = DisplayFormatters.FormatBytes(skipped);
+            }
             LoggedDroppedChunks = Session.LoggedDroppedChunks;
             var logErr = Session.LogLastError;
             if (!string.IsNullOrEmpty(logErr))
@@ -557,6 +648,7 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         {
             IsLoggingPaused = false;
             ActiveLogFilePath = string.Empty;
+            _lastStatLoggedSkippedBytes = -1;
             var logErr = Session.LogLastError;
             if (!string.IsNullOrEmpty(logErr))
             {
@@ -693,12 +785,23 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
     private void UpdateConnectionState(SessionConnectionState state)
     {
         ConnectionState = state;
-        IsConnected = state == SessionConnectionState.Connected;
-        if (!IsConnected) ResetRates();
-        if (!IsConnected && IsLoopSending)
+        var connected = state == SessionConnectionState.Connected;
+        if (!connected)
         {
-            StopLoopSend();
+            ResetRates();
+            if (IsLoopSending)
+            {
+                StopLoopSend();
+            }
+
+            // Flush final disconnect/fault notice before notifying IsConnected=false so idle timer stops cleanly.
+            if (!IsUiRenderingPaused && HasPendingRenderData())
+            {
+                RefreshTerminalFrame();
+            }
         }
+
+        IsConnected = connected;
         ToggleConnectionCommand.NotifyCanExecuteChanged();
         StatusDotBrush = state switch
         {
@@ -713,6 +816,10 @@ public sealed partial class SessionDocumentViewModel : WorkspaceDocumentViewMode
         OnPropertyChanged(nameof(IsStatusDurationVisible));
 
         UpdateTitleAndSummaries();
+        if (state is SessionConnectionState.Connected or SessionConnectionState.Reconnecting)
+        {
+            _deps.WakeRenderLoop?.Invoke();
+        }
     }
 
     private void ApplyPinStates(SerialPinStates pins)

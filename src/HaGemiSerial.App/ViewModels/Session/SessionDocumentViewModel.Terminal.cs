@@ -27,7 +27,27 @@ public sealed partial class SessionDocumentViewModel
     private long _lastImmediatePostTicks;
     private int _bookmarkCounter;
 
-    public bool ImmediateRenderEnabled { get; set; }
+    private volatile bool _immediateRenderEnabled;
+    private volatile bool _useHostFramePacing;
+    private volatile bool _isUiRenderingPaused;
+
+    public bool ImmediateRenderEnabled
+    {
+        get => _immediateRenderEnabled;
+        set => _immediateRenderEnabled = value;
+    }
+
+    internal bool UseHostFramePacing
+    {
+        get => _useHostFramePacing;
+        set => _useHostFramePacing = value;
+    }
+
+    public bool IsUiRenderingPaused
+    {
+        get => _isUiRenderingPaused;
+        set => _isUiRenderingPaused = value;
+    }
     public PlotDataBuffer PlotData { get; } = new();
 
     public event EventHandler? RequestJumpToBottom;
@@ -101,6 +121,7 @@ public sealed partial class SessionDocumentViewModel
         Session.TerminalScreen.Clear();
         Session.ResetStats();
         ResetRates();
+        ResetStatFormattingCache();
         LineCount = 0;
         StatusRxBytes = 0;
         RequestTerminalRefresh?.Invoke(this, EventArgs.Empty);
@@ -238,7 +259,7 @@ public sealed partial class SessionDocumentViewModel
     {
         try
         {
-            if (HasPendingRenderData()) RefreshTerminalFrame();
+            if (!IsUiRenderingPaused && HasPendingRenderData()) RefreshTerminalFrame();
         }
         finally
         {
@@ -250,7 +271,9 @@ public sealed partial class SessionDocumentViewModel
     private void OnFramesBatchProcessed(ReadOnlySpan<byte> payload, ReadOnlySpan<FrameSlice> slices, FrameDirection direction)
     {
         _deps.WakeRenderLoop?.Invoke();
-        if (ImmediateRenderEnabled && !IsDraft)
+        // When a host Window is open, VSync RequestAnimationFrame drives frame pacing cleanly without
+        // a competing 125 Hz Dispatcher.Post loop. Keep immediate post only for headless/no-window VMs.
+        if (ImmediateRenderEnabled && !UseHostFramePacing && !IsDraft && !IsUiRenderingPaused)
         {
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
             var last = Volatile.Read(ref _lastImmediatePostTicks);

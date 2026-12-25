@@ -81,9 +81,10 @@ public partial class ChannelRulePaneView : UserControl
         MainVm?.ShowToast($"{_paneVm.BadgeText} 字号 {newFontSize:F0} px（Ctrl+0 复位）");
     }
 
-    public void ApplyCurrentStyle()
+    public void ApplyCurrentStyle(MainWindowViewModel? mainVmOverride = null)
     {
-        if (MainVm is not { } mainVm || _paneVm is null) return;
+        var mainVm = mainVmOverride ?? MainVm;
+        if (mainVm is null || _paneVm is null) return;
         var s = mainVm.CurrentSettings;
         var fontSize = _paneVm.ResolveFontSize(s.TerminalFontSize);
         _paneVm.UpdateFontSizeBadge(s.TerminalFontSize);

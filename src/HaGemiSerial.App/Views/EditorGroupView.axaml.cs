@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.Services;
@@ -46,6 +48,8 @@ public partial class EditorGroupView : UserControl
         TerminalControl.GotFocus += OnPrimaryTerminalFocused;
         TerminalControl.AddHandler(PointerPressedEvent, OnPrimaryTerminalPointerPressed, RoutingStrategies.Tunnel);
         PlotterControl.ViewportChanged += OnPlotterViewportChanged;
+        PlotterControl.ChannelLegendClicked += OnPlotterChannelLegendClicked;
+        PlotterControl.CursorReadoutChanged += OnPlotterCursorReadoutChanged;
     }
 
     public void FocusTerminal() => TerminalControl.Focus();
@@ -195,6 +199,8 @@ public partial class EditorGroupView : UserControl
             _activeWaveform.RequestPlotRefresh -= OnWaveformPlotRefresh;
             _activeWaveform.RequestResetView -= OnWaveformResetView;
             _activeWaveform.RequestFollowLatest -= OnWaveformFollowLatest;
+            _activeWaveform.RequestResetCursors -= OnWaveformResetCursors;
+            _activeWaveform.RequestZoomX -= OnWaveformZoomX;
         }
 
         _activeWaveform = waveform;
@@ -207,6 +213,13 @@ public partial class EditorGroupView : UserControl
         _activeWaveform.RequestPlotRefresh += OnWaveformPlotRefresh;
         _activeWaveform.RequestResetView += OnWaveformResetView;
         _activeWaveform.RequestFollowLatest += OnWaveformFollowLatest;
+        _activeWaveform.RequestResetCursors += OnWaveformResetCursors;
+        _activeWaveform.RequestZoomX += OnWaveformZoomX;
+        if (MainVm is { } mainVm)
+        {
+            _activeWaveform.UpdateTheme(mainVm.CurrentSettings.IsDarkTheme);
+        }
+        _activeWaveform.RefreshStatsTick();
         PlotterControl.Attach(_activeWaveform.PlotData);
         PlotterControl.Refresh(force: true);
     }
@@ -280,6 +293,7 @@ public partial class EditorGroupView : UserControl
                 s.WordWrap,
                 s.ShowFramingReason);
             ApplyExtraChannelTheme();
+            _activeWaveform?.UpdateTheme(s.IsDarkTheme);
         }
     }
 
@@ -366,9 +380,135 @@ public partial class EditorGroupView : UserControl
     private void OnWaveformPlotRefresh(object? sender, EventArgs e) => PlotterControl.Refresh();
     private void OnWaveformResetView(object? sender, EventArgs e) => PlotterControl.ResetView();
     private void OnWaveformFollowLatest(object? sender, EventArgs e) => PlotterControl.FollowLatest();
+    private void OnWaveformResetCursors(object? sender, EventArgs e) => PlotterControl.ResetCursors();
+    private void OnWaveformZoomX(object? sender, double factor) => PlotterControl.ZoomAt(0.5, 0.5, factor, zoomX: true, zoomY: false);
 
     private void OnPlotterViewportChanged(object? sender, PlotViewportState state) =>
         _activeWaveform?.UpdateViewportState(state);
+
+    private void OnPlotterChannelLegendClicked(object? sender, (int ChannelIndex, bool Solo) args)
+    {
+        if (_activeWaveform is null) return;
+        if (args.Solo) _activeWaveform.SoloChannelByIndex(args.ChannelIndex);
+        else _activeWaveform.ToggleChannelByIndex(args.ChannelIndex);
+    }
+
+    private void OnPlotterCursorReadoutChanged(object? sender, PlotCursorReadout? readout) =>
+        _activeWaveform?.UpdateCursorReadout(readout);
+
+    private void OnWaveformChannelToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: WaveformChannelStatItem ch })
+        {
+            _activeWaveform?.ToggleChannelVisibility(ch.Name);
+        }
+    }
+
+    private void OnWaveformChannelSoloClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: WaveformChannelStatItem ch })
+        {
+            _activeWaveform?.SoloChannel(ch.Name);
+        }
+    }
+
+    private void OnWaveformHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is Border header)
+        {
+            header.Classes.Set("compact-wf", e.NewSize.Width < 700.0);
+        }
+    }
+
+    private void OnWaveformExportAllCsvClick(object? sender, RoutedEventArgs e) =>
+        _ = ExportWaveformCsvAsync(visibleRangeOnly: false);
+
+    private void OnWaveformExportVisibleCsvClick(object? sender, RoutedEventArgs e) =>
+        _ = ExportWaveformCsvAsync(visibleRangeOnly: true);
+
+    private async Task ExportWaveformCsvAsync(bool visibleRangeOnly)
+    {
+        if (_activeWaveform is not { } wf || MainVm is not { } mainVm)
+        {
+            return;
+        }
+
+        if (wf.PlotData.MaxSampleCount == 0)
+        {
+            mainVm.ShowToast(LocalizationService.IsChinese ? "暂无可导出的波形数据" : "No waveform data to export", ToastKind.Warn);
+            return;
+        }
+
+        try
+        {
+            var suffix = visibleRangeOnly ? "visible" : "all";
+            var path = await mainVm.DialogService.PickSaveFileAsync(
+                LocalizationService.IsChinese ? "导出波形数据 (CSV)" : "Export Waveform Data (CSV)",
+                $"waveform_{wf.InstanceNumber}_{suffix}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+                "csv");
+            if (string.IsNullOrEmpty(path)) return;
+
+            var (start, end, hiddenMask) = wf.CaptureExportRange(visibleRangeOnly);
+            var csv = await Task.Run(() => wf.PlotData.ExportCsv(start, end, hiddenMask));
+            if (string.IsNullOrEmpty(csv))
+            {
+                mainVm.ShowToast(LocalizationService.IsChinese ? "暂无可导出的波形数据" : "No waveform data to export", ToastKind.Warn);
+                return;
+            }
+
+            await File.WriteAllTextAsync(path, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            mainVm.ShowToast(LocalizationService.IsChinese
+                ? $"已导出波形 CSV：{Path.GetFileName(path)}"
+                : $"Exported waveform CSV: {Path.GetFileName(path)}", ToastKind.Success);
+        }
+        catch (Exception ex)
+        {
+            mainVm.ShowToast(LocalizationService.IsChinese
+                ? $"导出 CSV 失败: {ex.Message}"
+                : $"CSV export failed: {ex.Message}", ToastKind.Error);
+        }
+    }
+
+    private async void OnWaveformExportPngClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeWaveform is not { } wf || MainVm is not { } mainVm)
+        {
+            return;
+        }
+
+        try
+        {
+            var bounds = PlotterCanvasHost.Bounds;
+            if (bounds.Width < 20 || bounds.Height < 20)
+            {
+                mainVm.ShowToast(LocalizationService.IsChinese ? "波形画布尺寸无效，无法导出截图" : "Waveform canvas is too small to export", ToastKind.Warn);
+                return;
+            }
+
+            var path = await mainVm.DialogService.PickSaveFileAsync(
+                LocalizationService.IsChinese ? "导出波形截图 (PNG)" : "Export Waveform Snapshot (PNG)",
+                $"waveform_{wf.InstanceNumber}_{DateTime.Now:yyyyMMdd_HHmmss}.png",
+                "png");
+            if (string.IsNullOrEmpty(path)) return;
+
+            var scale = Math.Clamp(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0, 1.5, 2.0);
+            var pixelWidth = Math.Max(1, (int)Math.Round(bounds.Width * scale));
+            var pixelHeight = Math.Max(1, (int)Math.Round(bounds.Height * scale));
+            using var bitmap = new RenderTargetBitmap(new PixelSize(pixelWidth, pixelHeight), new Vector(96.0 * scale, 96.0 * scale));
+            bitmap.Render(PlotterCanvasHost);
+            bitmap.Save(path, PngBitmapEncoderOptions.Default);
+
+            mainVm.ShowToast(LocalizationService.IsChinese
+                ? $"已导出波形截图：{Path.GetFileName(path)}"
+                : $"Exported waveform PNG: {Path.GetFileName(path)}", ToastKind.Success);
+        }
+        catch (Exception ex)
+        {
+            mainVm.ShowToast(LocalizationService.IsChinese
+                ? $"导出 PNG 失败: {ex.Message}"
+                : $"PNG export failed: {ex.Message}", ToastKind.Error);
+        }
+    }
 
     private void OnWaveformConfigureClick(object? sender, RoutedEventArgs e)
     {

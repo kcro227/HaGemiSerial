@@ -54,6 +54,23 @@ public sealed class ChannelRuleRouter
 
     private sealed record RouterSnapshot(CompiledRule[][] Panes);
 
+    private const int RouteCacheSize = 2048;
+    private const int RouteCacheMask = RouteCacheSize - 1;
+
+    private struct RouteCacheEntry
+    {
+        public long SequenceId;
+        public long ClearVersion;
+        public long RouterVersion;
+        public object? BufferToken;
+        public string? EncodingName;
+        public byte Flags;
+        public byte Direction;
+        public ulong PaneMask;
+    }
+
+    private readonly Lock _cacheLock = new();
+    private RouteCacheEntry[]? _routeCache;
     private volatile RouterSnapshot _snapshot = new([]);
     private long _version;
 
@@ -116,6 +133,91 @@ public sealed class ChannelRuleRouter
         }
 
         return TryCreateSafeRegex(pattern, caseSensitive, out error) is not null;
+    }
+
+    /// <summary>
+    /// Evaluates all rule panes (#2..#N, up to 64 panes) in a single pass and returns a bitmask
+    /// where bit <c>i</c> indicates 0-based rule pane <c>i</c> matched. A mask of 0 means catch-all pane #1.
+    /// </summary>
+    public ulong EvaluatePaneMask(string lineText)
+    {
+        var panes = _snapshot.Panes;
+        var limit = Math.Min(panes.Length, 64);
+        ulong mask = 0;
+        for (var i = 0; i < limit; i++)
+        {
+            if (MatchesCompiledPane(panes[i], lineText))
+            {
+                mask |= 1UL << i;
+            }
+        }
+
+        return mask;
+    }
+
+    public bool TryGetCachedRoute(
+        object bufferToken,
+        long clearVersion,
+        long sequenceId,
+        bool isHexMode,
+        bool enableAnsiColors,
+        string encodingName,
+        out byte direction,
+        out ulong paneMask)
+    {
+        var flags = (byte)((isHexMode ? 1 : 0) | (enableAnsiColors ? 2 : 0));
+        var ver = Volatile.Read(ref _version);
+        using (_cacheLock.EnterScope())
+        {
+            if (_routeCache is not null)
+            {
+                ref readonly var slot = ref _routeCache[(int)(sequenceId & RouteCacheMask)];
+                if (slot.SequenceId == sequenceId
+                    && slot.ClearVersion == clearVersion
+                    && slot.RouterVersion == ver
+                    && slot.Flags == flags
+                    && ReferenceEquals(slot.BufferToken, bufferToken)
+                    && string.Equals(slot.EncodingName, encodingName, StringComparison.Ordinal))
+                {
+                    direction = slot.Direction;
+                    paneMask = slot.PaneMask;
+                    return true;
+                }
+            }
+        }
+
+        direction = 0;
+        paneMask = 0;
+        return false;
+    }
+
+    public void StoreCachedRoute(
+        object bufferToken,
+        long clearVersion,
+        long sequenceId,
+        bool isHexMode,
+        bool enableAnsiColors,
+        string encodingName,
+        byte direction,
+        ulong paneMask)
+    {
+        var flags = (byte)((isHexMode ? 1 : 0) | (enableAnsiColors ? 2 : 0));
+        var ver = Volatile.Read(ref _version);
+        using (_cacheLock.EnterScope())
+        {
+            _routeCache ??= new RouteCacheEntry[RouteCacheSize];
+            _routeCache[(int)(sequenceId & RouteCacheMask)] = new RouteCacheEntry
+            {
+                SequenceId = sequenceId,
+                ClearVersion = clearVersion,
+                RouterVersion = ver,
+                BufferToken = bufferToken,
+                EncodingName = encodingName,
+                Flags = flags,
+                Direction = direction,
+                PaneMask = paneMask,
+            };
+        }
     }
 
     /// <summary>

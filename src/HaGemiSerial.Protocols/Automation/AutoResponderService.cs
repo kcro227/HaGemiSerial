@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using HaGemiSerial.Core.Configuration;
@@ -32,7 +33,8 @@ public sealed class AutoResponderService
         public Regex? Regex { get; init; }
         public byte[]? HexPattern { get; init; }
         public byte[]? StaticReply { get; init; }
-        public Prepared<Acornima.Ast.Script>? PreparedScript { get; init; }
+        // Kept opaque so non-script startup paths never force CLR loading of Jint.dll / Acornima.dll.
+        public object? PreparedScript { get; init; }
         public Lock RateLimitLock { get; } = new();
         public Queue<long> TriggerTimestamps { get; } = new();
         public long TriggerCount;
@@ -55,7 +57,7 @@ public sealed class AutoResponderService
             Regex? rx = null;
             byte[]? hexPat = null;
             byte[]? staticReply = null;
-            Prepared<Acornima.Ast.Script>? preparedScript = null;
+            object? preparedScript = null;
             var mode = cfg.MatchMode ?? "PlainText";
 
             if (mode.Equals("Regex", StringComparison.OrdinalIgnoreCase))
@@ -96,8 +98,7 @@ public sealed class AutoResponderService
                 {
                     try
                     {
-                        var wrapped = $"(function(){{\n{cfg.ScriptCode}\n}})()";
-                        preparedScript = Engine.PrepareScript(wrapped, strict: true);
+                        preparedScript = JintScriptSupport.Prepare(cfg.ScriptCode);
                     }
                     catch
                     {
@@ -207,13 +208,13 @@ public sealed class AutoResponderService
                         Math.Clamp(entry.Config.DelayMs, 0, 30_000),
                         [],
                         () => ReferenceEquals(rules, _rules)
-                            ? ExecuteSandboxedScript(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)
+                            ? JintScriptSupport.Execute(script, textCopy ?? Encoding.UTF8.GetString(frameCopy), frameCopy)
                             : null));
                 }
                 else
                 {
                     decodedText ??= Encoding.UTF8.GetString(rxFrame);
-                    var replyPayload = ExecuteSandboxedScript(script, decodedText, rxFrame);
+                    var replyPayload = JintScriptSupport.Execute(script, decodedText, rxFrame);
                     if (replyPayload is { Length: > 0 })
                     {
                         Interlocked.Increment(ref entry.TriggerCount);
@@ -264,63 +265,78 @@ public sealed class AutoResponderService
         }
     }
 
-    private static byte[]? ExecuteSandboxedScript(
-        Prepared<Acornima.Ast.Script> preparedScript,
-        string text,
-        ReadOnlySpan<byte> rawBytes)
+    /// <summary>
+    /// Isolates all Jint / Acornima type references so the JIT never loads Jint.dll (2.6 MB)
+    /// unless an enabled auto-reply rule actually uses scripting.
+    /// </summary>
+    private static class JintScriptSupport
     {
-        try
+#pragma warning disable CA1859 // Returning object intentionally keeps Jint/Acornima types out of UpdateRules metadata so Jint.dll stays unloaded when unused.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static object Prepare(string scriptCode)
+#pragma warning restore CA1859
         {
-            using var engine = new Engine(opts =>
-            {
-                opts.TimeoutInterval(TimeSpan.FromMilliseconds(100));
-                opts.RegexTimeoutInterval(TimeSpan.FromMilliseconds(20));
-                opts.LimitRecursion(32);
-                opts.MaxStatements(500);
-                opts.LimitMemory(4 * 1024 * 1024);
-                opts.Strict();
-            });
+            var wrapped = $"(function(){{\n{scriptCode}\n}})()";
+            return Engine.PrepareScript(wrapped, strict: true);
+        }
 
-            var byteArray = new int[Math.Min(rawBytes.Length, 4096)];
-            for (var i = 0; i < byteArray.Length; i++)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static byte[]? Execute(object preparedObj, string text, ReadOnlySpan<byte> rawBytes)
+        {
+            var preparedScript = (Prepared<Acornima.Ast.Script>)preparedObj;
+            try
             {
-                byteArray[i] = rawBytes[i];
+                using var engine = new Engine(opts =>
+                {
+                    opts.TimeoutInterval(TimeSpan.FromMilliseconds(100));
+                    opts.RegexTimeoutInterval(TimeSpan.FromMilliseconds(20));
+                    opts.LimitRecursion(32);
+                    opts.MaxStatements(500);
+                    opts.LimitMemory(4 * 1024 * 1024);
+                    opts.Strict();
+                });
+
+                var byteArray = new int[Math.Min(rawBytes.Length, 4096)];
+                for (var i = 0; i < byteArray.Length; i++)
+                {
+                    byteArray[i] = rawBytes[i];
+                }
+
+                engine.SetValue("text", text);
+                engine.SetValue("hex", PayloadCodec.ToSpacedHex(rawBytes, 1024));
+                engine.SetValue("bytes", byteArray);
+
+                var val = engine.Evaluate(preparedScript);
+
+                if (val.IsNull() || val.IsUndefined())
+                {
+                    return null;
+                }
+
+                if (val.IsString())
+                {
+                    return Encoding.UTF8.GetBytes(val.AsString());
+                }
+
+                if (val.IsArray())
+                {
+                    var arr = val.AsArray();
+                    var len = (int)Math.Min(arr.Length, 4096);
+                    var outBytes = new byte[len];
+                    for (var i = 0; i < len; i++)
+                    {
+                        outBytes[i] = (byte)((int)arr[i].AsNumber() & 0xFF);
+                    }
+
+                    return outBytes;
+                }
+
+                return Encoding.UTF8.GetBytes(val.ToString());
             }
-
-            engine.SetValue("text", text);
-            engine.SetValue("hex", PayloadCodec.ToSpacedHex(rawBytes, 1024));
-            engine.SetValue("bytes", byteArray);
-
-            var val = engine.Evaluate(preparedScript);
-
-            if (val.IsNull() || val.IsUndefined())
+            catch
             {
                 return null;
             }
-
-            if (val.IsString())
-            {
-                return Encoding.UTF8.GetBytes(val.AsString());
-            }
-
-            if (val.IsArray())
-            {
-                var arr = val.AsArray();
-                var len = (int)Math.Min(arr.Length, 4096);
-                var outBytes = new byte[len];
-                for (var i = 0; i < len; i++)
-                {
-                    outBytes[i] = (byte)((int)arr[i].AsNumber() & 0xFF);
-                }
-
-                return outBytes;
-            }
-
-            return Encoding.UTF8.GetBytes(val.ToString());
-        }
-        catch
-        {
-            return null;
         }
     }
 }

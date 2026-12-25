@@ -275,6 +275,9 @@ public sealed partial class SessionDocumentViewModel
         IsLoggingToDisk = false;
         IsLoggingPaused = false;
         ActiveLogFilePath = string.Empty;
+        _lastStatLoggedBytes = -1;
+        _lastStatLoggedSeconds = -1;
+        _lastStatLoggedSkippedBytes = -1;
         LoggedSkippedBytesText = "0 B";
         LoggedDroppedChunks = 0;
         LoggedBytesText = "0 B";
@@ -312,6 +315,9 @@ public sealed partial class SessionDocumentViewModel
         }
         RefreshRecordingPaths();
         ActiveLogFilePath = OutputPaths.TextPath ?? OutputPaths.RawPath ?? OutputPaths.DisplayPath ?? targetPath;
+        _lastStatLoggedBytes = -1;
+        _lastStatLoggedSeconds = -1;
+        _lastStatLoggedSkippedBytes = -1;
         IsLoggingToDisk = true;
         IsLoggingPaused = false;
         if (fallbackPath is not null)

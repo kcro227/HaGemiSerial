@@ -7,16 +7,19 @@ using HaGemiSerial.App.ViewModels;
 namespace HaGemiSerial.App.Views.Interactions;
 
 /// <summary>
-/// Initiates cross-pane tab drag-to-split gestures from any <see cref="EditorGroupView"/> tab pill
+/// Initiates cross-pane tab drag-to-split gestures from any <see cref="EditorGroupView"/> or focus-mode title-bar tab pill
 /// and delegates workspace-wide 5-zone hit-testing & spring-damper drop previews to <see cref="WorkspaceSplitHost"/>.
 /// </summary>
 internal sealed class TabDragSplitController
 {
     private readonly Control _hostView;
-    private readonly Func<EditorGroupViewModel?> _getGroupVm;
+    private readonly Func<WorkspaceDocumentViewModel, EditorGroupViewModel?> _resolveGroupVm;
     private readonly Func<MainWindowViewModel?> _getMainVm;
+    private readonly Func<WorkspaceSplitHost?>? _getSplitHost;
+    private readonly bool _requireWorkspaceBounds;
 
     private WorkspaceDocumentViewModel? _dragTab;
+    private EditorGroupViewModel? _dragSourceGroup;
     private Border? _dragTabBorder;
     private Point _tabDragStart;
     private bool _tabDragActive;
@@ -26,10 +29,22 @@ internal sealed class TabDragSplitController
         Control hostView,
         Func<EditorGroupViewModel?> getGroupVm,
         Func<MainWindowViewModel?> getMainVm)
+        : this(hostView, _ => getGroupVm(), getMainVm, getSplitHost: null, requireWorkspaceBounds: false)
+    {
+    }
+
+    public TabDragSplitController(
+        Control hostView,
+        Func<WorkspaceDocumentViewModel, EditorGroupViewModel?> resolveGroupVm,
+        Func<MainWindowViewModel?> getMainVm,
+        Func<WorkspaceSplitHost?>? getSplitHost,
+        bool requireWorkspaceBounds)
     {
         _hostView = hostView;
-        _getGroupVm = getGroupVm;
+        _resolveGroupVm = resolveGroupVm;
         _getMainVm = getMainVm;
+        _getSplitHost = getSplitHost;
+        _requireWorkspaceBounds = requireWorkspaceBounds;
     }
 
     public void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -48,7 +63,7 @@ internal sealed class TabDragSplitController
             }
         }
 
-        var groupVm = _getGroupVm();
+        var groupVm = _resolveGroupVm(tab);
         groupVm?.SelectTab(tab);
         if (groupVm is not null && _getMainVm() is { } mainVm)
         {
@@ -56,6 +71,7 @@ internal sealed class TabDragSplitController
         }
 
         _dragTab = tab;
+        _dragSourceGroup = groupVm;
         _dragTabBorder = tabBorder;
         _tabDragStart = e.GetPosition(_hostView);
         _tabDragActive = false;
@@ -79,9 +95,15 @@ internal sealed class TabDragSplitController
         }
 
         var localPos = e.GetPosition(_hostView);
+        var splitHost = FindWorkspaceSplitHost();
         if (!_tabDragActive)
         {
             if (Math.Abs(localPos.X - _tabDragStart.X) < 8 && Math.Abs(localPos.Y - _tabDragStart.Y) < 8)
+            {
+                return;
+            }
+
+            if (_requireWorkspaceBounds && (splitHost is null || e.GetPosition(splitHost).Y < 0))
             {
                 return;
             }
@@ -90,11 +112,18 @@ internal sealed class TabDragSplitController
             tabBorder.Opacity = 0.45;
         }
 
-        var splitHost = FindWorkspaceSplitHost();
-        var groupVm = _getGroupVm();
+        var groupVm = _dragSourceGroup ?? _resolveGroupVm(_dragTab);
         if (splitHost is not null && groupVm is not null)
         {
-            splitHost.UpdateCrossPaneTabDrag(_dragTab, groupVm, e.GetPosition(splitHost));
+            var posInHost = e.GetPosition(splitHost);
+            if (_requireWorkspaceBounds && posInHost.Y < 0)
+            {
+                splitHost.CancelCrossPaneTabDrag();
+            }
+            else
+            {
+                splitHost.UpdateCrossPaneTabDrag(_dragTab, groupVm, posInHost);
+            }
         }
     }
 
@@ -106,10 +135,20 @@ internal sealed class TabDragSplitController
         }
 
         var wasDragging = _tabDragActive;
+        var dragTab = _dragTab;
+        var sourceGroup = _dragSourceGroup ?? _resolveGroupVm(dragTab);
         var splitHost = FindWorkspaceSplitHost();
-        if (wasDragging && splitHost is not null && _getGroupVm() is { } sourceGroup)
+        if (wasDragging && splitHost is not null && sourceGroup is not null)
         {
-            splitHost.UpdateCrossPaneTabDrag(_dragTab, sourceGroup, e.GetPosition(splitHost));
+            var posInHost = e.GetPosition(splitHost);
+            if (_requireWorkspaceBounds && posInHost.Y < 0)
+            {
+                splitHost.CancelCrossPaneTabDrag();
+            }
+            else
+            {
+                splitHost.UpdateCrossPaneTabDrag(dragTab, sourceGroup, posInHost);
+            }
         }
 
         RestoreTabVisual();
@@ -133,7 +172,11 @@ internal sealed class TabDragSplitController
         ResetDragState();
     }
 
-    public void StopAnimation() => FindWorkspaceSplitHost()?.CancelCrossPaneTabDrag();
+    public void StopAnimation()
+    {
+        RestoreTabVisual();
+        FindWorkspaceSplitHost()?.CancelCrossPaneTabDrag();
+    }
 
     private void ReleaseOwnCapture(IPointer pointer)
     {
@@ -163,9 +206,10 @@ internal sealed class TabDragSplitController
         }
 
         _dragTab = null;
+        _dragSourceGroup = null;
         _tabDragActive = false;
     }
 
     private WorkspaceSplitHost? FindWorkspaceSplitHost() =>
-        _hostView.FindAncestorOfType<WorkspaceSplitHost>();
+        _getSplitHost?.Invoke() ?? _hostView.FindAncestorOfType<WorkspaceSplitHost>();
 }

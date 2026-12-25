@@ -285,25 +285,50 @@ public sealed partial class VirtualTerminalControl
     private bool MatchesFilterSequence(long sequenceId, bool evalHighlight)
     {
         if (_ringBuffer is null) return false;
-        if (!_ringBuffer.TryCopyFrameBySequence(sequenceId, _copyScratch, out var record, out var copied))
-        {
-            return false;
-        }
 
         if (_channelRouter is { } router)
         {
-            if (record.Direction == FrameDirection.System)
+            var canUseCache = router.RulePaneCount <= 64;
+            var clearVer = _ringBuffer.ClearVersion;
+            if (canUseCache && router.TryGetCachedRoute(
+                _ringBuffer,
+                clearVer,
+                sequenceId,
+                _isHexMode,
+                _enableAnsiColors,
+                _encodingName,
+                out var cachedDir,
+                out var cachedMask))
             {
-                // System lines (open/close/bookmarks) stay in #1 catch-all pane only.
-                return _channelPaneIndex == 0;
+                var dir = (FrameDirection)cachedDir;
+                if (dir == FrameDirection.System) return _channelPaneIndex == 0;
+                if (dir == FrameDirection.Tx && !_showTxInRx) return false;
+                return _channelPaneIndex == 0
+                    ? cachedMask == 0
+                    : ((cachedMask >> (_channelPaneIndex - 1)) & 1UL) != 0;
             }
 
-            if (record.Direction == FrameDirection.Tx && !_showTxInRx)
+            if (!_ringBuffer.TryCopyFrameBySequence(sequenceId, _copyScratch, out var chRecord, out var chCopied))
             {
                 return false;
             }
 
-            var channelBody = DecodeBodyText(_copyScratch.AsSpan(0, copied), record.Direction, out _);
+            if (chRecord.Direction == FrameDirection.System)
+            {
+                if (canUseCache)
+                {
+                    router.StoreCachedRoute(_ringBuffer, clearVer, sequenceId, _isHexMode, _enableAnsiColors, _encodingName, (byte)FrameDirection.System, 0);
+                }
+                // System lines (open/close/bookmarks) stay in #1 catch-all pane only.
+                return _channelPaneIndex == 0;
+            }
+
+            if (chRecord.Direction == FrameDirection.Tx && !_showTxInRx)
+            {
+                return false;
+            }
+
+            var channelBody = DecodeBodyText(_copyScratch.AsSpan(0, chCopied), chRecord.Direction, out _);
             if (_enableAnsiColors && !_isHexMode && AnsiParser.ContainsEscape(channelBody))
             {
                 _filterAnsiScratch.Clear();
@@ -312,9 +337,23 @@ public sealed partial class VirtualTerminalControl
                 channelBody = _ansiPlainScratch.ToString();
             }
 
+            if (canUseCache)
+            {
+                var mask = router.EvaluatePaneMask(channelBody);
+                router.StoreCachedRoute(_ringBuffer, clearVer, sequenceId, _isHexMode, _enableAnsiColors, _encodingName, (byte)chRecord.Direction, mask);
+                return _channelPaneIndex == 0
+                    ? mask == 0
+                    : ((mask >> (_channelPaneIndex - 1)) & 1UL) != 0;
+            }
+
             return _channelPaneIndex == 0
                 ? router.MatchesCatchAll(channelBody)
                 : router.MatchesPane(_channelPaneIndex - 1, channelBody);
+        }
+
+        if (!_ringBuffer.TryCopyFrameBySequence(sequenceId, _copyScratch, out var record, out var copied))
+        {
+            return false;
         }
 
         if (record.Direction == FrameDirection.System) return true;

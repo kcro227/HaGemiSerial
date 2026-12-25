@@ -4,7 +4,6 @@
         xmlns:views="using:HaGemiSerial.App.Views"
         xmlns:ctrl="using:HaGemiSerial.App.Controls"
         xmlns:shell="using:HaGemiSerial.App.Views.Shell"
-        xmlns:sidebar="using:HaGemiSerial.App.Views.Sidebar"
         xmlns:models="using:HaGemiSerial.Core.Models"
         x:Class="HaGemiSerial.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -50,21 +49,18 @@
                 Background="{DynamicResource Brush.BgTitlebar}"
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
                 PointerPressed="OnTitleBarPointerPressed">
-          <Border.Styles>
-            <Style Selector="Border.focus Button.tx-toggle-btn">
-              <Setter Property="IsVisible" Value="False" />
-            </Style>
-          </Border.Styles>
           <Grid ColumnDefinitions="Auto,*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="10,0,6,0">
-              <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True">
+              <Border Width="16" Height="16" CornerRadius="3" ClipToBounds="True" ToolTip.Tip="{Binding ApplicationTitle}">
                 <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="/Assets/AppIcon.png" Stretch="UniformToFill" />
               </Border>
               <TextBlock Text="{Binding ApplicationTitle}" FontSize="12.5" FontWeight="SemiBold"
+                         IsVisible="{Binding ShowTitleBarBrandText}"
                          Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
               <TextBlock Text="{Binding VersionBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}"
+                         IsVisible="{Binding ShowTitleBarBrandText}"
                          VerticalAlignment="Center" Margin="0,1,0,0" />
-              <Border IsVisible="{Binding IsFocusMode}" MaxWidth="220"
+              <Border IsVisible="{Binding ShowFocusStatusChip}" MaxWidth="220"
                       Background="{DynamicResource Brush.OverlayChip}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
                       BorderThickness="1" CornerRadius="5" Padding="8,1" VerticalAlignment="Center" Margin="4,0,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -77,42 +73,139 @@
               </Border>
             </StackPanel>
 
-            <!-- Integrated RX Action Toolbar (reclaims vertical height above the terminal; left portion remains draggable) -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Spacing="5" Margin="4,0,4,0">
-              <!-- Compact Multi-Pane Split Menu (always accessible: split right/down + sync actions when split) -->
-              <Button Classes="compact" Focusable="False" Height="22" Padding="7,0" FontSize="11"
-                      ToolTip.Tip="多分栏布局与同步操作">
-                <Button.Flyout>
-                  <MenuFlyout Placement="BottomEdgeAlignedRight">
-                    <MenuItem Header="向右拆分新分栏" Command="{Binding SplitFocusedPaneRightCommand}" />
-                    <MenuItem Header="向下拆分新分栏" Command="{Binding SplitFocusedPaneDownCommand}" />
-                    <MenuItem Header="向右分栏打开波形" Command="{Binding SplitWaveformRightCommand}" />
-                    <MenuItem Header="向下分栏打开波形" Command="{Binding SplitWaveformDownCommand}" />
-                    <MenuItem Header="合并全部分栏为单栏" IsVisible="{Binding IsSplitActive}" Command="{Binding ResetToSinglePaneCommand}" />
-                    <Separator IsVisible="{Binding IsSplitActive}" />
-                    <MenuItem Header="同步插入书签" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
-                    <MenuItem Header="同步暂停 / 继续" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncTogglePauseAllPanesCommand}" />
-                    <MenuItem Header="同步清空接收区" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncClearAllPanesCommand}" />
-                  </MenuFlyout>
-                </Button.Flyout>
-                <TextBlock Text="分栏 ▾" FontSize="11" VerticalAlignment="Center" />
-              </Button>
+            <!-- Focus-Mode Title Bar Tabs (left, scrollable with drag gap) + Integrated RX Action Toolbar (right) -->
+            <Grid Name="TitleBarWorkspaceGrid" Grid.Column="1" ColumnDefinitions="*,Auto" ClipToBounds="True">
+              <Border Name="TitleBarTabStripHost" Grid.Column="0"
+                      IsVisible="{Binding ShowTitleBarTabs}"
+                      Background="Transparent" Margin="2,0,14,0"
+                      VerticalAlignment="Stretch" ClipToBounds="True">
+                <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center" LastChildFill="True">
+                  <Button Name="TitleBarAddTabBtn" DockPanel.Dock="Right"
+                          Classes="ghost titlebar-add-tab" Focusable="False"
+                          Width="21" Height="21" Padding="0" Margin="2,0,0,0"
+                          VerticalAlignment="Center"
+                          Command="{Binding AddNewSessionCommand}"
+                          ToolTip.Tip="{DynamicResource Loc.Tab.NewConnection}">
+                    <PathIcon Data="{StaticResource IconPlus}" Width="9.5" Height="9.5" />
+                  </Button>
 
-              <!-- Focused Pane Indicator Chip (visible when split so you always know which RX pane this toolbar controls) -->
-              <Border IsVisible="{Binding IsSplitActive}"
-                      Background="{DynamicResource Brush.AccentSoft}"
-                      BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
-                      CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center"
-                      ToolTip.Tip="当前焦点接收区（右侧工具栏仅作用于此分栏，点击任意分栏接收区即可切换焦点）">
-                <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
-                            Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                  <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11" FontWeight="SemiBold"
-                             Foreground="{DynamicResource Brush.TextPrimary}" MaxWidth="110"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                </StackPanel>
+                  <ScrollViewer Name="TitleBarTabScrollViewer"
+                                HorizontalScrollBarVisibility="Hidden"
+                                VerticalScrollBarVisibility="Disabled"
+                                VerticalAlignment="Center"
+                                PointerWheelChanged="OnTitleBarTabScrollWheel">
+                    <ItemsControl Name="TitleBarTabGroups" ItemsSource="{Binding EditorGroups}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EditorGroupViewModel">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                      Classes.split-group="{Binding IsSplitActive}"
+                                      Classes.focused-group="{Binding IsFocusedGroup}">
+                            <Border IsVisible="{Binding ShowTitleBarGroupSeparator}"
+                                    Width="1" Height="13" Margin="2,0,5,0"
+                                    Background="{DynamicResource Brush.BorderStrong}"
+                                    VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <ItemsControl ItemsSource="{Binding Tabs}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:WorkspaceDocumentViewModel">
+                                  <Border Classes="feiyu-tab titlebar-tab"
+                                          Classes.active="{Binding IsActiveTab}"
+                                          ToolTip.Tip="{Binding TabDisplayLabel}"
+                                          PointerPressed="OnTitleBarTabPointerPressed"
+                                          PointerMoved="OnTitleBarTabPointerMoved"
+                                          PointerReleased="OnTitleBarTabPointerReleased"
+                                          PointerCaptureLost="OnTitleBarTabPointerCaptureLost">
+                                    <Border.ContextMenu>
+                                      <ContextMenu>
+                                        <MenuItem Header="{DynamicResource Loc.Tab.ToggleConnection}"
+                                                  IsVisible="{Binding IsSession}"
+                                                  Click="OnTitleBarTabToggleConnectionClick" />
+                                        <MenuItem Header="{DynamicResource Loc.Tab.SplitRight}"
+                                                  Click="OnTitleBarTabSplitRightClick" />
+                                        <MenuItem Header="{DynamicResource Loc.Tab.SplitDown}"
+                                                  Click="OnTitleBarTabSplitDownClick" />
+                                        <MenuItem Header="{DynamicResource Loc.Tab.MergePaneAway}"
+                                                  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsSplitActive}"
+                                                  Click="OnTitleBarTabMergePaneClick" />
+                                        <Separator />
+                                        <MenuItem Header="{DynamicResource Loc.Tab.Close}"
+                                                  Foreground="#F14C4C"
+                                                  Click="OnTitleBarTabCloseClick" />
+                                      </ContextMenu>
+                                    </Border.ContextMenu>
+
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="5">
+                                      <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                      <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11"
+                                                 MaxWidth="172" TextTrimming="CharacterEllipsis"
+                                                 Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
+                                                 IsHitTestVisible="False" />
+                                      <Button Name="TabCloseBtn" Classes="ghost" Width="16" Height="16" Padding="0" CornerRadius="4"
+                                              Focusable="False" ClickMode="Press"
+                                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Click="OnTitleBarTabCloseClick"
+                                              ToolTip.Tip="{DynamicResource Loc.Tab.Close}">
+                                        <PathIcon Data="{StaticResource IconClose}" Width="7.5" Height="7.5" IsHitTestVisible="False" />
+                                      </Button>
+                                    </StackPanel>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </DockPanel>
               </Border>
+
+              <!-- Integrated RX Action Toolbar (reclaims vertical height above the terminal; left portion remains draggable) -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                          Spacing="5" Margin="4,0,4,0">
+                <!-- Compact Multi-Pane Split Menu (always accessible: split right/down + sync actions when split) -->
+                <Button Classes="compact" Focusable="False" Height="22" Padding="7,0" FontSize="11"
+                        ToolTip.Tip="多分栏布局与同步操作">
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                      <MenuItem Header="向右拆分新分栏" Command="{Binding SplitFocusedPaneRightCommand}" />
+                      <MenuItem Header="向下拆分新分栏" Command="{Binding SplitFocusedPaneDownCommand}" />
+                      <MenuItem Header="向右分栏打开波形" Command="{Binding SplitWaveformRightCommand}" />
+                      <MenuItem Header="向下分栏打开波形" Command="{Binding SplitWaveformDownCommand}" />
+                      <MenuItem Header="合并全部分栏为单栏" IsVisible="{Binding IsSplitActive}" Command="{Binding ResetToSinglePaneCommand}" />
+                      <Separator IsVisible="{Binding IsSplitActive}" />
+                      <MenuItem Header="同步插入书签" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncInsertBookmarkAllPanesCommand}" />
+                      <MenuItem Header="同步暂停 / 继续" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncTogglePauseAllPanesCommand}" />
+                      <MenuItem Header="同步清空接收区" IsVisible="{Binding IsSplitActive}" Command="{Binding SyncClearAllPanesCommand}" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                  <TextBlock Text="分栏 ▾" FontSize="11" VerticalAlignment="Center" />
+                </Button>
+
+                <!-- Focused Pane Indicator Chip (visible when split in normal mode; focus mode highlights active tab directly) -->
+                <Border IsVisible="{Binding ShowSplitFocusChip}"
+                        Background="{DynamicResource Brush.AccentSoft}"
+                        BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1"
+                        CornerRadius="5" Padding="7,1" Height="22" VerticalAlignment="Center"
+                        ToolTip.Tip="当前焦点接收区（右侧工具栏仅作用于此分栏，点击任意分栏接收区即可切换焦点）">
+                  <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
+                              Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding TabDisplayLabel}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" MaxWidth="110"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
 
               <!-- Active Session RX Controls (operates strictly on the focused pane's RX area) -->
               <StackPanel DataContext="{Binding ToolbarSession}" x:DataType="vm:SessionDocumentViewModel"
@@ -169,7 +262,7 @@
 
                   <Button Classes="compact terminal-toggle tx-toggle-btn" Focusable="False"
                           Classes.active="{Binding IsTxVisible}"
-                          IsVisible="{Binding HasTerminal}"
+                          IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowTitleBarTxToggle}"
                           Padding="7,0" Height="22" FontSize="11.5"
                           Command="{Binding ToggleTxHiddenCommand}"
                           ToolTip.Tip="显示 / 完全隐藏发送区 (Ctrl+J)">
@@ -212,6 +305,7 @@
 
               <Border Width="1" Height="16" Background="{DynamicResource Brush.BorderStrong}" Margin="2,0,0,0" />
             </StackPanel>
+            </Grid>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" Spacing="0">
               <Button Classes="tb-btn" Width="44" Command="{Binding ToggleLanguageCommand}" ToolTip.Tip="切换中 / EN">
@@ -226,7 +320,7 @@
                   </Canvas>
                 </Viewbox>
               </Button>
-              <Button Classes="tb-btn" Command="{Binding ToggleFocusModeCommand}" ToolTip.Tip="专注接收 (F11)">
+              <Button Classes="tb-btn" Classes.active="{Binding IsFocusMode}" Command="{Binding ToggleFocusModeCommand}" ToolTip.Tip="专注接收 (F11)">
                 <Viewbox Width="15" Height="15">
                   <Canvas Width="16" Height="16">
                     <Path Data="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
@@ -309,20 +403,7 @@
                 </Transitions>
               </Panel.Transitions>
               <ctrl:LiquidGlassLens Tint="{DynamicResource Brush.BgSidebar}" Margin="0,-1,0,0" />
-              <sidebar:ConnectionsView IsVisible="{Binding IsConnectionsTab}" />
-              <Panel IsVisible="{Binding IsQuickCommandsTab}">
-                <sidebar:QuickCommandsView DataContext="{Binding QuickCommandsPanel}" />
-              </Panel>
-              <Panel IsVisible="{Binding IsProtocolsTab}">
-                <sidebar:ProtocolsView DataContext="{Binding Protocols}" />
-              </Panel>
-              <sidebar:FilesView IsVisible="{Binding IsFilesTab}" />
-              <sidebar:HighlightsView IsVisible="{Binding IsHighlightsTab}" />
-              <sidebar:WaveformView IsVisible="{Binding IsWaveformTab}" />
-              <sidebar:SettingsView x:Name="SettingsSidebarView" IsVisible="{Binding IsSettingsTab}" />
-              <sidebar:PluginsView IsVisible="{Binding IsPluginsTab}" />
-              <sidebar:ExtensionView IsVisible="{Binding IsExtensionTab}" />
-              <sidebar:AboutView IsVisible="{Binding IsAboutTab}" />
+              <Panel Name="SidebarPageHost" />
             </Panel>
           </Border>
 

@@ -35,7 +35,6 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
 
     public void Start()
     {
-        ManualResetEventSlim readyEvent;
         using (_sync.EnterScope())
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -44,18 +43,14 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 return;
             }
 
-            readyEvent = new ManualResetEventSlim(false);
             _running = true;
-            _pumpThread = new Thread(() => RunMessageLoop(readyEvent))
+            _pumpThread = new Thread(RunMessageLoop)
             {
                 IsBackground = true,
                 Name = "HaGemiSerial-HotPlugPump",
             };
             _pumpThread.Start();
         }
-
-        // Wait on local event (never disposed out from under the background thread)
-        readyEvent.Wait(TimeSpan.FromSeconds(2));
     }
 
     public void Stop()
@@ -98,7 +93,7 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
         Stop();
     }
 
-    private void RunMessageLoop(ManualResetEventSlim readyEvent)
+    private void RunMessageLoop()
     {
         var hInstance = User32HotPlug.GetModuleHandle(null);
         nint classNamePtr = nint.Zero;
@@ -162,8 +157,6 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
                 &filter,
                 User32HotPlug.DEVICE_NOTIFY_WINDOW_HANDLE);
 
-            readyEvent.Set();
-
             while (_running && User32HotPlug.GetMessage(out var msg, nint.Zero, 0, 0) > 0)
             {
                 User32HotPlug.DispatchMessage(ref msg);
@@ -171,8 +164,6 @@ public sealed unsafe partial class Win32HotPlugMonitor : IDeviceHotPlugMonitor
         }
         finally
         {
-            readyEvent.Set();
-
             var notify = Interlocked.Exchange(ref _notifyHandle, nint.Zero);
             if (notify != nint.Zero)
             {

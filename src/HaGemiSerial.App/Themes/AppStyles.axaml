@@ -45,6 +45,14 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
+  <Style Selector="Button.tb-btn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.tb-btn.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.HoverStrong}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
 
   <!-- ==================== TITLEBAR WINDOW CAPTION BUTTONS ==================== -->
   <Style Selector="Button.win-caption">
@@ -672,6 +680,23 @@
     <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
   </Style>
+  <Style Selector="Border.feiyu-tab.titlebar-tab">
+    <Setter Property="Height" Value="21" />
+    <Setter Property="Padding" Value="7,0,4,0" />
+    <Setter Property="Margin" Value="0,0,3,0" />
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+  <Style Selector="Border.feiyu-tab.titlebar-tab:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
+  </Style>
+  <Style Selector="Border.feiyu-tab.titlebar-tab.active">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgEditor}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+  <Style Selector="StackPanel.split-group:not(.focused-group) Border.feiyu-tab.titlebar-tab.active">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
 
   <!-- ==================== COMMAND PALETTE ROW & POP-IN CARD ==================== -->
   <Style Selector="Button.palette-row">
@@ -731,6 +756,263 @@
   <Style Selector="Border.tree-row.active">
     <Setter Property="Background" Value="{DynamicResource Brush.BgActiveRow}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+
+  <!-- ==================== WAVEFORM STUDIO & TELEMETRY DESIGN SYSTEM ==================== -->
+  <Style Selector="Border.wf-studio-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgCardDark}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,9" />
+  </Style>
+
+  <Style Selector="Border.wf-tab-track">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgCardDark}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+
+  <Style Selector="Button.wf-tab-pill">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+  </Style>
+  <Style Selector="Button.wf-tab-pill /template/ ContentPresenter">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.wf-tab-pill:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.wf-tab-pill.active">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.wf-tab-pill.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Button.wf-mode-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button.wf-mode-tile:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.wf-mode-tile.active">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.wf-mode-tile.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector="Button.wf-layout-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="8,7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.wf-layout-card:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="Button.wf-layout-card.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="BorderThickness" Value="1.25" />
+  </Style>
+
+  <Style Selector="Button.wf-chip">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Height" Value="21" />
+    <Setter Property="MinHeight" Value="21" />
+    <Setter Property="Padding" Value="7,0" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.wf-chip:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.wf-chip.active">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.wf-chip.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Compact Linear/iOS Pill Toggle Switch -->
+  <Style Selector="CheckBox.wf-switch">
+    <Setter Property="MinHeight" Value="18" />
+    <Setter Property="MinWidth" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="SwitchTrack" Width="30" Height="16" CornerRadius="8"
+                Background="{DynamicResource Brush.OverlayChip2}"
+                BorderBrush="{DynamicResource Brush.BorderStrong}"
+                BorderThickness="1">
+          <Border.Transitions>
+            <Transitions>
+              <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+              <BrushTransition Property="BorderBrush" Duration="0:0:0.16" Easing="0.22,1,0.36,1" />
+            </Transitions>
+          </Border.Transitions>
+          <Border Name="SwitchThumb" Width="11" Height="11" CornerRadius="6"
+                  HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"
+                  Background="#FFFFFF" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="0.6"
+                  RenderTransform="translateX(0px)">
+            <Border.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.22,1,0.36,1" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.wf-switch:checked /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+  </Style>
+  <Style Selector="CheckBox.wf-switch:checked /template/ Border#SwitchThumb">
+    <Setter Property="Background" Value="#FFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="RenderTransform" Value="translateX(13px)" />
+  </Style>
+
+  <!-- Live / Paused Interactive Oscilloscope Pill -->
+  <Style Selector="Button.wf-live-pill">
+    <Setter Property="Background" Value="#2026B89A" />
+    <Setter Property="BorderBrush" Value="#5C26B89A" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Height" Value="21" />
+    <Setter Property="MinHeight" Value="21" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="#26B89A" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.wf-live-pill:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3426B89A" />
+    <Setter Property="BorderBrush" Value="#8C26B89A" />
+  </Style>
+  <Style Selector="Button.wf-live-pill.paused">
+    <Setter Property="Foreground" Value="#D9822B" />
+  </Style>
+  <Style Selector="Button.wf-live-pill.paused /template/ ContentPresenter">
+    <Setter Property="Background" Value="#24D9822B" />
+    <Setter Property="BorderBrush" Value="#66D9822B" />
+  </Style>
+  <Style Selector="Button.wf-live-pill.paused:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#38D9822B" />
+    <Setter Property="BorderBrush" Value="#99D9822B" />
+  </Style>
+
+  <Style Selector="Border.wf-preview-chip">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+
+  <!-- ==================== WAVEFORM CHANNEL TELEMETRY CARDS & EMPTY STATE ==================== -->
+  <Style Selector="Border.wf-ch-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgCardDark}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.22,1,0.36,1" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.wf-ch-card:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="Border.wf-ch-card.hidden">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Border.wf-empty-card">
+    <Setter Property="Background" Value="{DynamicResource Brush.BgSidebar}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="22,18" />
+  </Style>
+  <Style Selector="Button.wf-solo-btn">
+    <Setter Property="MinHeight" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="Button.wf-solo-btn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Focus}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
 
   <!-- ==================== VISUAL THEME PREVIEW CARD (Float on Hover + Spring Press) ==================== -->

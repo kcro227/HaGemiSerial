@@ -53,6 +53,12 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar)), NotifyPropertyChangedFor(nameof(CanMergePaneAway)), NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
     private bool _isSplitActive;
 
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTabBar))]
+    private bool _isFocusMode;
+
+    [ObservableProperty]
+    private bool _showTitleBarGroupSeparator;
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowFocusedPaneAccent))]
     private bool _isFocusedGroup;
 
@@ -62,10 +68,11 @@ public sealed partial class EditorGroupViewModel : ViewModelBase
     public bool ShowFocusedPaneAccent => IsSplitActive && IsFocusedGroup;
 
     /// <summary>
-    /// Hide the tab strip in single-pane single-tab mode so the RX terminal stretches right under the title bar.
-    /// Keep drafts and waveforms closable even when they are the only document.
+    /// Hide the pane tab strip in focus mode (tabs move into the title bar to maximize RX space)
+    /// and in single-pane single-tab mode so the RX terminal stretches right under the title bar.
+    /// Keep drafts and waveforms closable even when they are the only document in normal mode.
     /// </summary>
-    public bool ShowTabBar => IsSplitActive || Tabs.Count > 1 || IsActiveTabDraft || IsActiveTabWaveform;
+    public bool ShowTabBar => !IsFocusMode && (IsSplitActive || Tabs.Count > 1 || IsActiveTabDraft || IsActiveTabWaveform);
 
     /// <summary>
     /// Any pane in a multi-pane split layout can be collapsed/merged into its neighbor.

@@ -19,38 +19,73 @@ public sealed class LiquidGlassLens : Control
     public static readonly StyledProperty<IBrush?> TintProperty =
         AvaloniaProperty.Register<LiquidGlassLens, IBrush?>(nameof(Tint));
 
-    private readonly ImageBrush _sample = new() { Stretch = Stretch.Fill, Opacity = .60 };
-    private readonly ImageBrush _frost = new() { Stretch = Stretch.Fill, Opacity = .94 };
-    private readonly RadialGradientBrush _shine = Highlight(32, 155);
-    private readonly RadialGradientBrush _reflect = Highlight(194, 132);
-    private readonly Pen _reflection;
-    private readonly Pen _bevel;
-    private readonly Pen _light = new(new LinearGradientBrush
-    {
-        StartPoint = RelativePoint.TopLeft,
-        EndPoint = RelativePoint.BottomRight,
-        GradientStops =
-        {
-            new GradientStop(Color.FromArgb(160, 255, 255, 255), 0),
-            new GradientStop(Color.FromArgb(16, 175, 228, 255), .24),
-            new GradientStop(Color.FromArgb(102, 243, 255, 255), .38),
-            new GradientStop(Color.FromArgb(8, 255, 255, 255), .48),
-            new GradientStop(Color.FromArgb(48, 216, 236, 255), .79),
-            new GradientStop(Color.FromArgb(168, 255, 255, 255), 1),
-        },
-    }, 1.3);
-    private readonly Pen _shade = new(new SolidColorBrush(Color.FromArgb(28, 1, 16, 56)), 1);
+    private ImageBrush? _sample;
+    private ImageBrush? _frost;
+    private RadialGradientBrush? _shine;
+    private RadialGradientBrush? _reflect;
+    private Pen? _reflection;
+    private Pen? _bevel;
+    private Pen? _light;
+    private Pen? _shade;
     private Control? _host;
     private TopLevel? _window;
     private Point? _pointer;
+    private readonly Action<TimeSpan> _pointerFrame;
+    private bool _pointerFramePending;
 
     static LiquidGlassLens() => AffectsRender<LiquidGlassLens>(BackdropProperty, CornerRadiusProperty, TintProperty);
 
     public LiquidGlassLens()
     {
         IsHitTestVisible = false;
+        _pointerFrame = _ =>
+        {
+            if (!_pointerFramePending) return;
+            _pointerFramePending = false;
+            if (IsVisible) InvalidateVisual();
+        };
+    }
+
+    private void EnsureResources()
+    {
+        if (_sample is not null)
+        {
+            return;
+        }
+
+        _sample = new ImageBrush { Stretch = Stretch.Fill, Opacity = .60 };
+        _frost = new ImageBrush { Stretch = Stretch.Fill, Opacity = .94 };
+        _shine = Highlight(32, 155);
+        _reflect = Highlight(194, 132);
         _bevel = new Pen(_sample, 3);
         _reflection = new Pen(_reflect, 1.8);
+        _light = new Pen(new LinearGradientBrush
+        {
+            StartPoint = RelativePoint.TopLeft,
+            EndPoint = RelativePoint.BottomRight,
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(160, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(16, 175, 228, 255), .24),
+                new GradientStop(Color.FromArgb(102, 243, 255, 255), .38),
+                new GradientStop(Color.FromArgb(8, 255, 255, 255), .48),
+                new GradientStop(Color.FromArgb(48, 216, 236, 255), .79),
+                new GradientStop(Color.FromArgb(168, 255, 255, 255), 1),
+            },
+        }, 1.3);
+        _shade = new Pen(new SolidColorBrush(Color.FromArgb(28, 1, 16, 56)), 1);
+        SyncBackdropSources();
+    }
+
+    private void SyncBackdropSources()
+    {
+        if (_sample is null || _frost is null)
+        {
+            return;
+        }
+
+        _sample.Source = (Backdrop as ImageBrush)?.Source;
+        _frost.Source = (Application.Current as App)?.GlassArtwork.GetDiffuse(_sample.Source);
     }
 
     public IBrush? Backdrop
@@ -99,11 +134,15 @@ public sealed class LiquidGlassLens : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsVisibleProperty && VisualRoot is not null) UpdateHost();
-        if (change.Property == BackdropProperty)
+        if (change.Property == IsVisibleProperty)
         {
-            _sample.Source = (Backdrop as ImageBrush)?.Source;
-            _frost.Source = (Application.Current as App)?.GlassArtwork.GetDiffuse(_sample.Source);
+            if (IsVisible) EnsureResources();
+            if (VisualRoot is not null) UpdateHost();
+        }
+        else if (change.Property == BackdropProperty && (IsVisible || _sample is not null))
+        {
+            EnsureResources();
+            SyncBackdropSources();
         }
     }
 
@@ -123,6 +162,7 @@ public sealed class LiquidGlassLens : Control
 
     private void DetachHost()
     {
+        _pointerFramePending = false;
         if (_host is null) return;
         if (_window is not null) _window.SizeChanged -= OnWindowSizeChanged;
         _window = null;
@@ -134,6 +174,19 @@ public sealed class LiquidGlassLens : Control
 
     private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e) => InvalidateVisual();
 
+    private void SchedulePointerRender()
+    {
+        if (_window is { } window)
+        {
+            if (_pointerFramePending) return;
+            _pointerFramePending = true;
+            window.RequestAnimationFrame(_pointerFrame);
+            return;
+        }
+
+        InvalidateVisual();
+    }
+
     private void TrackPointer(object? sender, PointerEventArgs e)
     {
         var p = e.GetPosition(this);
@@ -144,24 +197,25 @@ public sealed class LiquidGlassLens : Control
         }
         if (_pointer is { } prev && Math.Abs(p.X - prev.X) < 2 && Math.Abs(p.Y - prev.Y) < 2) return;
         _pointer = p;
-        InvalidateVisual();
+        SchedulePointerRender();
     }
 
     private void EndHighlight(object? sender, PointerEventArgs e)
     {
         if (_pointer is null) return;
         _pointer = null;
-        InvalidateVisual();
+        SchedulePointerRender();
     }
 
     public override void Render(DrawingContext context)
     {
-        if (Bounds.Width < 12 || Bounds.Height < 12) return;
+        if (!IsVisible || Bounds.Width < 12 || Bounds.Height < 12) return;
+        EnsureResources();
         var rect = new Rect(Bounds.Size);
         // Each lens sits one DIP inside its host rim. Keep all strokes concentric
         // with the host by insetting the bounds and corner radii together.
         var surface = new RoundedRect(rect.Inflate(1), CornerRadius).Deflate(1, 1);
-        if (_sample.Source is not null && _window is { } window &&
+        if (_sample!.Source is not null && _window is { } window &&
             this.TranslatePoint(default, window) is { } origin && window.Bounds.Width > 0 && window.Bounds.Height > 0)
         {
             // Sample around the same center as the actual pane. The tighter field
@@ -172,7 +226,7 @@ public sealed class LiquidGlassLens : Control
                 return new RelativeRect(src.X / window.Bounds.Width, src.Y / window.Bounds.Height,
                     src.Width / window.Bounds.Width, src.Height / window.Bounds.Height, RelativeUnit.Relative);
             }
-            if (Tint is not null && _frost.Source is not null)
+            if (Tint is not null && _frost!.Source is not null)
             {
                 _frost.SourceRect = Sample(.018);
                 context.DrawRectangle(_frost, null, surface);
@@ -185,8 +239,8 @@ public sealed class LiquidGlassLens : Control
         context.DrawRectangle(null, _shade, surface.Deflate(3.5, 3.5));
         if (_pointer is not { } p) return;
         var center = new RelativePoint(p, RelativeUnit.Absolute);
-        _shine.Center = _shine.GradientOrigin = center;
-        _reflect.Center = _reflect.GradientOrigin = center;
+        _shine!.Center = _shine.GradientOrigin = center;
+        _reflect!.Center = _reflect.GradientOrigin = center;
         context.DrawRectangle(EdgeOnly ? null : _shine, _reflection, surface.Deflate(1, 1));
     }
 }

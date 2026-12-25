@@ -37,6 +37,7 @@ public sealed partial class ProtocolsViewModel : ViewModelBase
 
     public ObservableCollection<AutoReplyRuleItemViewModel> AutoReplyRules { get; } = [];
     public ObservableCollection<ParsedFieldRowDisplay> ParsedFields { get; } = [];
+    public bool HasPendingParsedFields => !_pendingParsedFrames.IsEmpty;
 
     [ObservableProperty] private long _autoReplyTriggerCount;
 

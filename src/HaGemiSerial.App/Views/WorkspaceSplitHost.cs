@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -44,8 +44,12 @@ public sealed class WorkspaceSplitHost : Panel
     private WorkspaceDocumentViewModel? _activeDragTab;
     private EditorGroupViewModel? _activeDragTargetGroup;
     private SplitDropDirection _activeDropDirection;
-    private DispatcherTimer? _dropAnimTimer;
-    private DateTime _dropLastTickUtc;
+    private readonly ScaleTransform _dropScaleTransform = new(0.94, 0.94);
+    private readonly Action<TimeSpan> _dropAnimFrame;
+    private DispatcherTimer? _dropAnimFallbackTimer;
+    private bool _dropAnimRunning;
+    private bool _dropRafScheduled;
+    private long _dropLastTickTimestamp;
     private bool _dropHasRect;
     private double _dropCurX, _dropCurY, _dropCurW, _dropCurH, _dropCurOpacity, _dropCurScale = 0.92;
     private double _dropVelX, _dropVelY, _dropVelW, _dropVelH, _dropVelOpacity, _dropVelScale;
@@ -54,6 +58,7 @@ public sealed class WorkspaceSplitHost : Panel
     public WorkspaceSplitHost()
     {
         ClipToBounds = false;
+        _dropAnimFrame = OnDropAnimFrame;
 
         _dropArrowGlyph = new TextBlock
         {
@@ -101,7 +106,7 @@ public sealed class WorkspaceSplitHost : Panel
             CornerRadius = new CornerRadius(10),
             BoxShadow = BoxShadows.Parse("0 10 28 0 #55000000"),
             RenderTransformOrigin = RelativePoint.Center,
-            RenderTransform = TransformOperations.Parse("scale(0.94)"),
+            RenderTransform = _dropScaleTransform,
             Child = hintChip,
         };
         _dropOverlay.Bind(Border.BackgroundProperty, this.GetResourceObservable("Brush.AccentSoft"));
@@ -848,26 +853,61 @@ public sealed class WorkspaceSplitHost : Panel
 
     private void EnsureDropTimerRunning()
     {
-        if (_dropAnimTimer is not null) return;
-        _dropLastTickUtc = DateTime.UtcNow;
-        _dropAnimTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(8), DispatcherPriority.Render, OnDropAnimTick);
-        _dropAnimTimer.Start();
+        if (_dropAnimRunning) return;
+        _dropAnimRunning = true;
+        _dropLastTickTimestamp = Stopwatch.GetTimestamp();
+        if (TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            if (!_dropRafScheduled)
+            {
+                _dropRafScheduled = true;
+                topLevel.RequestAnimationFrame(_dropAnimFrame);
+            }
+        }
+        else
+        {
+            _dropAnimFallbackTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, OnDropFallbackTick);
+            _dropAnimFallbackTimer.Start();
+        }
     }
 
     private void StopDropAnimation()
     {
-        if (_dropAnimTimer is not null)
+        _dropAnimRunning = false;
+        if (_dropAnimFallbackTimer is not null)
         {
-            _dropAnimTimer.Stop();
-            _dropAnimTimer = null;
+            _dropAnimFallbackTimer.Stop();
+            _dropAnimFallbackTimer = null;
         }
     }
 
-    private void OnDropAnimTick(object? sender, EventArgs e)
+    private void OnDropAnimFrame(TimeSpan _)
     {
-        var now = DateTime.UtcNow;
-        var dt = Math.Clamp((now - _dropLastTickUtc).TotalSeconds, 0.001, 0.04);
-        _dropLastTickUtc = now;
+        _dropRafScheduled = false;
+        if (!_dropAnimRunning) return;
+        if (!StepDropAnimation()) return;
+        if (TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            _dropRafScheduled = true;
+            topLevel.RequestAnimationFrame(_dropAnimFrame);
+        }
+        else
+        {
+            StopDropAnimation();
+        }
+    }
+
+    private void OnDropFallbackTick(object? sender, EventArgs e)
+    {
+        if (!_dropAnimRunning) return;
+        StepDropAnimation();
+    }
+
+    private bool StepDropAnimation()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var dt = Math.Clamp(Stopwatch.GetElapsedTime(_dropLastTickTimestamp, now).TotalSeconds, 0.001, 0.04);
+        _dropLastTickTimestamp = now;
 
         const double omega = 20.0;
         const double zeta = 0.84;
@@ -907,7 +947,10 @@ public sealed class WorkspaceSplitHost : Panel
                 _dropHasRect = false;
             }
             StopDropAnimation();
+            return false;
         }
+
+        return true;
     }
 
     private static void StepSpring(ref double value, ref double velocity, double target, double omega, double zeta, double dt)
@@ -924,8 +967,8 @@ public sealed class WorkspaceSplitHost : Panel
         _dropOverlay.Width = _dropCurW;
         _dropOverlay.Height = _dropCurH;
         _dropOverlay.Opacity = _dropCurOpacity;
-        _dropOverlay.RenderTransform = TransformOperations.Parse(
-            string.Create(CultureInfo.InvariantCulture, $"scale({_dropCurScale:0.###})"));
+        _dropScaleTransform.ScaleX = _dropCurScale;
+        _dropScaleTransform.ScaleY = _dropCurScale;
     }
 
     private static void DetachFromParent(Control control)

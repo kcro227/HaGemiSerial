@@ -1185,14 +1185,14 @@ public sealed class ParityBehaviorTests
         Assert.Equal(1.0, extreme.BackgroundImageOpacity, 3);
         Assert.Equal(48.0, extreme.BackgroundImageBlurRadius, 3);
 
-        // 2. All 4 bundled serial monospace fonts resolve to avares:// embedded font families
+        // 2. All 4 bundled serial monospace fonts resolve to per-family avares:// embedded font folders
         foreach (var (name, expectedFragment) in new[]
                  {
-                     ("JetBrains Mono", "Assets/Fonts#JetBrains Mono"),
-                     ("JetBrains Mono (内置)", "Assets/Fonts#JetBrains Mono"),
-                     ("IBM Plex Mono", "Assets/Fonts#IBM Plex Mono"),
-                     ("Hack", "Assets/Fonts#Hack"),
-                     ("Fira Code", "Assets/Fonts#Fira Code"),
+                     ("JetBrains Mono", "Assets/Fonts/JetBrainsMono#JetBrains Mono"),
+                     ("JetBrains Mono (内置)", "Assets/Fonts/JetBrainsMono#JetBrains Mono"),
+                     ("IBM Plex Mono", "Assets/Fonts/IBMPlexMono#IBM Plex Mono"),
+                     ("Hack", "Assets/Fonts/Hack#Hack"),
+                     ("Fira Code", "Assets/Fonts/FiraCode#Fira Code"),
                  })
         {
             var family = HaGemiSerial.App.Services.ThemeService.ResolveTerminalFontFamily(name);

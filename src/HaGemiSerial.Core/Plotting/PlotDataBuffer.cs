@@ -6,6 +6,17 @@ public sealed record PlotSeriesSnapshot(string Name, double[] Samples, double La
 
 public readonly record struct PlotAxisRange(int Count, long Origin, long End, long WindowStart, int PrimaryChannel);
 
+public readonly record struct PlotChannelStats(
+    int ChannelIndex,
+    string Name,
+    int SampleCount,
+    double Latest,
+    double Min,
+    double Max,
+    double Average,
+    double PeakToPeak,
+    double SampleRateHz);
+
 public sealed class ReusablePlotSeries
 {
     public string Name { get; set; } = string.Empty;
@@ -56,16 +67,52 @@ public sealed class PlotDataBuffer
     private const int ChunkSize = 1 << ChunkShift; // 4096 doubles = 32 KB (stays below 85 KB LOH threshold)
     private const int ChunkMask = ChunkSize - 1;
     private const int InitialChunkCapacity = 64;
+    private const int SubBlockShift = 6; // 64 samples per level-1 summary block
+    private const int SubBlockSize = 1 << SubBlockShift;
+    private const int SubBlockMask = SubBlockSize - 1;
+    private const int MidBlockShift = 9; // 512 samples per level-2 summary block
+    private const int MidBlockSize = 1 << MidBlockShift;
+    private const int MidBlockMask = MidBlockSize - 1;
+
+    private struct BlockSummary
+    {
+        public double MinVal;
+        public double MaxVal;
+        public int MinIdx;
+        public int MaxIdx;
+    }
 
     private sealed class ChannelSeries
     {
         private readonly List<double[]> _chunks = [];
         private readonly List<long[]> _timestampChunks = [];
+        private BlockSummary[] _subBlocks = [];
+        private BlockSummary[] _midBlocks = [];
+        private BlockSummary[] _chunkBlocks = [];
         private int _count;
+        private double _min = double.PositiveInfinity;
+        private double _max = double.NegativeInfinity;
+        private double _sum;
 
         public ChannelSeries(string name) => Name = name;
         public string Name { get; }
         public int Count => _count;
+
+        private static void EnsureSummaryCapacity(ref BlockSummary[] array, int index)
+        {
+            if ((uint)index < (uint)array.Length)
+            {
+                return;
+            }
+
+            var nextLen = array.Length == 0 ? 16 : array.Length * 2;
+            while (nextLen <= index)
+            {
+                nextLen *= 2;
+            }
+
+            Array.Resize(ref array, nextLen);
+        }
 
         public void Push(double value, long timestampTicks)
         {
@@ -74,14 +121,16 @@ public sealed class PlotDataBuffer
                 return;
             }
 
-            var chunkIdx = _count >> ChunkShift;
-            var offset = _count & ChunkMask;
+            var idx = _count;
+            var chunkIdx = idx >> ChunkShift;
+            var offset = idx & ChunkMask;
 
             if (chunkIdx == 0)
             {
                 if (_chunks.Count == 0)
                 {
                     _chunks.Add(new double[InitialChunkCapacity]);
+                    _timestampChunks.Add(new long[InitialChunkCapacity]);
                 }
                 else if (offset >= _chunks[0].Length)
                 {
@@ -89,17 +138,91 @@ public sealed class PlotDataBuffer
                     var grown = new double[nextLen];
                     Array.Copy(_chunks[0], grown, _chunks[0].Length);
                     _chunks[0] = grown;
+
+                    var grownTs = new long[nextLen];
+                    Array.Copy(_timestampChunks[0], grownTs, _timestampChunks[0].Length);
+                    _timestampChunks[0] = grownTs;
                 }
             }
             else if (chunkIdx >= _chunks.Count)
             {
                 _chunks.Add(new double[ChunkSize]);
+                _timestampChunks.Add(new long[ChunkSize]);
             }
 
             _chunks[chunkIdx][offset] = value;
-            if (chunkIdx >= _timestampChunks.Count) _timestampChunks.Add(new long[ChunkSize]);
             _timestampChunks[chunkIdx][offset] = timestampTicks;
+
+            // Maintain 3-level Min-Max summary pyramid (64 / 512 / 4096 samples) in O(1) per sample.
+            var sb = idx >> SubBlockShift;
+            if ((idx & SubBlockMask) == 0)
+            {
+                EnsureSummaryCapacity(ref _subBlocks, sb);
+                _subBlocks[sb] = new BlockSummary { MinVal = value, MaxVal = value, MinIdx = idx, MaxIdx = idx };
+            }
+            else
+            {
+                ref var s = ref _subBlocks[sb];
+                if (value < s.MinVal) { s.MinVal = value; s.MinIdx = idx; }
+                if (value > s.MaxVal) { s.MaxVal = value; s.MaxIdx = idx; }
+            }
+
+            var mb = idx >> MidBlockShift;
+            if ((idx & MidBlockMask) == 0)
+            {
+                EnsureSummaryCapacity(ref _midBlocks, mb);
+                _midBlocks[mb] = new BlockSummary { MinVal = value, MaxVal = value, MinIdx = idx, MaxIdx = idx };
+            }
+            else
+            {
+                ref var m = ref _midBlocks[mb];
+                if (value < m.MinVal) { m.MinVal = value; m.MinIdx = idx; }
+                if (value > m.MaxVal) { m.MaxVal = value; m.MaxIdx = idx; }
+            }
+
+            if (offset == 0)
+            {
+                EnsureSummaryCapacity(ref _chunkBlocks, chunkIdx);
+                _chunkBlocks[chunkIdx] = new BlockSummary { MinVal = value, MaxVal = value, MinIdx = idx, MaxIdx = idx };
+            }
+            else
+            {
+                ref var c = ref _chunkBlocks[chunkIdx];
+                if (value < c.MinVal) { c.MinVal = value; c.MinIdx = idx; }
+                if (value > c.MaxVal) { c.MaxVal = value; c.MaxIdx = idx; }
+            }
+
+            if (value < _min) _min = value;
+            if (value > _max) _max = value;
+            _sum += value;
             _count++;
+        }
+
+        public PlotChannelStats BuildStats(int channelIndex)
+        {
+            if (_count == 0)
+            {
+                return new PlotChannelStats(channelIndex, Name, 0, 0, 0, 0, 0, 0, 0);
+            }
+
+            var latest = GetAt(_count - 1);
+            var min = double.IsFinite(_min) ? _min : latest;
+            var max = double.IsFinite(_max) ? _max : latest;
+            var avg = double.IsFinite(_sum) ? _sum / _count : latest;
+            var vpp = max - min;
+            var rateHz = 0.0;
+            var rateWindow = Math.Min(_count, 64);
+            if (rateWindow >= 2)
+            {
+                var dtTicks = GetTimestampAt(_count - 1) - GetTimestampAt(_count - rateWindow);
+                if (dtTicks > 0)
+                {
+                    var hz = (rateWindow - 1) * (double)TimeSpan.TicksPerSecond / dtTicks;
+                    if (double.IsFinite(hz) && hz >= 0) rateHz = hz;
+                }
+            }
+
+            return new PlotChannelStats(channelIndex, Name, _count, latest, min, max, avg, vpp, rateHz);
         }
 
         public double GetAt(int index) => _chunks[index >> ChunkShift][index & ChunkMask];
@@ -236,7 +359,7 @@ public sealed class PlotDataBuffer
                 return;
             }
 
-            // Envelope decimation bounds emitted geometry, while scanning remains proportional to visible samples.
+            // Envelope decimation uses the 64/512/4096 Min-Max summary pyramid for O(buckets * log(span)) scanning.
             dest.EnsureCapacity(bucketBudget * 2 + 4);
             dest.IsDecimated = true;
             dest.StartSampleIndex = firstIdx;
@@ -254,26 +377,7 @@ public sealed class PlotDataBuffer
                     bEnd = bStart;
                 }
 
-                var minI = bStart;
-                var maxI = bStart;
-                var minV = GetAt(bStart);
-                var maxV = minV;
-
-                for (var idx = bStart + 1; idx <= bEnd; idx++)
-                {
-                    var v = GetAt(idx);
-                    if (v < minV)
-                    {
-                        minV = v;
-                        minI = idx;
-                    }
-
-                    if (v > maxV)
-                    {
-                        maxV = v;
-                        maxI = idx;
-                    }
-                }
+                FindMinMaxInRange(bStart, bEnd, out var minV, out var minI, out var maxV, out var maxI);
 
                 if (bEnd >= visMinStart && bStart <= visMinEnd)
                 {
@@ -284,35 +388,130 @@ public sealed class PlotDataBuffer
                 if (minI == maxI)
                 {
                     dest.XBuffer[outIdx] = minI;
-                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt(minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                 }
                 else if (minI < maxI)
                 {
                     dest.XBuffer[outIdx] = minI;
-                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt(minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                     dest.XBuffer[outIdx] = maxI;
-                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)maxI);
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt(maxI);
                     dest.Buffer[outIdx] = maxV;
                     outIdx++;
                 }
                 else
                 {
                     dest.XBuffer[outIdx] = maxI;
-                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)maxI);
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt(maxI);
                     dest.Buffer[outIdx] = maxV;
                     outIdx++;
                     dest.XBuffer[outIdx] = minI;
-                    dest.TimestampBuffer[outIdx] = GetTimestampAt((int)minI);
+                    dest.TimestampBuffer[outIdx] = GetTimestampAt(minI);
                     dest.Buffer[outIdx] = minV;
                     outIdx++;
                 }
             }
 
             dest.Count = outIdx;
+        }
+
+        private void FindMinMaxInRange(
+            int start,
+            int end,
+            out double minV,
+            out int minI,
+            out double maxV,
+            out int maxI)
+        {
+            minI = start;
+            maxI = start;
+            minV = GetAt(start);
+            maxV = minV;
+            var idx = start + 1;
+            if (idx > end)
+            {
+                return;
+            }
+
+            if (end - start < SubBlockSize)
+            {
+                ScanRawMinMax(idx, end, ref minV, ref minI, ref maxV, ref maxI);
+                return;
+            }
+
+            // 1. Leading partial 64-sample sub-block
+            var leadEnd = ((idx + SubBlockMask) & ~SubBlockMask) - 1;
+            if (leadEnd >= idx)
+            {
+                var rawEnd = Math.Min(leadEnd, end);
+                ScanRawMinMax(idx, rawEnd, ref minV, ref minI, ref maxV, ref maxI);
+                idx = rawEnd + 1;
+            }
+
+            // 2. Aligned pyramid blocks (4096 -> 512 -> 64), preserving strict '<' / '>' earliest-index tie-breaking
+            while (end - idx >= SubBlockSize - 1)
+            {
+                if ((idx & ChunkMask) == 0 && end - idx >= ChunkSize - 1)
+                {
+                    ref readonly var blk = ref _chunkBlocks[idx >> ChunkShift];
+                    if (blk.MinVal < minV) { minV = blk.MinVal; minI = blk.MinIdx; }
+                    if (blk.MaxVal > maxV) { maxV = blk.MaxVal; maxI = blk.MaxIdx; }
+                    idx += ChunkSize;
+                }
+                else if ((idx & MidBlockMask) == 0 && end - idx >= MidBlockSize - 1)
+                {
+                    ref readonly var blk = ref _midBlocks[idx >> MidBlockShift];
+                    if (blk.MinVal < minV) { minV = blk.MinVal; minI = blk.MinIdx; }
+                    if (blk.MaxVal > maxV) { maxV = blk.MaxVal; maxI = blk.MaxIdx; }
+                    idx += MidBlockSize;
+                }
+                else
+                {
+                    ref readonly var blk = ref _subBlocks[idx >> SubBlockShift];
+                    if (blk.MinVal < minV) { minV = blk.MinVal; minI = blk.MinIdx; }
+                    if (blk.MaxVal > maxV) { maxV = blk.MaxVal; maxI = blk.MaxIdx; }
+                    idx += SubBlockSize;
+                }
+            }
+
+            // 3. Trailing partial sub-block
+            if (idx <= end)
+            {
+                ScanRawMinMax(idx, end, ref minV, ref minI, ref maxV, ref maxI);
+            }
+        }
+
+        private void ScanRawMinMax(int from, int to, ref double minV, ref int minI, ref double maxV, ref int maxI)
+        {
+            var idx = from;
+            while (idx <= to)
+            {
+                var chunk = _chunks[idx >> ChunkShift];
+                var startOff = idx & ChunkMask;
+                var endOff = Math.Min(ChunkMask, startOff + (to - idx));
+                var baseIdx = idx - startOff;
+                for (var off = startOff; off <= endOff; off++)
+                {
+                    var v = chunk[off];
+                    if (v < minV)
+                    {
+                        minV = v;
+                        minI = baseIdx + off;
+                    }
+
+                    if (v > maxV)
+                    {
+                        maxV = v;
+                        maxI = baseIdx + off;
+                    }
+                }
+
+                idx = baseIdx + endOff + 1;
+            }
         }
 
         private void CopyTimeViewportInto(
@@ -339,6 +538,7 @@ public sealed class PlotDataBuffer
 
             var duration = viewEndTicks - viewStartTicks;
             var index = visibleStart;
+            var usePyramid = visibleEnd - visibleStart > bucketBudget * 4;
             while (index <= visibleEnd)
             {
                 var sampleTicks = GetTimestampAt(index);
@@ -350,31 +550,84 @@ public sealed class PlotDataBuffer
                 if (sampleTicks > viewEndTicks) break;
 
                 var bucket = GetTimeBucket(sampleTicks, viewStartTicks, duration, bucketBudget);
-                var minIndex = index;
-                var maxIndex = index;
-                var minValue = GetAt(index);
-                var maxValue = minValue;
-                index++;
+                double minValue;
+                double maxValue;
+                int minIndex;
+                int maxIndex;
 
-                while (index <= visibleEnd)
+                if (usePyramid)
                 {
-                    sampleTicks = GetTimestampAt(index);
-                    if (sampleTicks > viewEndTicks) break;
-                    var nextBucket = GetTimeBucket(sampleTicks, viewStartTicks, duration, bucketBudget);
-                    if (nextBucket != bucket) break;
+                    // Timestamps are monotonic: gallop + binary-search exact bucket end, then query pyramid in O(log span).
+                    var bucketStart = index;
+                    var prevIn = bucketStart;
+                    var step = 1;
+                    var hi = visibleEnd + 1;
+                    while (prevIn < visibleEnd)
+                    {
+                        var probe = step >= visibleEnd - prevIn ? visibleEnd : prevIn + step;
+                        var t = GetTimestampAt(probe);
+                        if (t > viewEndTicks || GetTimeBucket(t, viewStartTicks, duration, bucketBudget) != bucket)
+                        {
+                            hi = probe;
+                            break;
+                        }
 
-                    var value = GetAt(index);
-                    if (value < minValue)
-                    {
-                        minValue = value;
-                        minIndex = index;
+                        prevIn = probe;
+                        if (probe == visibleEnd)
+                        {
+                            break;
+                        }
+
+                        step = step < (1 << 29) ? step << 1 : step;
                     }
-                    if (value > maxValue)
+
+                    var lo = prevIn + 1;
+                    while (lo < hi)
                     {
-                        maxValue = value;
-                        maxIndex = index;
+                        var mid = lo + ((hi - lo) >> 1);
+                        var t = GetTimestampAt(mid);
+                        if (t <= viewEndTicks && GetTimeBucket(t, viewStartTicks, duration, bucketBudget) == bucket)
+                        {
+                            lo = mid + 1;
+                        }
+                        else
+                        {
+                            hi = mid;
+                        }
                     }
+
+                    var bucketEnd = lo - 1;
+                    FindMinMaxInRange(bucketStart, bucketEnd, out minValue, out minIndex, out maxValue, out maxIndex);
+                    index = lo;
+                }
+                else
+                {
+                    minIndex = index;
+                    maxIndex = index;
+                    minValue = GetAt(index);
+                    maxValue = minValue;
                     index++;
+
+                    while (index <= visibleEnd)
+                    {
+                        sampleTicks = GetTimestampAt(index);
+                        if (sampleTicks > viewEndTicks) break;
+                        var nextBucket = GetTimeBucket(sampleTicks, viewStartTicks, duration, bucketBudget);
+                        if (nextBucket != bucket) break;
+
+                        var value = GetAt(index);
+                        if (value < minValue)
+                        {
+                            minValue = value;
+                            minIndex = index;
+                        }
+                        if (value > maxValue)
+                        {
+                            maxValue = value;
+                            maxIndex = index;
+                        }
+                        index++;
+                    }
                 }
 
                 if (minValue < globalMin) globalMin = minValue;
@@ -695,8 +948,10 @@ public sealed class PlotDataBuffer
     }
 
     /// <summary>
-    /// Viewport-aware snapshot for interactive pan & zoom rendering. Uses exact samples when zoomed in
+    /// Viewport-aware snapshot for interactive pan &amp; zoom rendering. Uses exact samples when zoomed in
     /// and Min-Max envelope decimation when the visible range exceeds <paramref name="maxBuckets"/> * 2.
+    /// Hidden channels (bit <c>1u &lt;&lt; c</c> set in <paramref name="hiddenChannelMask"/>) are excluded
+    /// from geometry decimation and auto-Y range calculation so visible channels scale cleanly.
     /// </summary>
     public int SnapshotViewport(
         List<ReusablePlotSeries> pool,
@@ -706,7 +961,8 @@ public sealed class PlotDataBuffer
         out int maxTotalSamples,
         out double minVal,
         out double maxVal,
-        long? timeOrigin = null)
+        long? timeOrigin = null,
+        uint hiddenChannelMask = 0)
     {
         minVal = double.PositiveInfinity;
         maxVal = double.NegativeInfinity;
@@ -737,6 +993,18 @@ public sealed class PlotDataBuffer
             for (var c = 0; c < channelCount; c++)
             {
                 var channel = _channels[c];
+                if (c < 32 && ((hiddenChannelMask >> c) & 1u) != 0)
+                {
+                    var dst = pool[c];
+                    dst.Name = channel.Name;
+                    dst.TotalSampleCount = channel.Count;
+                    dst.LatestValue = channel.Count > 0 ? channel.GetAt(channel.Count - 1) : 0;
+                    dst.Count = 0;
+                    dst.StartSampleIndex = 0;
+                    dst.IsDecimated = false;
+                    continue;
+                }
+
                 var start = resolvedStart;
                 var end = resolvedEnd;
                 long? timeStartTicks = null;
@@ -762,6 +1030,131 @@ public sealed class PlotDataBuffer
 
         NormalizeMinMax(ref minVal, ref maxVal);
         return channelCount;
+    }
+
+    /// <summary>
+    /// Captures O(channels) per-channel statistics (latest, min, max, average, peak-to-peak, sample rate)
+    /// without scanning historical chunks.
+    /// </summary>
+    public void SnapshotChannelStats(List<PlotChannelStats> output)
+    {
+        output.Clear();
+        using (_sync.EnterScope())
+        {
+            for (var i = 0; i < _channels.Count; i++)
+            {
+                output.Add(_channels[i].BuildStats(i));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Exports retained samples (full history or inclusive sample range) to RFC-4180 CSV text
+    /// with UTC timestamps and elapsed milliseconds.
+    /// </summary>
+    public string ExportCsv(int? startSampleIndex = null, int? endSampleIndex = null, uint hiddenChannelMask = 0)
+    {
+        using (_sync.EnterScope())
+        {
+            if (_channels.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var selected = new List<ChannelSeries>(_channels.Count);
+            for (var i = 0; i < _channels.Count; i++)
+            {
+                if (i >= 32 || ((hiddenChannelMask >> i) & 1u) == 0)
+                {
+                    selected.Add(_channels[i]);
+                }
+            }
+
+            if (selected.Count == 0)
+            {
+                selected.AddRange(_channels);
+            }
+
+            var maxSamples = 0;
+            var originTicks = long.MaxValue;
+            foreach (var ch in selected)
+            {
+                if (ch.Count > maxSamples) maxSamples = ch.Count;
+                if (ch.Count > 0) originTicks = Math.Min(originTicks, ch.GetTimestampAt(0));
+            }
+
+            if (maxSamples == 0)
+            {
+                return string.Empty;
+            }
+
+            var start = Math.Clamp(startSampleIndex ?? 0, 0, maxSamples - 1);
+            var end = Math.Clamp(endSampleIndex ?? (maxSamples - 1), start, maxSamples - 1);
+            var sb = new System.Text.StringBuilder((end - start + 2) * (32 + selected.Count * 12));
+            sb.Append("SampleIndex,TimestampUtc,ElapsedMs");
+            foreach (var ch in selected)
+            {
+                sb.Append(',');
+                AppendCsvEscaped(sb, ch.Name);
+            }
+            sb.AppendLine();
+
+            for (var row = start; row <= end; row++)
+            {
+                long rowTicks = 0;
+                var hasTicks = false;
+                for (var c = 0; c < selected.Count; c++)
+                {
+                    if (row < selected[c].Count)
+                    {
+                        rowTicks = selected[c].GetTimestampAt(row);
+                        hasTicks = true;
+                        break;
+                    }
+                }
+
+                sb.Append(row.ToString(CultureInfo.InvariantCulture));
+                sb.Append(',');
+                if (hasTicks)
+                {
+                    var dto = new DateTimeOffset(rowTicks, TimeSpan.Zero);
+                    sb.Append(dto.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+                    sb.Append(',');
+                    var elapsedMs = (rowTicks - originTicks) / (double)TimeSpan.TicksPerMillisecond;
+                    sb.Append(elapsedMs.ToString("F3", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    sb.Append(',');
+                }
+
+                for (var c = 0; c < selected.Count; c++)
+                {
+                    sb.Append(',');
+                    if (row < selected[c].Count)
+                    {
+                        sb.Append(selected[c].GetAt(row).ToString("G15", CultureInfo.InvariantCulture));
+                    }
+                }
+
+                sb.AppendLine();
+            }
+
+            return sb.ToString();
+        }
+    }
+
+    private static void AppendCsvEscaped(System.Text.StringBuilder sb, string value)
+    {
+        if (value.IndexOfAny([',', '"', '\r', '\n']) < 0)
+        {
+            sb.Append(value);
+            return;
+        }
+
+        sb.Append('"');
+        sb.Append(value.Replace("\"", "\"\"", StringComparison.Ordinal));
+        sb.Append('"');
     }
 
     /// <summary>

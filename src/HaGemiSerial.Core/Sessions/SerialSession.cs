@@ -700,6 +700,11 @@ public sealed class SerialSession : IAsyncDisposable
                     try { await Task.Delay(2, ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                     nowTicks = Stopwatch.GetTimestamp();
                 }
+                if (bytesRead == 0 && _framer.PendingBytes == 0 && _pendingFramingOptions is null)
+                {
+                    continue;
+                }
+
                 var payloadLen = 0;
                 var sliceCount = 0;
 

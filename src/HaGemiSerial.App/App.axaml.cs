@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using HaGemiSerial.App.Services;
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.App.Views;
@@ -22,7 +23,10 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var verification = VisualVerification;
-            var mainVm = new MainWindowViewModel(verification?.Ports);
+            var mainVm = new MainWindowViewModel(verification?.Ports, deferBackgroundImage: verification is null);
+            // Apply language and theme resources BEFORE constructing MainWindow so the visual tree
+            // resolves DynamicResources once instead of re-evaluating the whole tree on AttachHostWindow.
+            mainVm.PrepareApplicationResources();
             var window = new MainWindow
             {
                 DataContext = mainVm,
@@ -64,6 +68,9 @@ public partial class App : Application
             {
                 window.Opened += async (_, _) =>
                 {
+                    Dispatcher.UIThread.Post(
+                        () => mainVm.Appearance.LoadDeferredBackgroundImageIfNeeded(),
+                        DispatcherPriority.Background);
                     try
                     {
                         await mainVm.TryAutoOpenStartupPortAsync();

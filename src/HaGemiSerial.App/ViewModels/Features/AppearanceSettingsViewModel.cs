@@ -30,7 +30,15 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
     private bool _applyingThemePreset;
     private bool _suppressNotifications;
+    private bool _systemFontsLoaded;
+    private bool _pendingDeferredBackgroundLoad;
     private Bitmap? _blurredBackgroundBitmap;
+
+    private static readonly string[] DefaultUiFonts =
+        ["Segoe UI, Microsoft YaHei UI, Inter", "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "SimHei", "Arial"];
+
+    private static readonly string[] DefaultTerminalFonts =
+        ["JetBrains Mono", "IBM Plex Mono", "Hack", "Fira Code", "Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Source Code Pro", "Courier New"];
     private readonly DispatcherTimer _backgroundTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly Action _saveBackground;
     private readonly Action _applyGlass;
@@ -132,7 +140,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         _ => Stretch.UniformToFill,
     };
 
-    public void LoadFrom(AppSettings settings, bool initializeFonts)
+    public void LoadFrom(AppSettings settings, bool initializeFonts, bool deferBackgroundImage = false)
     {
         _suppressNotifications = true;
         _applyingThemePreset = true;
@@ -179,13 +187,20 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
             if (initializeFonts)
             {
-                AvailableUiFonts = BuildFontList(UiFontFamily,
-                    ["Segoe UI, Microsoft YaHei UI, Inter", "Microsoft YaHei UI", "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "SimHei", "Arial"]);
-                AvailableTerminalFonts = BuildFontList(TerminalFontFamily,
-                    ["JetBrains Mono", "IBM Plex Mono", "Hack", "Fira Code", "Cascadia Mono, Consolas, Courier New", "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Source Code Pro", "Courier New"]);
+                _systemFontsLoaded = false;
+                AvailableUiFonts = BuildFontList(UiFontFamily, DefaultUiFonts, systemFontNames: null);
+                AvailableTerminalFonts = BuildFontList(TerminalFontFamily, DefaultTerminalFonts, systemFontNames: null);
             }
 
-            ReloadBackgroundImage();
+            if (deferBackgroundImage && !string.IsNullOrWhiteSpace(BackgroundImagePath))
+            {
+                _pendingDeferredBackgroundLoad = true;
+            }
+            else
+            {
+                _pendingDeferredBackgroundLoad = false;
+                ReloadBackgroundImage();
+            }
         }
         finally
         {
@@ -195,6 +210,48 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
 
         OnPropertyChanged(nameof(CanDeleteSelectedCustomTheme));
         OnPropertyChanged(nameof(BackgroundImageStretchMode));
+    }
+
+    public void EnsureSystemFontsLoaded()
+    {
+        if (_systemFontsLoaded)
+        {
+            return;
+        }
+
+        _systemFontsLoaded = true;
+        string[]? systemFontNames = null;
+        try
+        {
+            var systemFonts = FontManager.Current?.SystemFonts;
+            if (systemFonts is not null)
+            {
+                systemFontNames = systemFonts
+                    .Select(f => f.Name)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+        }
+        catch
+        {
+            // Headless unit test environment without Avalonia FontManager initialized
+        }
+
+        AvailableUiFonts = BuildFontList(UiFontFamily, DefaultUiFonts, systemFontNames);
+        AvailableTerminalFonts = BuildFontList(TerminalFontFamily, DefaultTerminalFonts, systemFontNames);
+        OnPropertyChanged(nameof(AvailableUiFonts));
+        OnPropertyChanged(nameof(AvailableTerminalFonts));
+    }
+
+    public void LoadDeferredBackgroundImageIfNeeded()
+    {
+        if (!_pendingDeferredBackgroundLoad || _disposed)
+        {
+            return;
+        }
+
+        _pendingDeferredBackgroundLoad = false;
+        ReloadBackgroundImage();
     }
 
     public AppSettings ApplyTo(AppSettings settings) => settings with
@@ -775,7 +832,7 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
         oldBitmap?.Dispose();
     }
 
-    private static List<string> BuildFontList(string currentValue, string[] preferredFonts)
+    private static List<string> BuildFontList(string currentValue, string[] preferredFonts, string[]? systemFontNames)
     {
         var list = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -794,20 +851,12 @@ public sealed partial class AppearanceSettingsViewModel : ViewModelBase, IDispos
             AddIfNew(p);
         }
 
-        try
+        if (systemFontNames is not null)
         {
-            var systemFonts = FontManager.Current?.SystemFonts;
-            if (systemFonts is not null)
+            foreach (var fontName in systemFontNames)
             {
-                foreach (var fontName in systemFonts.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
-                {
-                    AddIfNew(fontName);
-                }
+                AddIfNew(fontName);
             }
-        }
-        catch
-        {
-            // Headless unit test environment without Avalonia FontManager initialized
         }
 
         return list;

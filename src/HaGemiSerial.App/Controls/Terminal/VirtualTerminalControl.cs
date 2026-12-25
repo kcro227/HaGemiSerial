@@ -27,6 +27,25 @@ public sealed partial class VirtualTerminalControl : Control
 {
     private static readonly DateTime AnchorUtc = DateTime.UtcNow;
     private static readonly long AnchorTicks = Stopwatch.GetTimestamp();
+    private static readonly double TicksPerStopwatchTick = TimeSpan.TicksPerSecond / (double)Stopwatch.Frequency;
+    private static readonly long LocalOffsetRefreshIntervalTicks = Stopwatch.Frequency * 60;
+    private static long _cachedLocalOffsetTicks;
+    private static long _cachedLocalOffsetAtStopwatchTicks;
+
+    private static long GetLocalOffsetTicks()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var last = Volatile.Read(ref _cachedLocalOffsetAtStopwatchTicks);
+        if (last != 0 && Math.Abs(now - last) < LocalOffsetRefreshIntervalTicks)
+        {
+            return Volatile.Read(ref _cachedLocalOffsetTicks);
+        }
+
+        var offset = TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).Ticks;
+        Volatile.Write(ref _cachedLocalOffsetTicks, offset);
+        Volatile.Write(ref _cachedLocalOffsetAtStopwatchTicks, now);
+        return offset;
+    }
 
     // UI-thread reusable scratch buffers (zero per-frame / per-row allocations on hot paths)
     private readonly byte[] _copyScratch = new byte[8192];
@@ -80,6 +99,9 @@ public sealed partial class VirtualTerminalControl : Control
     private bool _showTxInRx = true;
     private string _txMark = "»";
     private string _rxMark = "«";
+    private string _txMarkWithSpace = "» ";
+    private string _rxMarkWithSpace = "« ";
+    private const string SysMarkWithSpace = "• ";
     private bool _isLineMode = true;
     private bool _isInteractiveTerminalMode;
     private FontFamily _terminalFontFamily = new("Cascadia Mono, Consolas, Courier New");
@@ -226,6 +248,8 @@ public sealed partial class VirtualTerminalControl : Control
         _showTxInRx = showTxInRx;
         _txMark = txMark ?? string.Empty;
         _rxMark = rxMark ?? string.Empty;
+        _txMarkWithSpace = _txMark.Length > 0 ? _txMark + " " : string.Empty;
+        _rxMarkWithSpace = _rxMark.Length > 0 ? _rxMark + " " : string.Empty;
         if (filteringChanged)
         {
             ResetFilterCache();

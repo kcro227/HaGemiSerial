@@ -407,7 +407,7 @@ internal sealed class VisualVerificationOptions
                 if (Scene == VisualVerificationScene.SettingsCustomColors && window is MainWindow settingsWindow)
                 {
                     window.UpdateLayout();
-                    settingsWindow.FindControl<HaGemiSerial.App.Views.Sidebar.SettingsView>("SettingsSidebarView")?.ScrollToCustomColorControls();
+                    settingsWindow.FindSettingsView()?.ScrollToCustomColorControls();
                 }
 
                 Capture(window);

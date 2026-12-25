@@ -1,5 +1,6 @@
 param(
     [switch]$SelfContained = $true,
+    [switch]$ReadyToRun = $true,
     [string]$Runtime = 'win-x64',
     [string]$Configuration = 'Release'
 )
@@ -19,7 +20,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $appProj = Join-Path $repoRoot 'src\HaGemiSerial.App\HaGemiSerial.App.csproj'
 $outDir = Join-Path $repoRoot "publish\$Runtime"
 
-Write-Host "Publishing HaGemiSerial ($Configuration / $Runtime / SelfContained=$SelfContained)..." -ForegroundColor Cyan
+Write-Host "Publishing HaGemiSerial ($Configuration / $Runtime / SelfContained=$SelfContained / ReadyToRun=$ReadyToRun)..." -ForegroundColor Cyan
 
 $argsList = @(
     'publish', $appProj,
@@ -32,6 +33,12 @@ $argsList = @(
     '-p:DebugType=none',
     '-p:DebugSymbols=false'
 )
+
+if ($ReadyToRun) {
+    $argsList += '-p:PublishReadyToRun=true'
+} else {
+    $argsList += '-p:PublishReadyToRun=false'
+}
 
 if ($SelfContained) {
     $argsList += '--self-contained', 'true'

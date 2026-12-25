@@ -4,326 +4,692 @@
              xmlns:features="using:HaGemiSerial.App.ViewModels.Features"
              x:Class="HaGemiSerial.App.Views.Sidebar.WaveformView"
              x:DataType="vm:MainWindowViewModel">
-  <UserControl.Styles>
-    <Style Selector="Button.wf-preset">
-      <Setter Property="Height" Value="22" />
-      <Setter Property="MinHeight" Value="22" />
-      <Setter Property="Padding" Value="7,0" />
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="Margin" Value="0,0,4,4" />
-    </Style>
-  </UserControl.Styles>
 
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel Spacing="0">
-      <!-- ==================== HEADER: OPEN WAVEFORM VIEWS + MULTI-OPEN SPLIT ACTIONS ==================== -->
-      <Border Padding="10,8,8,8" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Viewbox Width="13" Height="13">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <!-- ==================== 1. PINNED STUDIO HEADER ==================== -->
+    <Border Grid.Row="0" Padding="10,9,8,8"
+            BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Border Width="22" Height="22" CornerRadius="6"
+                  Background="{DynamicResource Brush.AccentSoft}"
+                  BorderBrush="{DynamicResource Brush.Focus}" BorderThickness="1">
+            <Viewbox Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Canvas Width="16" Height="16">
                 <Path Data="M1.5 8.5h2.5l2-4.5 2.5 8 2-4.5 1.5 1h2.5"
-                      Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.TextSecondary}"
-                      StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+                      Fill="Transparent" Stretch="None" Stroke="{DynamicResource Brush.Focus}"
+                      StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" />
               </Canvas>
             </Viewbox>
-            <TextBlock Text="{DynamicResource Loc.Plotter.SidebarTitle}" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
-          </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-            <Button Classes="icon-btn gact" Command="{Binding OpenWaveformInCurrentPaneCommand}"
-                    ToolTip.Tip="{DynamicResource Loc.Plotter.NewWaveform}">
-              <Viewbox Width="13" Height="13">
-                <Canvas Width="16" Height="16">
-                  <Path Data="M8 3.5v9M3.5 8h9" Fill="Transparent" Stretch="None"
-                        Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
-                        StrokeLineCap="Round" StrokeJoin="Round" />
-                </Canvas>
-              </Viewbox>
-            </Button>
-            <Button Classes="icon-btn gact" Command="{Binding SplitWaveformRightCommand}"
-                    ToolTip.Tip="{DynamicResource Loc.Plotter.SplitRight}">
-              <Viewbox Width="13" Height="13">
-                <Canvas Width="16" Height="16">
-                  <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
-                             Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                  <Line StartPoint="8,2.5" EndPoint="8,13.5" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                </Canvas>
-              </Viewbox>
-            </Button>
-            <Button Classes="icon-btn gact" Command="{Binding SplitWaveformDownCommand}"
-                    ToolTip.Tip="{DynamicResource Loc.Plotter.SplitDown}">
-              <Viewbox Width="13" Height="13">
-                <Canvas Width="16" Height="16">
-                  <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
-                             Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                  <Line StartPoint="2,8" EndPoint="14,8" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                </Canvas>
-              </Viewbox>
-            </Button>
-          </StackPanel>
-        </Grid>
-      </Border>
+          </Border>
+          <TextBlock Text="{DynamicResource Loc.Plotter.SidebarTitle}" FontSize="12.5" FontWeight="SemiBold"
+                     Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <Button Classes="icon-btn gact" Command="{Binding OpenWaveformInCurrentPaneCommand}"
+                  ToolTip.Tip="{DynamicResource Loc.Plotter.NewWaveform}">
+            <Viewbox Width="12" Height="12">
+              <Canvas Width="16" Height="16">
+                <Path Data="M8 3.5v9M3.5 8h9" Fill="Transparent" Stretch="None"
+                      Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5"
+                      StrokeLineCap="Round" StrokeJoin="Round" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Classes="icon-btn gact" Command="{Binding SplitWaveformRightCommand}"
+                  ToolTip.Tip="{DynamicResource Loc.Plotter.SplitRight}">
+            <Viewbox Width="12" Height="12">
+              <Canvas Width="16" Height="16">
+                <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
+                           Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+                <Line StartPoint="8,2.5" EndPoint="8,13.5" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <Button Classes="icon-btn gact" Command="{Binding SplitWaveformDownCommand}"
+                  ToolTip.Tip="{DynamicResource Loc.Plotter.SplitDown}">
+            <Viewbox Width="12" Height="12">
+              <Canvas Width="16" Height="16">
+                <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
+                           Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+                <Line StartPoint="2,8" EndPoint="14,8" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" />
+              </Canvas>
+            </Viewbox>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
 
-      <!-- ==================== OPEN WAVEFORM VIEWS LIST ==================== -->
-      <Border BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1" Padding="6,6,6,8">
-        <StackPanel Spacing="4">
-          <ItemsControl ItemsSource="{Binding Waveforms}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:WaveformDocumentViewModel">
-                <Border Classes="tree-row" Classes.active="{Binding IsActiveTab}">
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-                    <Ellipse Grid.Column="0" Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" Margin="2,0,7,0" />
-                    <Button Grid.Column="1" Classes="ghost" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActivateWaveformCommand}"
-                            CommandParameter="{Binding}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding BaseTitle}" FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
-                          <Run Text="{Binding SourceLabel}" />
-                          <Run Text=" · " />
-                          <Run Text="{Binding ViewportSummary}" />
-                        </TextBlock>
-                      </StackPanel>
-                    </Button>
-                    <Button Grid.Column="2" Classes="ghost" Padding="3,1"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SplitExistingWaveformRightCommand}"
-                            CommandParameter="{Binding}" ToolTip.Tip="{DynamicResource Loc.Plotter.SplitRight}">
-                      <Viewbox Width="11" Height="11">
-                        <Canvas Width="16" Height="16">
-                          <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
-                                     Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                          <Line StartPoint="8,2.5" EndPoint="8,13.5" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                        </Canvas>
-                      </Viewbox>
-                    </Button>
-                    <Button Grid.Column="3" Classes="ghost" Padding="3,1"
-                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SplitExistingWaveformDownCommand}"
-                            CommandParameter="{Binding}" ToolTip.Tip="{DynamicResource Loc.Plotter.SplitDown}">
-                      <Viewbox Width="11" Height="11">
-                        <Canvas Width="16" Height="16">
-                          <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
-                                     Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                          <Line StartPoint="2,8" EndPoint="14,8" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
-                        </Canvas>
-                      </Viewbox>
-                    </Button>
-                    <Button Grid.Column="4" Classes="ghost" Padding="3,1"
-                            Command="{Binding CloseWaveformCommand}" ToolTip.Tip="关闭波形视图">
-                      <PathIcon Data="{StaticResource IconClose}" Width="9" Height="9" />
-                    </Button>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+    <!-- ==================== 2. COMPACT OPEN WAVEFORM VIEWS SWITCHER ==================== -->
+    <Border Grid.Row="1" Padding="8,7,8,6"
+            BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="4">
+        <ItemsControl ItemsSource="{Binding Waveforms}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:WaveformDocumentViewModel">
+              <Border Classes="tree-row" Classes.active="{Binding IsActiveTab}" Padding="7,5" CornerRadius="7">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                  <Ellipse Grid.Column="0" Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                  <Button Grid.Column="1" Classes="ghost" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ActivateWaveformCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding BaseTitle}" FontSize="11.5" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                                 Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding SourceLabel}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding ViewportSummary}" />
+                      </TextBlock>
+                    </StackPanel>
+                  </Button>
+                  <Button Grid.Column="2" Classes="ghost" Padding="3,1"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SplitExistingWaveformRightCommand}"
+                          CommandParameter="{Binding}" ToolTip.Tip="{DynamicResource Loc.Plotter.SplitRight}">
+                    <Viewbox Width="11" Height="11">
+                      <Canvas Width="16" Height="16">
+                        <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
+                                   Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                        <Line StartPoint="8,2.5" EndPoint="8,13.5" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
+                  <Button Grid.Column="3" Classes="ghost" Padding="3,1"
+                          Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SplitExistingWaveformDownCommand}"
+                          CommandParameter="{Binding}" ToolTip.Tip="{DynamicResource Loc.Plotter.SplitDown}">
+                    <Viewbox Width="11" Height="11">
+                      <Canvas Width="16" Height="16">
+                        <Rectangle Canvas.Left="2" Canvas.Top="2.5" Width="12" Height="11" RadiusX="1.5" RadiusY="1.5"
+                                   Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                        <Line StartPoint="2,8" EndPoint="14,8" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                      </Canvas>
+                    </Viewbox>
+                  </Button>
+                  <Button Grid.Column="4" Classes="ghost" Padding="3,1"
+                          Command="{Binding CloseWaveformCommand}" ToolTip.Tip="关闭波形视图">
+                    <PathIcon Data="{StaticResource IconClose}" Width="8.5" Height="8.5" />
+                  </Button>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-          <StackPanel Spacing="6" Margin="4,2" IsVisible="{Binding !HasWaveforms}">
+        <Border Classes="wf-studio-card" IsVisible="{Binding !HasWaveforms}" Padding="10,9">
+          <StackPanel Spacing="7">
             <TextBlock Text="{DynamicResource Loc.Plotter.OpenListEmpty}" FontSize="11"
-                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" LineHeight="15" />
             <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Height="26" Content="{DynamicResource Loc.Plotter.NewWaveform}"
                     Command="{Binding OpenWaveformInCurrentPaneCommand}" />
           </StackPanel>
-        </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- ==================== 3. PINNED 3-TAB STUDIO SEGMENTED SWITCHER ==================== -->
+    <Border Grid.Row="2" Padding="10,8,10,6" DataContext="{Binding ActivePlotExtractor}" x:DataType="features:PlotExtractorViewModel">
+      <Border Classes="wf-tab-track">
+        <Grid ColumnDefinitions="*,*,*">
+          <Button Grid.Column="0" Classes="wf-tab-pill" Classes.active="{Binding IsRulesTab}"
+                  Content="{DynamicResource Loc.Plotter.TabRules}"
+                  Command="{Binding SelectConfigTabCommand}" CommandParameter="0" />
+          <Button Grid.Column="1" Classes="wf-tab-pill" Classes.active="{Binding IsDisplayTab}"
+                  Content="{DynamicResource Loc.Plotter.TabDisplay}"
+                  Command="{Binding SelectConfigTabCommand}" CommandParameter="1" />
+          <Button Grid.Column="2" Classes="wf-tab-pill" Classes.active="{Binding IsTestTab}"
+                  Content="{DynamicResource Loc.Plotter.TabTest}"
+                  Command="{Binding SelectConfigTabCommand}" CommandParameter="2" />
+        </Grid>
       </Border>
+    </Border>
 
-      <!-- ==================== ACTIVE WAVEFORM CONFIG BODY ==================== -->
-      <StackPanel Margin="10,8,10,12" Spacing="7">
-        <StackPanel Spacing="6" IsVisible="{Binding HasWaveforms}">
-          <TextBlock Text="{DynamicResource Loc.Plotter.DataSourceSection}" FontSize="11" FontWeight="SemiBold"
-                     Foreground="{DynamicResource Brush.TextMuted}" />
-          <Grid ColumnDefinitions="52,6,*">
-            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.DataSourceLabel}" FontSize="11.5"
-                       Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                      ItemsSource="{Binding WaveformDataSources}"
-                      SelectedItem="{Binding SelectedWaveformDataSource, Mode=TwoWay}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:WaveformDataSourceOption">
-                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-          </Grid>
-          <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-        </StackPanel>
+    <!-- ==================== 4. SCROLLABLE TAB CONTENT ==================== -->
+    <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="10,2,10,14" Spacing="9" DataContext="{Binding ActivePlotExtractor}" x:DataType="features:PlotExtractorViewModel">
 
-        <!-- Extraction Rules Section -->
-        <StackPanel Spacing="7" DataContext="{Binding ActivePlotExtractor}" x:DataType="features:PlotExtractorViewModel">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.RulesSection}" FontSize="11" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="10.5"
-                       Foreground="#89D185" VerticalAlignment="Center" IsVisible="{Binding !HasValidationError}" />
-          </Grid>
-
-          <TextBlock Text="{Binding ValidationError}" FontSize="11" Foreground="#F14C4C"
-                     TextWrapping="Wrap" IsVisible="{Binding HasValidationError}" />
-
-          <Grid ColumnDefinitions="58,6,*">
-            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ModeLabel}" FontSize="11.5"
-                       Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="2" Classes="compact" HorizontalAlignment="Stretch"
-                      ItemsSource="{Binding ModeOptions}"
-                      SelectedIndex="{Binding SelectedModeIndex}" />
-          </Grid>
-
-          <StackPanel Spacing="3">
-            <TextBlock Text="{DynamicResource Loc.Plotter.PresetLabel}" FontSize="11"
-                       Foreground="{DynamicResource Brush.TextMuted}" />
-            <WrapPanel Orientation="Horizontal">
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.Meter}" Command="{Binding ApplyPresetMeterCommand}" ToolTip.Tip="VOLT=3.301 CURR=0.125" />
-              <Button Classes="compact wf-preset" Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
-            </WrapPanel>
-          </StackPanel>
-
-          <!-- Auto Mode Options -->
-          <StackPanel Spacing="4" IsVisible="{Binding IsAutoMode}">
-            <TextBlock Text="{DynamicResource Loc.Plotter.KeyFilter}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding KeyFilter}" PlaceholderText="{DynamicResource Loc.Plotter.KeyFilterPlaceholder}" />
-          </StackPanel>
-
-          <!-- Regex Mode Options -->
-          <StackPanel Spacing="5" IsVisible="{Binding IsRegexMode}">
-            <TextBlock Text="{DynamicResource Loc.Plotter.Regex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding RegexPattern}" PlaceholderText="{DynamicResource Loc.Plotter.RegexPlaceholder}" />
-            <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" Text="{Binding ChannelNames}"
-                     PlaceholderText="{DynamicResource Loc.Plotter.RegexChannelsPlaceholder}" />
-            <TextBlock Text="{DynamicResource Loc.Plotter.RegexMultiMatchHint}" FontSize="10.5"
-                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
-          </StackPanel>
-
-          <!-- Delimiter Mode Options -->
-          <StackPanel Spacing="5" IsVisible="{Binding IsDelimiterMode}">
-            <Grid ColumnDefinitions="*,6,*">
-              <StackPanel Grid.Column="0" Spacing="3">
-                <TextBlock Text="{DynamicResource Loc.Plotter.Delimiter}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                         Text="{Binding Delimiter}" ToolTip.Tip="{DynamicResource Loc.Plotter.DelimiterTooltip}" />
-              </StackPanel>
-              <StackPanel Grid.Column="2" Spacing="3">
-                <TextBlock Text="{DynamicResource Loc.Plotter.ColumnIndices}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                         Text="{Binding ColumnIndices}" PlaceholderText="{DynamicResource Loc.Plotter.ColumnIndicesPlaceholder}"
-                         ToolTip.Tip="{DynamicResource Loc.Plotter.ColumnIndicesTooltip}" />
-              </StackPanel>
-            </Grid>
-            <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" Text="{Binding ChannelNames}"
-                     PlaceholderText="{DynamicResource Loc.Plotter.DelimiterChannelsPlaceholder}" />
-          </StackPanel>
-
-          <!-- Binary Mode Options -->
-          <StackPanel Spacing="5" IsVisible="{Binding IsBinaryMode}">
-            <TextBlock Text="{DynamicResource Loc.Plotter.HeaderHex}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding BinaryHeaderHex}" PlaceholderText="{DynamicResource Loc.Plotter.HeaderHexPlaceholder}" />
-            <TextBlock Text="{DynamicResource Loc.Plotter.FieldSpec}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding BinaryFieldSpec}" PlaceholderText="{DynamicResource Loc.Plotter.FieldSpecPlaceholder}" />
-          </StackPanel>
-
-          <!-- Scanf Mode Options -->
-          <StackPanel Spacing="5" IsVisible="{Binding IsScanfMode}">
-            <TextBlock Text="{DynamicResource Loc.Plotter.ScanfLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding ScanfFormat}" PlaceholderText="{DynamicResource Loc.Plotter.ScanfPlaceholder}"
-                     ToolTip.Tip="{DynamicResource Loc.Plotter.ScanfTooltip}" />
-            <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" Text="{Binding ChannelNames}"
-                     PlaceholderText="{DynamicResource Loc.Plotter.ScanfChannelsPlaceholder}" />
-          </StackPanel>
-
-          <!-- JSON Mode Options -->
-          <StackPanel Spacing="5" IsVisible="{Binding IsJsonMode}">
-            <TextBlock Text="{DynamicResource Loc.Plotter.JsonLabel}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding JsonPaths}" PlaceholderText="{DynamicResource Loc.Plotter.JsonPlaceholder}"
-                     ToolTip.Tip="{DynamicResource Loc.Plotter.JsonTooltip}" />
-            <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" Text="{Binding ChannelNames}"
-                     PlaceholderText="{DynamicResource Loc.Plotter.JsonChannelsPlaceholder}" />
-          </StackPanel>
-
-          <!-- Scale & Offset -->
-          <Grid ColumnDefinitions="*,6,*" IsVisible="{Binding !IsBinaryMode}">
-            <StackPanel Grid.Column="0" Spacing="3">
-              <TextBlock Text="{DynamicResource Loc.Plotter.Scale}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ScaleText}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="3">
-              <TextBlock Text="{DynamicResource Loc.Plotter.Offset}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding OffsetText}" />
-            </StackPanel>
-          </Grid>
-
-          <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
-
-          <!-- Display & Interaction Options -->
-          <TextBlock Text="{DynamicResource Loc.Plotter.DisplaySection}" FontSize="11" FontWeight="SemiBold"
-                     Foreground="{DynamicResource Brush.TextMuted}" />
-
-          <CheckBox IsChecked="{Binding LockYAxis}" Content="{DynamicResource Loc.Plotter.LockY}" />
-          <Grid ColumnDefinitions="*,8,*" IsVisible="{Binding LockYAxis}">
-            <StackPanel Spacing="3">
-              <TextBlock Text="{DynamicResource Loc.Plotter.Minimum}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding MinimumText}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="3">
-              <TextBlock Text="{DynamicResource Loc.Plotter.Maximum}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <TextBox Classes="compact" Text="{Binding MaximumText}" />
-            </StackPanel>
-          </Grid>
-          <TextBlock IsVisible="{Binding HasRangeError}" Text="{DynamicResource Loc.Plotter.RangeError}"
-                     FontSize="11" Foreground="#E58852" TextWrapping="Wrap" />
-          <CheckBox IsChecked="{Binding ShowPointMarkers}" Content="{DynamicResource Loc.Plotter.ShowMarkers}"
-                    ToolTip.Tip="{DynamicResource Loc.Plotter.ShowMarkersTooltip}" />
-
-          <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding ShowPointMarkers}">
-            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.MarkerRadius}" FontSize="11"
-                       Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <Slider Grid.Column="1" Minimum="1.5" Maximum="6.5" Value="{Binding PointMarkerRadius}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="2" Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
-                       FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                       Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="6,0,0,0" />
-          </Grid>
-
-          <Grid ColumnDefinitions="*,6,84">
-            <StackPanel Spacing="3">
-              <TextBlock Text="{DynamicResource Loc.Plotter.XAxis}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Classes="compact" HorizontalAlignment="Stretch" SelectedIndex="{Binding XAxisModeIndex, Mode=TwoWay}">
-                <ComboBoxItem Content="{DynamicResource Loc.Plotter.Samples}" />
-                <ComboBoxItem Content="{DynamicResource Loc.Plotter.RelativeTime}" />
-                <ComboBoxItem Content="{DynamicResource Loc.Plotter.Timestamp}" />
+        <!-- ==================== TAB 0: EXTRACTION RULES STUDIO ==================== -->
+        <StackPanel Spacing="9" IsVisible="{Binding IsRulesTab}">
+          <!-- Card A: Data Source -->
+          <Border Classes="wf-studio-card"
+                  IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).HasWaveforms}">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.DataSourceLabel}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding RulesCountSummary}" FontSize="10"
+                           Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              </Grid>
+              <ComboBox Classes="compact" HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).WaveformDataSources}"
+                        SelectedItem="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).SelectedWaveformDataSource, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:WaveformDataSourceOption">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
               </ComboBox>
             </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="3" ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}">
-              <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-              <ComboBox Classes="compact" HorizontalAlignment="Stretch" ItemsSource="{Binding PointCountOptions}" SelectedItem="{Binding MaxPoints, Mode=TwoWay}" />
+          </Border>
+
+          <!-- Card B: Multi-Rule Pipeline -->
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="7">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.RulesSection}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Background="#1F89D185" CornerRadius="4" Padding="5,1" Margin="0,0,6,0"
+                        VerticalAlignment="Center" IsVisible="{Binding !HasValidationError}">
+                  <TextBlock Text="{DynamicResource Loc.Plotter.RulesApplied}" FontSize="9.5" FontWeight="SemiBold"
+                             Foreground="#89D185" VerticalAlignment="Center" />
+                </Border>
+                <Button Grid.Column="2" Classes="wf-chip" Height="20" MinHeight="20" Padding="7,0"
+                        IsEnabled="{Binding CanAddRule}"
+                        Command="{Binding AddRuleCommand}"
+                        Content="{DynamicResource Loc.Plotter.AddRule}"
+                        ToolTip.Tip="{DynamicResource Loc.Plotter.AddRuleTip}" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding Rules}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="features:PlotExtractRuleItemViewModel">
+                    <Border Classes="tree-row" Classes.active="{Binding IsSelected}" Padding="5,4" CornerRadius="6">
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" MinHeight="18" Padding="0" Margin="0,0,5,0"
+                                  VerticalAlignment="Center" ToolTip.Tip="{DynamicResource Loc.Plotter.ToggleRuleTip}" />
+                        <Button Grid.Column="1" Classes="ghost" Padding="1,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Command="{Binding $parent[ItemsControl].((features:PlotExtractorViewModel)DataContext).SelectRuleCommand}"
+                                CommandParameter="{Binding}">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                            <Border Grid.Column="0" Background="{DynamicResource Brush.OverlayChip2}" CornerRadius="3"
+                                    Padding="4,0" Margin="0,0,5,0" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding BadgeText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="9.5"
+                                         Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                            </Border>
+                            <Border Grid.Column="1" Background="{DynamicResource Brush.AccentSoft}" CornerRadius="3"
+                                    Padding="4,0" Margin="0,0,5,0" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding ModeShortLabel}" FontSize="9.5" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Grid.Column="2" Text="{Binding DisplayTitle}" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                            <Ellipse Grid.Column="3" Width="6" Height="6" Fill="#F14C4C" Margin="4,0,0,0" VerticalAlignment="Center"
+                                     IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ValidationError}" />
+                          </Grid>
+                        </Button>
+                        <Button Grid.Column="2" Classes="ghost" Padding="3,1"
+                                IsEnabled="{Binding $parent[ItemsControl].((features:PlotExtractorViewModel)DataContext).CanAddRule}"
+                                Command="{Binding $parent[ItemsControl].((features:PlotExtractorViewModel)DataContext).DuplicateRuleCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="{DynamicResource Loc.Plotter.DuplicateRule}">
+                          <TextBlock Text="⧉" FontSize="10" VerticalAlignment="Center" />
+                        </Button>
+                        <Button Grid.Column="3" Classes="ghost" Padding="3,1"
+                                IsVisible="{Binding $parent[ItemsControl].((features:PlotExtractorViewModel)DataContext).CanRemoveRule}"
+                                Command="{Binding $parent[ItemsControl].((features:PlotExtractorViewModel)DataContext).RemoveRuleCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="{DynamicResource Loc.Plotter.DeleteRule}">
+                          <PathIcon Data="{StaticResource IconClose}" Width="8" Height="8" />
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Border Background="#26F14C4C" BorderBrush="#66F14C4C" BorderThickness="1" CornerRadius="5" Padding="7,5"
+                      IsVisible="{Binding HasValidationError}">
+                <TextBlock Text="{Binding ValidationError}" FontSize="10.5" Foreground="#F14C4C" TextWrapping="Wrap" />
+              </Border>
             </StackPanel>
-          </Grid>
-          <TextBlock Text="{DynamicResource Loc.Plotter.RetainAllHint}" FontSize="10.5"
-                     Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+          </Border>
 
-          <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="0,2" />
+          <!-- Card C: Selected Rule Visual Mode Grid & Parameters -->
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{DynamicResource Loc.Plotter.RuleEditorSection}" FontSize="11" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextSecondary}" />
 
-          <!-- Live Sample Test & Extraction Preview -->
-          <StackPanel Spacing="4">
-            <TextBlock Text="{DynamicResource Loc.Plotter.TestSample}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
-            <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
-                     Text="{Binding TestSampleInput}" PlaceholderText="{DynamicResource Loc.Plotter.TestSamplePlaceholder}" />
-            <TextBlock Text="{Binding TestPreviewText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
-                       Foreground="{DynamicResource Brush.Focus}" TextWrapping="Wrap" />
-          </StackPanel>
+              <Grid ColumnDefinitions="56,6,*" IsVisible="{Binding HasMultipleRules}">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.RuleName}" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="2" Classes="compact" Text="{Binding RuleName}"
+                         PlaceholderText="{DynamicResource Loc.Plotter.RuleNamePlaceholder}" />
+              </Grid>
+
+              <!-- 2x3 Visual Extraction Mode Selector Grid -->
+              <UniformGrid Columns="3" ColumnSpacing="4" RowSpacing="4">
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsAutoMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeAutoShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="0" />
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsScanfMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeScanfShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="4" />
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsJsonMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeJsonShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="5" />
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsRegexMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeRegexShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="1" />
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsDelimiterMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeCsvShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="2" />
+                <Button Classes="wf-mode-tile" Classes.active="{Binding IsBinaryMode}"
+                        Content="{DynamicResource Loc.Plotter.ModeBinShort}"
+                        Command="{Binding SelectExtractModeCommand}" CommandParameter="3" />
+              </UniformGrid>
+
+              <!-- Quick Presets Chips -->
+              <StackPanel Spacing="4">
+                <TextBlock Text="{DynamicResource Loc.Plotter.PresetLabel}" FontSize="10.5"
+                           Foreground="{DynamicResource Brush.TextMuted}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetAuto}" Command="{Binding ApplyPresetAutoCommand}" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.Meter}" Command="{Binding ApplyPresetMeterCommand}" ToolTip.Tip="VOLT=3.301 CURR=0.125" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetScanf}" Command="{Binding ApplyPresetScanfCommand}" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetJson}" Command="{Binding ApplyPresetJsonCommand}" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetRegex}" Command="{Binding ApplyPresetRegexCommand}" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetDelimiter}" Command="{Binding ApplyPresetDelimiterCommand}" />
+                  <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.PresetBinary}" Command="{Binding ApplyPresetBinaryCommand}" />
+                </WrapPanel>
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+              <!-- Auto Mode Options -->
+              <StackPanel Spacing="4" IsVisible="{Binding IsAutoMode}">
+                <TextBlock Text="{DynamicResource Loc.Plotter.KeyFilter}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding KeyFilter}" PlaceholderText="{DynamicResource Loc.Plotter.KeyFilterPlaceholder}" />
+              </StackPanel>
+
+              <!-- Regex Mode Options -->
+              <StackPanel Spacing="5" IsVisible="{Binding IsRegexMode}">
+                <TextBlock Text="{DynamicResource Loc.Plotter.Regex}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding RegexPattern}" PlaceholderText="{DynamicResource Loc.Plotter.RegexPlaceholder}" />
+                <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" Text="{Binding ChannelNames}"
+                         PlaceholderText="{DynamicResource Loc.Plotter.RegexChannelsPlaceholder}" />
+                <TextBlock Text="{DynamicResource Loc.Plotter.RegexMultiMatchHint}" FontSize="10"
+                           Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+
+              <!-- Delimiter Mode Options -->
+              <StackPanel Spacing="5" IsVisible="{Binding IsDelimiterMode}">
+                <Grid ColumnDefinitions="*,6,*">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="{DynamicResource Loc.Plotter.Delimiter}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                    <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                             Text="{Binding Delimiter}" ToolTip.Tip="{DynamicResource Loc.Plotter.DelimiterTooltip}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="3">
+                    <TextBlock Text="{DynamicResource Loc.Plotter.ColumnIndices}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                    <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                             Text="{Binding ColumnIndices}" PlaceholderText="{DynamicResource Loc.Plotter.ColumnIndicesPlaceholder}"
+                             ToolTip.Tip="{DynamicResource Loc.Plotter.ColumnIndicesTooltip}" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" Text="{Binding ChannelNames}"
+                         PlaceholderText="{DynamicResource Loc.Plotter.DelimiterChannelsPlaceholder}" />
+              </StackPanel>
+
+              <!-- Binary Mode Options -->
+              <StackPanel Spacing="5" IsVisible="{Binding IsBinaryMode}">
+                <TextBlock Text="{DynamicResource Loc.Plotter.HeaderHex}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding BinaryHeaderHex}" PlaceholderText="{DynamicResource Loc.Plotter.HeaderHexPlaceholder}" />
+                <TextBlock Text="{DynamicResource Loc.Plotter.FieldSpec}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding BinaryFieldSpec}" PlaceholderText="{DynamicResource Loc.Plotter.FieldSpecPlaceholder}" />
+              </StackPanel>
+
+              <!-- Scanf Mode Options -->
+              <StackPanel Spacing="5" IsVisible="{Binding IsScanfMode}">
+                <TextBlock Text="{DynamicResource Loc.Plotter.ScanfLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding ScanfFormat}" PlaceholderText="{DynamicResource Loc.Plotter.ScanfPlaceholder}"
+                         ToolTip.Tip="{DynamicResource Loc.Plotter.ScanfTooltip}" />
+                <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" Text="{Binding ChannelNames}"
+                         PlaceholderText="{DynamicResource Loc.Plotter.ScanfChannelsPlaceholder}" />
+              </StackPanel>
+
+              <!-- JSON Mode Options -->
+              <StackPanel Spacing="5" IsVisible="{Binding IsJsonMode}">
+                <TextBlock Text="{DynamicResource Loc.Plotter.JsonLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}"
+                         Text="{Binding JsonPaths}" PlaceholderText="{DynamicResource Loc.Plotter.JsonPlaceholder}"
+                         ToolTip.Tip="{DynamicResource Loc.Plotter.JsonTooltip}" />
+                <TextBlock Text="{DynamicResource Loc.Plotter.ChannelNames}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <TextBox Classes="compact" Text="{Binding ChannelNames}"
+                         PlaceholderText="{DynamicResource Loc.Plotter.JsonChannelsPlaceholder}" />
+              </StackPanel>
+
+              <!-- Compact Inline Scale & Offset Pair -->
+              <Grid ColumnDefinitions="*,8,*" IsVisible="{Binding !IsBinaryMode}">
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,6,*">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.Scale}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding ScaleText}" />
+                </Grid>
+                <Grid Grid.Column="2" ColumnDefinitions="Auto,6,*">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.Offset}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="2" Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding OffsetText}" />
+                </Grid>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Card D: Compact Live Extraction Preview Strip -->
+          <Border Classes="wf-studio-card" Padding="9,7">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding PreviewMatchSummary}" FontSize="10.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Classes="ghost" Padding="5,1" FontSize="10.5"
+                        Content="{DynamicResource Loc.Plotter.OpenTestLink}"
+                        Command="{Binding SelectConfigTabCommand}" CommandParameter="2" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding PreviewChips}" IsVisible="{Binding HasPreviewMatches}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="features:PlotPreviewChipItem">
+                    <Border Classes="wf-preview-chip">
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ValueText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                                   FontWeight="SemiBold" Foreground="{Binding ColorBrush}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- ==================== TAB 1: DISPLAY & OSCILLOSCOPE APPEARANCE ==================== -->
+        <StackPanel Spacing="9" IsVisible="{Binding IsDisplayTab}">
+          <!-- Card A: Visual Layout Diagram Selector (Overlay vs Stacked) -->
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{DynamicResource Loc.Plotter.LayoutSection}" FontSize="11" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextSecondary}" />
+              <Grid ColumnDefinitions="*,8,*">
+                <!-- Overlay Mode Visual Card -->
+                <Button Grid.Column="0" Classes="wf-layout-card" Classes.active="{Binding !IsStackedLayout}"
+                        Command="{Binding SetStackedLayoutCommand}" CommandParameter="false">
+                  <StackPanel Spacing="5" HorizontalAlignment="Stretch">
+                    <Border Background="{DynamicResource Brush.BgEditor}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                            BorderThickness="1" CornerRadius="5" Height="38" Padding="4">
+                      <Viewbox Stretch="Uniform">
+                        <Canvas Width="76" Height="28">
+                          <Line StartPoint="0,14" EndPoint="76,14" Stroke="#3394A0B4" StrokeThickness="0.8" />
+                          <Path Data="M2 22 C 16 6, 30 6, 44 18 S 64 24, 74 10" Fill="Transparent"
+                                Stroke="#4EC9B0" StrokeThickness="1.8" StrokeLineCap="Round" />
+                          <Path Data="M2 10 C 18 22, 34 22, 50 10 S 66 8, 74 18" Fill="Transparent"
+                                Stroke="#569CD6" StrokeThickness="1.8" StrokeLineCap="Round" />
+                        </Canvas>
+                      </Viewbox>
+                    </Border>
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{DynamicResource Loc.Plotter.LayoutOverlay}" FontSize="11" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" HorizontalAlignment="Center" />
+                      <TextBlock Text="{DynamicResource Loc.Plotter.LayoutOverlayDesc}" FontSize="9.5"
+                                 Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+
+                <!-- Stacked Multi-Track Visual Card -->
+                <Button Grid.Column="2" Classes="wf-layout-card" Classes.active="{Binding IsStackedLayout}"
+                        Command="{Binding SetStackedLayoutCommand}" CommandParameter="true">
+                  <StackPanel Spacing="5" HorizontalAlignment="Stretch">
+                    <Border Background="{DynamicResource Brush.BgEditor}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                            BorderThickness="1" CornerRadius="5" Height="38" Padding="4">
+                      <Viewbox Stretch="Uniform">
+                        <Canvas Width="76" Height="28">
+                          <Rectangle Canvas.Left="1" Canvas.Top="1" Width="74" Height="11" RadiusX="2" RadiusY="2"
+                                     Fill="#124EC9B0" Stroke="#3394A0B4" StrokeThickness="0.7" />
+                          <Path Data="M4 9 C 18 3, 34 3, 48 8 S 64 9, 72 4" Fill="Transparent"
+                                Stroke="#4EC9B0" StrokeThickness="1.6" StrokeLineCap="Round" />
+                          <Rectangle Canvas.Left="1" Canvas.Top="16" Width="74" Height="11" RadiusX="2" RadiusY="2"
+                                     Fill="#12569CD6" Stroke="#3394A0B4" StrokeThickness="0.7" />
+                          <Path Data="M4 20 C 18 25, 34 25, 48 19 S 64 19, 72 24" Fill="Transparent"
+                                Stroke="#569CD6" StrokeThickness="1.6" StrokeLineCap="Round" />
+                        </Canvas>
+                      </Viewbox>
+                    </Border>
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{DynamicResource Loc.Plotter.LayoutStacked}" FontSize="11" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" HorizontalAlignment="Center" />
+                      <TextBlock Text="{DynamicResource Loc.Plotter.LayoutStackedDesc}" FontSize="9.5"
+                                 Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Card B: Trace Rendering & Callouts (Clean Pill Switches) -->
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{DynamicResource Loc.Plotter.TraceStyleSection}" FontSize="11" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextSecondary}" />
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1" Margin="0,0,8,0">
+                  <TextBlock Text="{DynamicResource Loc.Plotter.ShowAreaFill}" FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}" />
+                  <TextBlock Text="{DynamicResource Loc.Plotter.ShowAreaFillDesc}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding ShowAreaFill}" />
+              </Grid>
+
+              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1" Margin="0,0,8,0">
+                  <TextBlock Text="{DynamicResource Loc.Plotter.StepLine}" FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}" />
+                  <TextBlock Text="{DynamicResource Loc.Plotter.StepLineDesc}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding IsStepLine}" />
+              </Grid>
+
+              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="1" Margin="0,0,8,0">
+                  <TextBlock Text="{DynamicResource Loc.Plotter.ShowRightEdgeValues}" FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}" />
+                  <TextBlock Text="{DynamicResource Loc.Plotter.ShowRightEdgeValuesDesc}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding ShowRightEdgeValues}" />
+              </Grid>
+
+              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="1" Margin="0,0,8,0">
+                    <TextBlock Text="{DynamicResource Loc.Plotter.ShowMarkers}" FontSize="11.5" Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <TextBlock Text="{DynamicResource Loc.Plotter.ShowMarkersDesc}" FontSize="10" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding ShowPointMarkers}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding ShowPointMarkers}">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.MarkerRadius}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <Slider Grid.Column="1" Minimum="1.5" Maximum="6.5" Value="{Binding PointMarkerRadius}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding PointMarkerRadius, StringFormat='{}{0:F1}px'}"
+                             FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                             Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Card C: Axes, Timebase & Y-Range -->
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="9">
+              <TextBlock Text="{DynamicResource Loc.Plotter.AxesSection}" FontSize="11" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.TextSecondary}" />
+
+              <!-- X-Axis Segmented Pill -->
+              <StackPanel Spacing="4">
+                <TextBlock Text="{DynamicResource Loc.Plotter.XAxis}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                <Border Classes="wf-tab-track">
+                  <Grid ColumnDefinitions="*,*,*">
+                    <Button Grid.Column="0" Classes="wf-tab-pill" Classes.active="{Binding IsSamplesAxis}"
+                            Content="{DynamicResource Loc.Plotter.SamplesShort}"
+                            Command="{Binding SetXAxisModeCommand}" CommandParameter="Samples" />
+                    <Button Grid.Column="1" Classes="wf-tab-pill" Classes.active="{Binding IsRelativeTimeAxis}"
+                            Content="{DynamicResource Loc.Plotter.RelTimeShort}"
+                            Command="{Binding SetXAxisModeCommand}" CommandParameter="RelativeTime" />
+                    <Button Grid.Column="2" Classes="wf-tab-pill" Classes.active="{Binding IsTimestampAxis}"
+                            Content="{DynamicResource Loc.Plotter.AbsTimeShort}"
+                            Command="{Binding SetXAxisModeCommand}" CommandParameter="Timestamp" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+
+              <!-- Live Window Size Quick Presets + Dropdown -->
+              <StackPanel Spacing="4" ToolTip.Tip="{DynamicResource Loc.Plotter.MaxPointsTooltip}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="10.5"
+                             Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" Classes="compact" Width="76" Height="22" MinHeight="22" FontSize="11"
+                            ItemsSource="{Binding PointCountOptions}" SelectedItem="{Binding MaxPoints, Mode=TwoWay}" />
+                </Grid>
+                <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+                  <Button Classes="wf-chip" Classes.active="{Binding IsMaxPoints50}" Content="50" Command="{Binding SetWindowPointsCommand}" CommandParameter="50" />
+                  <Button Classes="wf-chip" Classes.active="{Binding IsMaxPoints200}" Content="200" Command="{Binding SetWindowPointsCommand}" CommandParameter="200" />
+                  <Button Classes="wf-chip" Classes.active="{Binding IsMaxPoints600}" Content="600" Command="{Binding SetWindowPointsCommand}" CommandParameter="600" />
+                  <Button Classes="wf-chip" Classes.active="{Binding IsMaxPoints1200}" Content="1200" Command="{Binding SetWindowPointsCommand}" CommandParameter="1200" />
+                  <Button Classes="wf-chip" Classes.active="{Binding IsMaxPoints4000}" Content="4000" Command="{Binding SetWindowPointsCommand}" CommandParameter="4000" />
+                </WrapPanel>
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+              <!-- Y-Axis Auto vs Fixed Range -->
+              <StackPanel Spacing="6">
+                <Border Classes="wf-tab-track">
+                  <Grid ColumnDefinitions="*,*">
+                    <Button Grid.Column="0" Classes="wf-tab-pill" Classes.active="{Binding !LockYAxis}"
+                            Content="{DynamicResource Loc.Plotter.AutoY}"
+                            Command="{Binding SetLockYAxisCommand}" CommandParameter="false" />
+                    <Button Grid.Column="1" Classes="wf-tab-pill" Classes.active="{Binding LockYAxis}"
+                            Content="{DynamicResource Loc.Plotter.FixedY}"
+                            Command="{Binding SetLockYAxisCommand}" CommandParameter="true" />
+                  </Grid>
+                </Border>
+
+                <Grid ColumnDefinitions="*,8,*" IsVisible="{Binding LockYAxis}">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="{DynamicResource Loc.Plotter.Minimum}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                    <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MinimumText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="3">
+                    <TextBlock Text="{DynamicResource Loc.Plotter.Maximum}" FontSize="10.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                    <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" Text="{Binding MaximumText}" />
+                  </StackPanel>
+                </Grid>
+
+                <Border Background="#26E58852" BorderBrush="#66E58852" BorderThickness="1" CornerRadius="5" Padding="7,5"
+                        IsVisible="{Binding HasRangeError}">
+                  <TextBlock Text="{DynamicResource Loc.Plotter.RangeError}" FontSize="10.5" Foreground="#E58852" TextWrapping="Wrap" />
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Gesture Cheat Sheet Card -->
+          <Border Classes="wf-studio-card" Padding="9,7">
+            <TextBlock Text="{DynamicResource Loc.Plotter.RetainAllHint}" FontSize="10"
+                       Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" LineHeight="15" />
+          </Border>
+        </StackPanel>
+
+        <!-- ==================== TAB 2: MULTI-RULE LIVE TEST SANDBOX ==================== -->
+        <StackPanel Spacing="9" IsVisible="{Binding IsTestTab}">
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="7">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.TestSandboxTitle}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding RulesCountSummary}" FontSize="10"
+                           Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+                <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.SampleLog}" Command="{Binding LoadSampleTemplateCommand}" CommandParameter="log" />
+                <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.SampleJson}" Command="{Binding LoadSampleTemplateCommand}" CommandParameter="json" />
+                <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.SampleHex}" Command="{Binding LoadSampleTemplateCommand}" CommandParameter="hex" />
+                <Button Classes="wf-chip" Content="{DynamicResource Loc.Plotter.SampleMixed}" Command="{Binding LoadSampleTemplateCommand}" CommandParameter="mixed" />
+              </WrapPanel>
+
+              <TextBox Classes="compact" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="180"
+                       VerticalContentAlignment="Top" Padding="8,6"
+                       Text="{Binding TestSampleInput}" PlaceholderText="{DynamicResource Loc.Plotter.TestSamplePlaceholder}" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="wf-studio-card">
+            <StackPanel Spacing="7">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.TestResultTitle}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding PreviewMatchSummary}" FontSize="10.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Focus}" VerticalAlignment="Center" />
+              </Grid>
+
+              <ItemsControl ItemsSource="{Binding PreviewChips}" IsVisible="{Binding HasPreviewMatches}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="5" LineSpacing="5" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="features:PlotPreviewChipItem">
+                    <Border Classes="wf-preview-chip" Padding="7,3">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Ellipse Width="6.5" Height="6.5" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                        <TextBlock Text="=" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ValueText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                   FontWeight="Bold" Foreground="{Binding ColorBrush}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Border Background="{DynamicResource Brush.BgEditor}" BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                      BorderThickness="1" CornerRadius="6" Padding="8,6">
+                <TextBlock Text="{Binding TestPreviewText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                           Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" />
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </StackPanel>
-    </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

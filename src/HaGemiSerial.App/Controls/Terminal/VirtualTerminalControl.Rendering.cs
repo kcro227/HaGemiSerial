@@ -14,7 +14,7 @@ namespace HaGemiSerial.App.Controls;
 public sealed partial class VirtualTerminalControl
 {
     private readonly record struct RowKey(long Sequence, int Style, int Display, long Rules, long ChannelRules, int ChannelPane, bool HasPrevious);
-    private readonly record struct TextRun(TextLayout Text, IBrush? Background, double X, int Line, int Length);
+    private readonly record struct TextRun(TextLayout Text, IBrush? Background, double X, int Line, int Length, bool IsShared = false);
 
     // Each slot owns its text and highlight spans. No references to reusable ring slabs or VT snapshots.
     private sealed class CachedRow
@@ -41,14 +41,49 @@ public sealed partial class VirtualTerminalControl
 
         public void ReleaseRuns(int keep = 0)
         {
-            for (var i = keep; i < Runs.Count; i++) Runs[i].Text.Dispose();
+            for (var i = keep; i < Runs.Count; i++)
+            {
+                if (!Runs[i].IsShared) Runs[i].Text.Dispose();
+            }
             Runs.RemoveRange(keep, Runs.Count - keep);
             ClipRun = -1;
         }
     }
 
+    private struct SharedMarkSlot
+    {
+        public TextLayout? Layout { get; private set; }
+        public string? Text;
+        public IBrush? Brush;
+
+        public TextLayout GetOrCreate(string mark, Typeface typeface, double fontSize, IBrush brush, out bool created)
+        {
+            if (Layout is not null && Text == mark && ReferenceEquals(Brush, brush))
+            {
+                created = false;
+                return Layout;
+            }
+
+            Layout?.Dispose();
+            Layout = new TextLayout(mark, typeface, fontSize, brush);
+            Text = mark;
+            Brush = brush;
+            created = true;
+            return Layout;
+        }
+
+        public void Release()
+        {
+            Layout?.Dispose();
+            Layout = null;
+            Text = null;
+            Brush = null;
+        }
+    }
+
     private readonly CachedRow?[] _rowCache = new CachedRow[256];
     private TextLayout? _emptyText, _reasonText;
+    private SharedMarkSlot _rxMarkSlot, _txMarkSlot, _sysMarkSlot;
 
     private void ReleaseLayouts()
     {
@@ -58,6 +93,9 @@ public sealed partial class VirtualTerminalControl
         _emptyText = null;
         _reasonText?.Dispose();
         _reasonText = null;
+        _rxMarkSlot.Release();
+        _txMarkSlot.Release();
+        _sysMarkSlot.Release();
     }
 
     internal long DecodedRows { get; private set; }
@@ -274,7 +312,7 @@ public sealed partial class VirtualTerminalControl
             FrameDirection.System => _sysBrush,
             _ => _rxMarkBrush,
         };
-        line.EndX = line.BodyX = AddRun(line, mark, x, markBrush, null, _cachedRegularTypeface);
+        line.EndX = line.BodyX = AddSharedMarkRun(line, record.Direction, mark, x, markBrush);
         line.PrefixCount = line.Runs.Count;
         return line;
     }
@@ -545,6 +583,20 @@ public sealed partial class VirtualTerminalControl
         return cx;
     }
 
+    private double AddSharedMarkRun(CachedRow line, FrameDirection direction, string mark, double x, IBrush markBrush)
+    {
+        if (mark.Length == 0) return x;
+        ref var slot = ref _rxMarkSlot;
+        if (direction == FrameDirection.Tx) slot = ref _txMarkSlot;
+        else if (direction == FrameDirection.System) slot = ref _sysMarkSlot;
+
+        var layout = slot.GetOrCreate(mark, _cachedRegularTypeface, _terminalFontSize, markBrush, out var created);
+        if (created) TextRunsBuilt++;
+
+        line.Runs.Add(new TextRun(layout, null, x, line.LastLine, mark.Length, IsShared: true));
+        return x + layout.WidthIncludingTrailingWhitespace;
+    }
+
     private double AddRun(CachedRow line, string text, double x, IBrush fg, IBrush? bg, Typeface typeface)
     {
         if (text.Length == 0) return x;
@@ -610,10 +662,10 @@ public sealed partial class VirtualTerminalControl
 
         if (_showTimestamp && !_isInteractiveTerminalMode && _timestampFormat != "none")
         {
-            var deltaSec = (record.TimestampTicks - AnchorTicks) / (double)Stopwatch.Frequency;
-            var localDt = AnchorUtc.AddSeconds(deltaSec).ToLocalTime();
-            var ts = TimestampFormatter.FormatTimestamp(localDt, _timestampFormat, _timestampCustomTemplate);
-            if (!string.IsNullOrEmpty(ts)) tsText = ts + " ";
+            var utcTicks = AnchorUtc.Ticks + (long)((record.TimestampTicks - AnchorTicks) * TicksPerStopwatchTick);
+            var localTicks = Math.Clamp(utcTicks + GetLocalOffsetTicks(), DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks);
+            var localDt = new DateTime(localTicks, DateTimeKind.Local);
+            tsText = TimestampFormatter.FormatTimestamp(localDt, _timestampFormat, _timestampCustomTemplate, appendTrailingSpace: true);
         }
 
         if (_showDeltaTime && !_isInteractiveTerminalMode && logicalIndex > 0)
@@ -628,13 +680,12 @@ public sealed partial class VirtualTerminalControl
 
         if (_isLineMode && !_isInteractiveTerminalMode)
         {
-            var mark = record.Direction switch
+            markText = record.Direction switch
             {
-                FrameDirection.Tx => _txMark,
-                FrameDirection.System => "•",
-                _ => _rxMark,
+                FrameDirection.Tx => _txMarkWithSpace,
+                FrameDirection.System => SysMarkWithSpace,
+                _ => _rxMarkWithSpace,
             };
-            if (!string.IsNullOrEmpty(mark)) markText = mark + " ";
         }
 
         var payload = _copyScratch.AsSpan(0, copied);

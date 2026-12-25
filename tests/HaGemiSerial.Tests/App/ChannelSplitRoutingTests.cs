@@ -425,4 +425,13 @@ public sealed class ChannelSplitRoutingTests
         pane2.Attach(null, null);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task ChannelRulePaneView_RootBackgroundIsTransparent_NoDoubleAlphaOverEditorCard() => HeadlessTest.RunAsync(() =>
+    {
+        var view = new HaGemiSerial.App.Views.ChannelRulePaneView();
+        var rootGrid = Assert.IsType<Grid>(view.Content);
+        Assert.Equal(Avalonia.Media.Brushes.Transparent, rootGrid.Background);
+        return Task.CompletedTask;
+    });
 }

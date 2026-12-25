@@ -117,9 +117,10 @@ public partial class EditorGroupView
         }
 
         if (_channelPaneViews.Count == 0) return;
+        var mainVm = MainVm;
         for (var i = 0; i < _channelPaneViews.Count; i++)
         {
-            _channelPaneViews[i].ApplyCurrentStyle();
+            _channelPaneViews[i].ApplyCurrentStyle(mainVm);
         }
     }
 

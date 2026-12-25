@@ -24,22 +24,38 @@
     <Style Selector="Button.plotter-tool">
       <Setter Property="Height" Value="22" />
       <Setter Property="MinHeight" Value="22" />
-      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="MinWidth" Value="22" />
+      <Setter Property="Padding" Value="6,0" />
       <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="CornerRadius" Value="4" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.plotter-tool-sep">
-      <Setter Property="Width" Value="1" />
-      <Setter Property="Height" Value="16" />
-      <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
-      <Setter Property="Margin" Value="6,0" />
+    <Style Selector="Border.wf-tool-group">
+      <Setter Property="Background" Value="{DynamicResource Brush.OverlayChip}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="1" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- In Focus mode, RX tools live in the title bar so the tab strip stays hidden for 100% unobstructed RX -->
-    <Style Selector="UserControl.focus Border.editor-group-toolbar">
+    <Style Selector="Border.wf-tool-group Button.plotter-tool">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="MinWidth" Value="21" />
+      <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Border.wf-header.compact-wf TextBlock.wf-btn-label, Border.wf-header.compact-wf Panel.wf-btn-label">
       <Setter Property="IsVisible" Value="False" />
     </Style>
+    <Style Selector="Border.wf-header.compact-wf Border.wf-tool-group Button.plotter-tool">
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinWidth" Value="22" />
+    </Style>
+    <!-- Pane tab bar visibility in Focus mode is controlled by EditorGroupViewModel.ShowTabBar -->
   </UserControl.Styles>
   <Panel Background="Transparent" ClipToBounds="False">
     <Grid Name="PaneRootGrid" RowDefinitions="Auto,*" Margin="0">
@@ -315,76 +331,470 @@
       <Panel Grid.Row="1" IsVisible="{Binding IsActiveTabWaveform}" MinHeight="88">
         <Border Background="{DynamicResource Brush.BgCardDark}"
                 CornerRadius="8" Padding="1" ClipToBounds="True">
-          <Grid RowDefinitions="Auto,*" DataContext="{Binding ActiveWaveformTab}" x:DataType="vm:WaveformDocumentViewModel">
-            <!-- Compact Single-Row Waveform Card Header (reclaims ~30px vertical canvas) -->
-            <Border Grid.Row="0" Background="{DynamicResource Brush.BgSidebar}"
+          <Grid RowDefinitions="Auto,Auto,*,Auto" DataContext="{Binding ActiveWaveformTab}" x:DataType="vm:WaveformDocumentViewModel">
+            <!-- Responsive Single-Row Oscilloscope Instrument Header -->
+            <Border Name="WaveformHeaderBar" Grid.Row="0" Classes="wf-header"
+                    Background="{DynamicResource Brush.BgSidebar}"
                     BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
-                    MinHeight="30" Padding="8,3">
-              <DockPanel LastChildFill="True">
-                <WrapPanel DockPanel.Dock="Right" ItemSpacing="4" LineSpacing="3" VerticalAlignment="Center" Margin="6,0,0,0">
-                  <Button Classes="compact plotter-tool" Focusable="False" Command="{Binding TogglePauseCommand}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                      <TextBlock Text="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused, FallbackValue=True}" VerticalAlignment="Center" />
-                      <TextBlock Text="{DynamicResource Loc.Plotter.Resume}" IsVisible="{Binding IsPaused, FallbackValue=False}" Foreground="#CCA700" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    Height="34" Padding="8,0" SizeChanged="OnWaveformHeaderSizeChanged">
+              <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                <!-- Left: Interactive LIVE/PAUSED Status Pill + Source Badge + Sample Telemetry -->
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <Button Grid.Column="0" Classes="wf-live-pill" Classes.paused="{Binding IsPaused}"
+                          Focusable="False" Command="{Binding TogglePauseCommand}"
+                          ToolTip.Tip="{DynamicResource Loc.Plotter.PauseTip}" Margin="0,0,6,0">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding LiveBadgeText}" FontFamily="{DynamicResource Font.Terminal}"
+                                 FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" />
                     </StackPanel>
                   </Button>
-                  <Button Classes="compact terminal-toggle plotter-tool"
-                          Classes.active="{Binding IsAutoFollow, FallbackValue=True}"
-                          Focusable="False"
-                          Content="{DynamicResource Loc.Plotter.FollowLatest}"
-                          Command="{Binding FollowLatestCommand}" />
-                  <Button Classes="compact plotter-tool"
-                          Focusable="False"
-                          Content="{DynamicResource Loc.Plotter.ResetView}"
-                          Command="{Binding ResetViewCommand}" />
-                  <Button Classes="compact plotter-tool"
-                          Focusable="False"
-                          Content="{DynamicResource Loc.Plotter.ClearWaveform}"
-                          Command="{Binding ClearPlotterCommand}" />
-                  <Border Classes="plotter-tool-sep" Margin="1,0" />
-                  <Button Classes="compact plotter-tool"
-                          Focusable="False"
-                          Content="{DynamicResource Loc.Plotter.Configure}"
-                          Click="OnWaveformConfigureClick"
-                          ToolTip.Tip="{DynamicResource Loc.Plotter.ConfigureTip}" />
-                </WrapPanel>
+                  <Button Grid.Column="1" Classes="ghost" Padding="5,1" Height="21" MinHeight="21"
+                          Focusable="False" Click="OnWaveformConfigureClick"
+                          Background="{DynamicResource Brush.OverlayChip}"
+                          BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                          CornerRadius="4" VerticalAlignment="Center" Margin="0,0,6,0"
+                          ToolTip.Tip="{Binding SourceLabel}">
+                    <TextBlock Text="{Binding SourceLabel}" FontSize="10" Foreground="{DynamicResource Brush.TextSecondary}"
+                               MaxWidth="92" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </Button>
+                  <TextBlock Grid.Column="2" Text="{Binding ViewportSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                             Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" ToolTip.Tip="{Binding ViewportSummary}" />
+                </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" ClipToBounds="True">
-                  <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding BaseTitle}" FontSize="12" FontWeight="SemiBold"
-                             Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
-                  <Border Background="{DynamicResource Brush.OverlayChip}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding SourceLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.TextSecondary}"
-                               MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <!-- Right: Grouped Segmented Oscilloscope Controls (Auto-Collapses Labels on Narrow Panes) -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <!-- Layout (Overlay / Stacked) & Viewport Navigation -->
+                  <Border Classes="wf-tool-group">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <Button Classes="compact terminal-toggle plotter-tool"
+                              Classes.active="{Binding Extractor.IsStackedLayout, FallbackValue=False}"
+                              Focusable="False" Command="{Binding Extractor.ToggleStackedLayoutCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.LayoutToggleTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Rectangle Canvas.Left="2" Canvas.Top="2" Width="12" Height="5" RadiusX="1" RadiusY="1"
+                                         Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                              <Rectangle Canvas.Left="2" Canvas.Top="9" Width="12" Height="5" RadiusX="1" RadiusY="1"
+                                         Fill="Transparent" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.LayoutStacked}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="compact terminal-toggle plotter-tool"
+                              Classes.active="{Binding IsAutoFollow, FallbackValue=True}"
+                              Focusable="False" Command="{Binding FollowLatestCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.FollowTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M2.5 8h7.5M7 4.8L10.2 8 7 11.2M13 4v8" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.45"
+                                    StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.FollowLatest}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="compact plotter-tool" Focusable="False"
+                              Command="{Binding ResetViewCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ResetViewTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M3 6V3.5h2.5M10.5 3.5H13V6M13 10v2.5h-2.5M5.5 12.5H3V10" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                                    StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.ResetView}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
                   </Border>
-                  <TextBlock Text="{Binding ViewportSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
-                             Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+
+                  <!-- Zoom Controls -->
+                  <Border Classes="wf-tool-group">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <Button Classes="compact plotter-tool" Padding="4,0" Focusable="False"
+                              Command="{Binding ZoomOutXCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ZoomOutTip}">
+                        <Viewbox Width="11" Height="11">
+                          <Canvas Width="16" Height="16">
+                            <Path Data="M3.5 8h9" Fill="Transparent" Stretch="None"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5" StrokeLineCap="Round" />
+                          </Canvas>
+                        </Viewbox>
+                      </Button>
+                      <Button Classes="compact plotter-tool" Padding="4,0" Focusable="False"
+                              Command="{Binding ZoomInXCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ZoomInTip}">
+                        <Viewbox Width="11" Height="11">
+                          <Canvas Width="16" Height="16">
+                            <Path Data="M8 3.5v9M3.5 8h9" Fill="Transparent" Stretch="None"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5" StrokeLineCap="Round" />
+                          </Canvas>
+                        </Viewbox>
+                      </Button>
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Inspection Tools: A/B Cursors, Channel Dock & Quick View Popover -->
+                  <Border Classes="wf-tool-group">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <Button Classes="compact terminal-toggle plotter-tool"
+                              Classes.active="{Binding ShowCursors, FallbackValue=False}"
+                              Focusable="False" Command="{Binding ToggleCursorsCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.CursorsTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M4 2.5v11M12 2.5v11M2.6 3.5h2.8M10.6 3.5h2.8M6 8h4M7.2 6.6L5.8 8l1.4 1.4M8.8 6.6L10.2 8l-1.4 1.4" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.Cursors}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="compact terminal-toggle plotter-tool"
+                              Classes.active="{Binding ShowChannelPanel, FallbackValue=True}"
+                              Focusable="False" Command="{Binding ToggleChannelPanelCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ChannelsTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M2.5 4.5h11M2.5 8h7.5M2.5 11.5h11" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4" StrokeLineCap="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.Channels}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="compact plotter-tool" Focusable="False"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.QuickViewTip}">
+                        <Button.Flyout>
+                          <Flyout Placement="BottomEdgeAlignedRight">
+                            <StackPanel Width="228" Spacing="8">
+                              <TextBlock Text="{DynamicResource Loc.Plotter.LayoutSection}" FontSize="10.5" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource Brush.TextMuted}" />
+                              <Border Classes="wf-tab-track">
+                                <Grid ColumnDefinitions="*,*">
+                                  <Button Grid.Column="0" Classes="wf-tab-pill" Classes.active="{Binding !Extractor.IsStackedLayout}"
+                                          Content="{DynamicResource Loc.Plotter.LayoutOverlay}"
+                                          Command="{Binding Extractor.SetStackedLayoutCommand}" CommandParameter="false" />
+                                  <Button Grid.Column="1" Classes="wf-tab-pill" Classes.active="{Binding Extractor.IsStackedLayout}"
+                                          Content="{DynamicResource Loc.Plotter.LayoutStacked}"
+                                          Command="{Binding Extractor.SetStackedLayoutCommand}" CommandParameter="true" />
+                                </Grid>
+                              </Border>
+
+                              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ShowAreaFill}" FontSize="11.5" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding Extractor.ShowAreaFill}" />
+                              </Grid>
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.StepLine}" FontSize="11.5" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding Extractor.IsStepLine}" />
+                              </Grid>
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ShowRightEdgeValues}" FontSize="11.5" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding Extractor.ShowRightEdgeValues}" />
+                              </Grid>
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Plotter.ShowMarkers}" FontSize="11.5" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" Classes="wf-switch" IsChecked="{Binding Extractor.ShowPointMarkers}" />
+                              </Grid>
+
+                              <Border Height="1" Background="{DynamicResource Brush.BorderSubtle}" />
+
+                              <StackPanel Spacing="4">
+                                <TextBlock Text="{DynamicResource Loc.Plotter.XAxis}" FontSize="10.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.TextMuted}" />
+                                <Border Classes="wf-tab-track">
+                                  <Grid ColumnDefinitions="*,*,*">
+                                    <Button Grid.Column="0" Classes="wf-tab-pill" Classes.active="{Binding Extractor.IsSamplesAxis}"
+                                            Content="{DynamicResource Loc.Plotter.SamplesShort}"
+                                            Command="{Binding Extractor.SetXAxisModeCommand}" CommandParameter="Samples" />
+                                    <Button Grid.Column="1" Classes="wf-tab-pill" Classes.active="{Binding Extractor.IsRelativeTimeAxis}"
+                                            Content="{DynamicResource Loc.Plotter.RelTimeShort}"
+                                            Command="{Binding Extractor.SetXAxisModeCommand}" CommandParameter="RelativeTime" />
+                                    <Button Grid.Column="2" Classes="wf-tab-pill" Classes.active="{Binding Extractor.IsTimestampAxis}"
+                                            Content="{DynamicResource Loc.Plotter.AbsTimeShort}"
+                                            Command="{Binding Extractor.SetXAxisModeCommand}" CommandParameter="Timestamp" />
+                                  </Grid>
+                                </Border>
+                              </StackPanel>
+
+                              <StackPanel Spacing="4">
+                                <TextBlock Text="{DynamicResource Loc.Plotter.MaxPoints}" FontSize="10.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush.TextMuted}" />
+                                <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+                                  <Button Classes="wf-chip" Classes.active="{Binding Extractor.IsMaxPoints50}" Content="50" Command="{Binding Extractor.SetWindowPointsCommand}" CommandParameter="50" />
+                                  <Button Classes="wf-chip" Classes.active="{Binding Extractor.IsMaxPoints200}" Content="200" Command="{Binding Extractor.SetWindowPointsCommand}" CommandParameter="200" />
+                                  <Button Classes="wf-chip" Classes.active="{Binding Extractor.IsMaxPoints600}" Content="600" Command="{Binding Extractor.SetWindowPointsCommand}" CommandParameter="600" />
+                                  <Button Classes="wf-chip" Classes.active="{Binding Extractor.IsMaxPoints1200}" Content="1200" Command="{Binding Extractor.SetWindowPointsCommand}" CommandParameter="1200" />
+                                  <Button Classes="wf-chip" Classes.active="{Binding Extractor.IsMaxPoints4000}" Content="4000" Command="{Binding Extractor.SetWindowPointsCommand}" CommandParameter="4000" />
+                                </WrapPanel>
+                              </StackPanel>
+                            </StackPanel>
+                          </Flyout>
+                        </Button.Flyout>
+                        <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M2 8s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35" StrokeJoin="Round" />
+                              <Ellipse Canvas.Left="6.2" Canvas.Top="6.2" Width="3.6" Height="3.6"
+                                       Fill="{Binding $parent[Button].Foreground}" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.QuickView}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Utility Actions: Export, Clear & Configure -->
+                  <Border Classes="wf-tool-group">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <Button Classes="compact plotter-tool" Focusable="False"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ExportTip}">
+                        <Button.Flyout>
+                          <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="{DynamicResource Loc.Plotter.ExportCsvAll}" Click="OnWaveformExportAllCsvClick" />
+                            <MenuItem Header="{DynamicResource Loc.Plotter.ExportCsvVisible}" Click="OnWaveformExportVisibleCsvClick" />
+                            <Separator />
+                            <MenuItem Header="{DynamicResource Loc.Plotter.ExportPng}" Click="OnWaveformExportPngClick" />
+                          </MenuFlyout>
+                        </Button.Flyout>
+                        <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M8 2.8v6.6M5.2 6.8L8 9.6l2.8-2.8M3.2 12.5h9.6" Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                                    StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.ExportBtn}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="compact plotter-tool" Focusable="False"
+                              Command="{Binding ClearPlotterCommand}"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ClearTip}">
+                        <Viewbox Width="11" Height="11">
+                          <Canvas Width="16" Height="16">
+                            <Path Data="M3.5 5h9M6 5V3.5h4V5M5 5l.6 8h4.8L11 5" Fill="Transparent" Stretch="None"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.35"
+                                  StrokeLineCap="Round" StrokeJoin="Round" />
+                          </Canvas>
+                        </Viewbox>
+                      </Button>
+                      <Button Classes="compact plotter-tool" Focusable="False"
+                              Click="OnWaveformConfigureClick"
+                              ToolTip.Tip="{DynamicResource Loc.Plotter.ConfigureTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Viewbox Width="11" Height="11">
+                            <Canvas Width="16" Height="16">
+                              <Path Data="M3 4.5h3.5M10 4.5h3M8.2 3v3M3 8h6.5M13 8h0M11.2 6.5v3M3 11.5h2M8.5 11.5h4.5M6.7 10v3"
+                                    Fill="Transparent" Stretch="None"
+                                    Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4" StrokeLineCap="Round" />
+                            </Canvas>
+                          </Viewbox>
+                          <TextBlock Classes="wf-btn-label" Text="{DynamicResource Loc.Plotter.Configure}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- A/B Measurement Cursors Readout Strip -->
+            <Border Grid.Row="1"
+                    IsVisible="{Binding ShowCursorReadoutBar, FallbackValue=False}"
+                    Background="{DynamicResource Brush.BgPanelElevated}"
+                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                    Padding="8,5">
+              <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Classes="compact" Height="20" MinHeight="20" Padding="7,0" FontSize="10"
+                        Focusable="False" VerticalAlignment="Center" Margin="8,0,0,0"
+                        Content="{DynamicResource Loc.Plotter.ResetCursors}"
+                        Command="{Binding ResetCursorsCommand}" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding CursorHeaderSummary}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                             FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" TextWrapping="Wrap" />
+                  <ItemsControl ItemsSource="{Binding CursorDeltas}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="3" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:WaveformCursorDeltaItem">
+                        <Border Background="{DynamicResource Brush.OverlayChip}"
+                                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                                CornerRadius="4" Padding="6,2">
+                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Ellipse Width="6" Height="6" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10.5"
+                                       FontWeight="SemiBold" Foreground="{Binding ColorBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SummaryText}" FontFamily="{DynamicResource Font.Terminal}" FontSize="10"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </StackPanel>
               </DockPanel>
             </Border>
 
-            <!-- Full-height interactive Skia Waveform Canvas -->
-            <Panel Grid.Row="1">
-              <ctrl:SerialPlotterControl Name="PlotterControl"
-                                         MaxPoints="{Binding Extractor.MaxPoints, FallbackValue=600}"
-                                         FixedRange="{Binding Extractor.FixedRange}"
-                                         ShowPointMarkers="{Binding Extractor.ShowPointMarkers, FallbackValue=False}"
-                                         PointMarkerRadius="{Binding Extractor.PointMarkerRadius, FallbackValue=2.5}"
-                                         XAxisMode="{Binding Extractor.XAxisMode, FallbackValue=Samples}"
-                                         EmptyHint="{DynamicResource Loc.Plotter.EmptyHint}">
-                <ctrl:SerialPlotterControl.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="{DynamicResource Loc.Plotter.ResetView}" Command="{Binding ResetViewCommand}" />
-                    <MenuItem Header="{DynamicResource Loc.Plotter.FollowLatest}" Command="{Binding FollowLatestCommand}" />
-                    <MenuItem Header="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused}" Command="{Binding TogglePauseCommand}" />
-                    <MenuItem Header="{DynamicResource Loc.Plotter.Resume}" IsVisible="{Binding IsPaused}" Command="{Binding TogglePauseCommand}" />
-                    <MenuItem Header="{DynamicResource Loc.Plotter.ClearWaveform}" Command="{Binding ClearPlotterCommand}" />
-                    <Separator />
-                    <MenuItem Header="{DynamicResource Loc.Plotter.ConfigureTip}" Click="OnWaveformConfigureClick" />
-                  </ContextMenu>
-                </ctrl:SerialPlotterControl.ContextMenu>
-              </ctrl:SerialPlotterControl>
-            </Panel>
+            <!-- Full-height interactive Skia Waveform Canvas + Polished Empty State Overlay -->
+            <Border Name="PlotterCanvasHost" Grid.Row="2" Background="{DynamicResource Brush.BgCardDark}">
+              <Panel>
+                <ctrl:SerialPlotterControl Name="PlotterControl"
+                                           MaxPoints="{Binding Extractor.MaxPoints, FallbackValue=600}"
+                                           FixedRange="{Binding Extractor.FixedRange}"
+                                           ShowPointMarkers="{Binding Extractor.ShowPointMarkers, FallbackValue=False}"
+                                           PointMarkerRadius="{Binding Extractor.PointMarkerRadius, FallbackValue=2.5}"
+                                           ShowAreaFill="{Binding Extractor.ShowAreaFill, FallbackValue=True}"
+                                           IsStepLine="{Binding Extractor.IsStepLine, FallbackValue=False}"
+                                           IsStackedLayout="{Binding Extractor.IsStackedLayout, FallbackValue=False}"
+                                           ShowRightEdgeValues="{Binding Extractor.ShowRightEdgeValues, FallbackValue=True}"
+                                           XAxisMode="{Binding Extractor.XAxisMode, FallbackValue=Samples}"
+                                           HiddenChannelMask="{Binding HiddenChannelMask, FallbackValue=0}"
+                                           ShowCursors="{Binding ShowCursors, FallbackValue=False}"
+                                           IsDarkTheme="{Binding IsDarkTheme, FallbackValue=True}"
+                                           EmptyHint="">
+                  <ctrl:SerialPlotterControl.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ResetView}" Command="{Binding ResetViewCommand}" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.FollowLatest}" Command="{Binding FollowLatestCommand}" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.Pause}" IsVisible="{Binding !IsPaused}" Command="{Binding TogglePauseCommand}" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.Resume}" IsVisible="{Binding IsPaused}" Command="{Binding TogglePauseCommand}" />
+                      <Separator />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.Cursors}" Command="{Binding ToggleCursorsCommand}" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ResetCursors}" IsVisible="{Binding ShowCursors}" Command="{Binding ResetCursorsCommand}" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ShowAllChannels}" IsVisible="{Binding HasAnyHiddenChannel}" Command="{Binding ShowAllChannelsCommand}" />
+                      <Separator />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ExportCsvAll}" Click="OnWaveformExportAllCsvClick" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ExportCsvVisible}" Click="OnWaveformExportVisibleCsvClick" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ExportPng}" Click="OnWaveformExportPngClick" />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ClearWaveform}" Command="{Binding ClearPlotterCommand}" />
+                      <Separator />
+                      <MenuItem Header="{DynamicResource Loc.Plotter.ConfigureTip}" Click="OnWaveformConfigureClick" />
+                    </ContextMenu>
+                  </ctrl:SerialPlotterControl.ContextMenu>
+                </ctrl:SerialPlotterControl>
+
+                <!-- Centered Oscilloscope Empty State Overlay -->
+                <Border Classes="wf-empty-card"
+                        IsVisible="{Binding !HasChannels, FallbackValue=True}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        MaxWidth="340" Margin="18">
+                  <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <Viewbox Width="44" Height="24" HorizontalAlignment="Center" Opacity="0.72">
+                      <Canvas Width="44" Height="24">
+                        <Path Data="M2 14h6l4-10 5 18 5-13 4 7 4-3h12" Fill="Transparent" Stretch="None"
+                              Stroke="{DynamicResource Brush.Focus}" StrokeThickness="1.8"
+                              StrokeLineCap="Round" StrokeJoin="Round" />
+                      </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="{DynamicResource Loc.Plotter.EmptyTitle}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" HorizontalAlignment="Center" />
+                    <TextBlock Text="{DynamicResource Loc.Plotter.EmptySubtitle}" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap"
+                               TextAlignment="Center" LineHeight="16" />
+                    <Button Classes="compact" Height="24" Padding="12,0" FontSize="11" HorizontalAlignment="Center"
+                            Margin="0,2,0,0" Content="{DynamicResource Loc.Plotter.EmptyAction}"
+                            Click="OnWaveformConfigureClick" />
+                  </StackPanel>
+                </Border>
+              </Panel>
+            </Border>
+
+            <!-- Collapsible Channel Telemetry Cards Strip (Zero Right-Edge Clipping at Any Width) -->
+            <Border Grid.Row="3"
+                    IsVisible="{Binding ShowChannelStatsBar, FallbackValue=False}"
+                    Background="{DynamicResource Brush.BgSidebar}"
+                    BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                    Padding="6,5" MaxHeight="132">
+              <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Classes="compact" Height="22" MinHeight="22" Padding="8,0" FontSize="10"
+                        Focusable="False" VerticalAlignment="Top" Margin="6,2,0,0"
+                        IsVisible="{Binding HasAnyHiddenChannel, FallbackValue=False}"
+                        Content="{DynamicResource Loc.Plotter.ShowAllChannels}"
+                        Command="{Binding ShowAllChannelsCommand}" />
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl Name="WaveformChannelCards" ItemsSource="{Binding Channels}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="5" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:WaveformChannelStatItem">
+                        <Border Classes="wf-ch-card" Classes.hidden="{Binding !IsVisible}" Width="212" ClipToBounds="True">
+                          <Grid ColumnDefinitions="3,*">
+                            <!-- Left Channel Color Accent Bar -->
+                            <Border Grid.Column="0" Background="{Binding ColorBrush}" CornerRadius="4,0,0,4" />
+                            <StackPanel Grid.Column="1" Margin="7,4,6,4" Spacing="3">
+                              <!-- Row 0: Toggle Name + Dominant Latest Value + Pinned Solo Button -->
+                              <Grid ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+                                <Button Grid.Column="0" Classes="ghost" Padding="1,0" MinHeight="18" Height="18"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        Focusable="False" Click="OnWaveformChannelToggleClick"
+                                        ToolTip.Tip="{DynamicResource Loc.Plotter.ToggleChannelTip}">
+                                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <Ellipse Width="6.5" Height="6.5" Fill="{Binding ColorBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource Font.Terminal}" FontSize="11"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                  </StackPanel>
+                                </Button>
+                                <TextBlock Grid.Column="1" Text="{Binding LatestText}" FontFamily="{DynamicResource Font.Terminal}"
+                                           FontSize="11.5" FontWeight="Bold" Foreground="{Binding ColorBrush}"
+                                           VerticalAlignment="Center" Margin="4,0,6,0" />
+                                <Button Grid.Column="2" Classes="compact wf-solo-btn" Classes.active="{Binding IsSolo}"
+                                        Focusable="False" Content="S" Click="OnWaveformChannelSoloClick"
+                                        ToolTip.Tip="{DynamicResource Loc.Plotter.SoloTip}" />
+                              </Grid>
+
+                              <!-- Row 1: Structured Min / Max / Avg Readouts -->
+                              <Grid ColumnDefinitions="*,*,*">
+                                <TextBlock Grid.Column="0" FontFamily="{DynamicResource Font.Terminal}" FontSize="9.5" TextTrimming="CharacterEllipsis">
+                                  <Run Text="Min " Foreground="{DynamicResource Brush.TextMuted}" /><Run Text="{Binding MinText}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" FontFamily="{DynamicResource Font.Terminal}" FontSize="9.5" TextTrimming="CharacterEllipsis">
+                                  <Run Text="Max " Foreground="{DynamicResource Brush.TextMuted}" /><Run Text="{Binding MaxText}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </TextBlock>
+                                <TextBlock Grid.Column="2" FontFamily="{DynamicResource Font.Terminal}" FontSize="9.5" TextTrimming="CharacterEllipsis" TextAlignment="Right">
+                                  <Run Text="Avg " Foreground="{DynamicResource Brush.TextMuted}" /><Run Text="{Binding AvgText}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </TextBlock>
+                              </Grid>
+
+                              <!-- Row 2: Vpp & Live Sampling Rate -->
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" FontFamily="{DynamicResource Font.Terminal}" FontSize="9.5" TextTrimming="CharacterEllipsis">
+                                  <Run Text="Vpp " Foreground="{DynamicResource Brush.TextMuted}" /><Run Text="{Binding VppText}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding RateText}" FontFamily="{DynamicResource Font.Terminal}"
+                                           FontSize="9.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                              </Grid>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
           </Grid>
         </Border>
         <!-- Layer 1: Crisp 1px rounded rim matching Serial Receive card -->

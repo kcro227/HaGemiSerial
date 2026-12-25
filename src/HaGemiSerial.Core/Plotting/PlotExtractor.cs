@@ -17,6 +17,60 @@ public enum PlotExtractMode
     Json = 5,
 }
 
+public sealed record PlotExtractRule
+{
+    public string Id { get; init; } = Guid.NewGuid().ToString("N");
+    public string Name { get; init; } = string.Empty;
+    public bool IsEnabled { get; init; } = true;
+    public PlotExtractMode Mode { get; init; } = PlotExtractMode.Auto;
+    public string KeyFilter { get; init; } = string.Empty;
+    public string RegexPattern { get; init; } = @"TEMP=(?<temp>[+-]?\d+(?:\.\d+)?)\D+VOLT=(?<volt>[+-]?\d+(?:\.\d+)?)";
+    public string ScanfFormat { get; init; } = "TEMP=%fC VOLT=%fV";
+    public string JsonPaths { get; init; } = string.Empty;
+    public string Delimiter { get; init; } = ",";
+    public string ColumnIndices { get; init; } = "0, 1";
+    public string ChannelNames { get; init; } = string.Empty;
+    public string BinaryHeaderHex { get; init; } = string.Empty;
+    public string BinaryFieldSpec { get; init; } = "CH1@0:f32le, CH2@4:f32le";
+    public double Scale { get; init; } = 1.0;
+    public double Offset { get; init; }
+
+    public PlotExtractorConfig ToSingleRuleConfig() => new()
+    {
+        Mode = Mode,
+        KeyFilter = KeyFilter,
+        RegexPattern = RegexPattern,
+        ScanfFormat = ScanfFormat,
+        JsonPaths = JsonPaths,
+        Delimiter = Delimiter,
+        ColumnIndices = ColumnIndices,
+        ChannelNames = ChannelNames,
+        BinaryHeaderHex = BinaryHeaderHex,
+        BinaryFieldSpec = BinaryFieldSpec,
+        Scale = Scale,
+        Offset = Offset,
+    };
+
+    public static PlotExtractRule FromLegacyConfig(PlotExtractorConfig config) => new()
+    {
+        Id = "rule-1",
+        Name = string.Empty,
+        IsEnabled = true,
+        Mode = config.Mode,
+        KeyFilter = config.KeyFilter ?? string.Empty,
+        RegexPattern = config.RegexPattern ?? string.Empty,
+        ScanfFormat = config.ScanfFormat ?? string.Empty,
+        JsonPaths = config.JsonPaths ?? string.Empty,
+        Delimiter = config.Delimiter ?? ",",
+        ColumnIndices = config.ColumnIndices ?? "0, 1",
+        ChannelNames = config.ChannelNames ?? string.Empty,
+        BinaryHeaderHex = config.BinaryHeaderHex ?? string.Empty,
+        BinaryFieldSpec = config.BinaryFieldSpec ?? "CH1@0:f32le, CH2@4:f32le",
+        Scale = config.Scale,
+        Offset = config.Offset,
+    };
+}
+
 public sealed record PlotExtractorConfig
 {
     public string XAxisMode { get; init; } = "Samples";
@@ -36,6 +90,18 @@ public sealed record PlotExtractorConfig
     public int MaxPoints { get; init; } = 600;
     public bool ShowPointMarkers { get; init; }
     public double PointMarkerRadius { get; init; } = 2.5;
+    public bool ShowAreaFill { get; init; } = true;
+    public bool IsStepLine { get; init; }
+    public bool IsStackedLayout { get; init; }
+    public bool ShowRightEdgeValues { get; init; } = true;
+    /// <summary>
+    /// Optional list of independent extraction rules evaluated against every incoming frame.
+    /// When null or empty, the legacy top-level fields above act as the single enabled rule.
+    /// </summary>
+    public List<PlotExtractRule>? Rules { get; init; }
+
+    public IReadOnlyList<PlotExtractRule> GetEffectiveRules() =>
+        Rules is { Count: > 0 } ? Rules : [PlotExtractRule.FromLegacyConfig(this)];
 }
 
 /// <summary>
@@ -52,8 +118,10 @@ public sealed record PlotExtractorConfig
 public sealed class PlotExtractorEngine
 {
     private const int MaxTextFrameBytes = 4096;
+    private const int MaxSpanStackChars = 512;
     private const int MaxConsecutiveRegexTimeouts = 3;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
+    private static readonly string[] DefaultChannelNames = ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"];
 
     private sealed record BinaryFieldDescriptor(
         string Name,
@@ -86,6 +154,8 @@ public sealed class PlotExtractorEngine
         public string[] CustomChannelNames { get; init; } = [];
         public string Delimiter { get; init; } = ",";
         public int[] ColumnIndices { get; init; } = [];
+        public string[] DefaultDelimiterColumnNames { get; init; } = [];
+        public int MaxColumnIndex { get; init; }
         public byte[] BinaryHeader { get; init; } = [];
         public BinaryFieldDescriptor[] BinaryFields { get; init; } = [];
         public double Scale { get; init; } = 1.0;
@@ -95,6 +165,27 @@ public sealed class PlotExtractorEngine
         public ConcurrentDictionary<string, int> JsonLeafSlots { get; } = new(StringComparer.Ordinal);
         private readonly object _jsonLeafSlotLock = new();
         private int _nextJsonLeafSlot;
+        private readonly Lock _keyInternLock = new();
+        private readonly Dictionary<string, string> _internedKeys = new(StringComparer.Ordinal);
+
+        public string InternKey(ReadOnlySpan<char> keySpan)
+        {
+            using (_keyInternLock.EnterScope())
+            {
+                var lookup = _internedKeys.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (lookup.TryGetValue(keySpan, out var existing))
+                {
+                    return existing;
+                }
+
+                var created = keySpan.ToString();
+                if (_internedKeys.Count < 64)
+                {
+                    _internedKeys[created] = created;
+                }
+                return created;
+            }
+        }
 
         public int GetOrAddJsonLeafSlot(string path)
         {
@@ -123,15 +214,33 @@ public sealed class PlotExtractorEngine
         }
     }
 
-    private CompiledPlan _plan = Compile(new PlotExtractorConfig());
+    private sealed class CompiledMultiPlan
+    {
+        public PlotExtractorConfig Config { get; init; } = new();
+        public CompiledPlan[] RulePlans { get; init; } = [];
+        public bool[] EnabledFlags { get; init; } = [];
+        public string?[] RuleErrors { get; init; } = [];
+        public string? ValidationError { get; init; }
+        public bool HasTextRule { get; init; }
+        public bool HasStringTextRule { get; init; }
+        public bool HasBinaryRule { get; init; }
+        public bool HasAutoRule { get; init; }
+        public bool HasJsonAutoRule { get; init; }
+        public bool HasValidEnabledRule { get; init; }
+    }
+
+    private CompiledMultiPlan _plan = CompileMulti(new PlotExtractorConfig());
 
     public PlotExtractorConfig CurrentConfig => Volatile.Read(ref _plan).Config;
     public string? ValidationError => Volatile.Read(ref _plan).ValidationError;
+    public bool HasAutoRule => Volatile.Read(ref _plan).HasAutoRule;
+    public bool HasJsonAutoRule => Volatile.Read(ref _plan).HasJsonAutoRule;
+    public IReadOnlyList<string?> RuleValidationErrors => Volatile.Read(ref _plan).RuleErrors;
 
     public string? UpdateConfig(PlotExtractorConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var compiled = Compile(config);
+        var compiled = CompileMulti(config);
         Volatile.Write(ref _plan, compiled);
         return compiled.ValidationError;
     }
@@ -151,7 +260,7 @@ public sealed class PlotExtractorEngine
 
     public readonly struct ExtractionSnapshot
     {
-        private readonly CompiledPlan _plan;
+        private readonly CompiledMultiPlan _plan;
 
         internal ExtractionSnapshot(PlotExtractorEngine engine) => _plan = Volatile.Read(ref engine._plan);
 
@@ -159,27 +268,59 @@ public sealed class PlotExtractorEngine
             ExtractBatchCore(frame, _plan) ?? [];
     }
 
-    private static List<(string Name, double Value)>? ExtractBatchCore(ReadOnlySpan<byte> frame, CompiledPlan? plan)
+    private static List<(string Name, double Value)>? ExtractBatchCore(ReadOnlySpan<byte> frame, CompiledMultiPlan? multiPlan)
     {
-        if (frame.IsEmpty || plan is null || !string.IsNullOrEmpty(plan.ValidationError))
+        if (frame.IsEmpty || multiPlan is null || !multiPlan.HasValidEnabledRule)
         {
             return null;
         }
 
-        var batch = new List<(string Name, double Value)>(8);
-        if (plan.Config.Mode == PlotExtractMode.Binary)
-        {
-            ExtractBinary(frame, plan, target: null, previewOut: batch);
-        }
-        else
-        {
-            if (frame.Length > MaxTextFrameBytes)
-            {
-                return null;
-            }
+        List<(string Name, double Value)>? batch = null;
+        string? decodedText = null;
+        var textDecoded = false;
+        Span<char> stackChars = stackalloc char[MaxSpanStackChars + 1];
+        var stackCharCount = -1;
 
-            var text = Encoding.UTF8.GetString(frame);
-            ExtractText(text, plan, target: null, previewOut: batch);
+        for (var i = 0; i < multiPlan.RulePlans.Length; i++)
+        {
+            if (!multiPlan.EnabledFlags[i]) continue;
+            var rulePlan = multiPlan.RulePlans[i];
+            if (!string.IsNullOrEmpty(rulePlan.ValidationError)) continue;
+
+            if (rulePlan.Config.Mode == PlotExtractMode.Binary)
+            {
+                ExtractBinary(frame, rulePlan, target: null, ref batch);
+            }
+            else if (!multiPlan.HasStringTextRule
+                && rulePlan.Config.Mode is PlotExtractMode.Auto or PlotExtractMode.Delimiter
+                && frame.Length <= MaxSpanStackChars)
+            {
+                if (stackCharCount < 0)
+                {
+                    stackCharCount = Encoding.UTF8.GetChars(frame, stackChars);
+                }
+
+                if (stackCharCount > 0)
+                {
+                    ExtractSpanText(stackChars[..stackCharCount], rulePlan, target: null, ref batch);
+                }
+            }
+            else
+            {
+                if (!textDecoded)
+                {
+                    textDecoded = true;
+                    if (frame.Length <= MaxTextFrameBytes)
+                    {
+                        decodedText = Encoding.UTF8.GetString(frame);
+                    }
+                }
+
+                if (decodedText is not null)
+                {
+                    ExtractText(decodedText, rulePlan, target: null, ref batch);
+                }
+            }
         }
 
         return batch;
@@ -190,10 +331,23 @@ public sealed class PlotExtractorEngine
     /// </summary>
     public (List<(string Name, double Value)> Points, string? Error) TestExtractWithCurrentPlan(string sampleInput)
     {
-        var plan = Volatile.Read(ref _plan);
-        if (!string.IsNullOrEmpty(plan.ValidationError))
+        var multiPlan = Volatile.Read(ref _plan);
+        return TestExtractMulti(multiPlan, sampleInput, isolateJsonAuto: true);
+    }
+
+    private static (List<(string Name, double Value)> Points, string? Error) TestExtractMulti(
+        CompiledMultiPlan multiPlan,
+        string sampleInput,
+        bool isolateJsonAuto)
+    {
+        if (multiPlan.RulePlans.Length == 1 && !string.IsNullOrEmpty(multiPlan.ValidationError))
         {
-            return ([], plan.ValidationError);
+            return ([], multiPlan.ValidationError);
+        }
+
+        if (!multiPlan.HasValidEnabledRule)
+        {
+            return ([], multiPlan.ValidationError);
         }
 
         if (string.IsNullOrWhiteSpace(sampleInput))
@@ -201,23 +355,130 @@ public sealed class PlotExtractorEngine
             return ([], null);
         }
 
-        var results = new List<(string Name, double Value)>(8);
-        if (plan.Config.Mode == PlotExtractMode.Binary)
+        List<(string Name, double Value)>? results = new(8);
+        var onlyBinary = multiPlan.HasBinaryRule && !multiPlan.HasTextRule;
+
+        if (onlyBinary)
         {
             if (!TryParseHexBytes(sampleInput, out var bytes))
             {
                 return ([], "二进制测试样本需为有效 HEX 字节（如 AA 55 00 00 F0 09）");
             }
 
-            ExtractBinary(bytes, plan, target: null, previewOut: results);
-            return (results, null);
+            for (var i = 0; i < multiPlan.RulePlans.Length; i++)
+            {
+                if (!multiPlan.EnabledFlags[i]) continue;
+                var rulePlan = multiPlan.RulePlans[i];
+                if (string.IsNullOrEmpty(rulePlan.ValidationError))
+                {
+                    ExtractBinary(bytes, rulePlan, target: null, ref results);
+                }
+            }
+
+            return (results ?? [], null);
         }
 
-        var previewPlan = plan.Config.Mode == PlotExtractMode.Json && plan.JsonPathSegments.Length == 0
-            ? CreateIsolatedPlan(plan)
-            : plan;
-        ExtractText(sampleInput, previewPlan, target: null, previewOut: results);
-        return (results, null);
+        string[]? sampleLines = null;
+        for (var i = 0; i < multiPlan.RulePlans.Length; i++)
+        {
+            if (!multiPlan.EnabledFlags[i]) continue;
+            var rulePlan = multiPlan.RulePlans[i];
+            if (!string.IsNullOrEmpty(rulePlan.ValidationError)) continue;
+
+            if (rulePlan.Config.Mode == PlotExtractMode.Binary)
+            {
+                if (TryParseHexBytes(sampleInput, out var allBytes))
+                {
+                    ExtractBinary(allBytes, rulePlan, target: null, ref results);
+                }
+                else
+                {
+                    sampleLines ??= sampleInput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var line in sampleLines)
+                    {
+                        if (TryParseHexBytes(line, out var lineBytes))
+                        {
+                            ExtractBinary(lineBytes, rulePlan, target: null, ref results);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var previewPlan = isolateJsonAuto && rulePlan.Config.Mode == PlotExtractMode.Json && rulePlan.JsonPathSegments.Length == 0
+                    ? CreateIsolatedPlan(rulePlan)
+                    : rulePlan;
+                ExtractText(sampleInput, previewPlan, target: null, ref results);
+            }
+        }
+
+        return (results ?? [], null);
+    }
+
+    private static CompiledMultiPlan CompileMulti(PlotExtractorConfig config)
+    {
+        var effectiveRules = config.GetEffectiveRules();
+        var rulePlans = new CompiledPlan[effectiveRules.Count];
+        var enabledFlags = new bool[effectiveRules.Count];
+        var ruleErrors = new string?[effectiveRules.Count];
+        var hasText = false;
+        var hasStringText = false;
+        var hasBinary = false;
+        var hasAuto = false;
+        var hasJsonAuto = false;
+        var hasValidEnabled = false;
+        List<string>? aggregatedErrors = null;
+
+        for (var i = 0; i < effectiveRules.Count; i++)
+        {
+            var rule = effectiveRules[i] ?? new PlotExtractRule();
+            var compiled = Compile(rule.ToSingleRuleConfig());
+            rulePlans[i] = compiled;
+            enabledFlags[i] = rule.IsEnabled;
+            ruleErrors[i] = compiled.ValidationError;
+
+            if (!rule.IsEnabled)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(compiled.ValidationError))
+            {
+                aggregatedErrors ??= [];
+                aggregatedErrors.Add(effectiveRules.Count == 1
+                    ? compiled.ValidationError!
+                    : $"#{i + 1}: {compiled.ValidationError}");
+                continue;
+            }
+
+            hasValidEnabled = true;
+            if (rule.Mode == PlotExtractMode.Binary)
+            {
+                hasBinary = true;
+            }
+            else
+            {
+                hasText = true;
+                if (rule.Mode is not (PlotExtractMode.Auto or PlotExtractMode.Delimiter)) hasStringText = true;
+                if (rule.Mode == PlotExtractMode.Auto) hasAuto = true;
+                if (rule.Mode == PlotExtractMode.Json && compiled.JsonPathSegments.Length == 0) hasJsonAuto = true;
+            }
+        }
+
+        return new CompiledMultiPlan
+        {
+            Config = config,
+            RulePlans = rulePlans,
+            EnabledFlags = enabledFlags,
+            RuleErrors = ruleErrors,
+            ValidationError = aggregatedErrors is { Count: > 0 } ? string.Join("；", aggregatedErrors) : null,
+            HasTextRule = hasText,
+            HasStringTextRule = hasStringText,
+            HasBinaryRule = hasBinary,
+            HasAutoRule = hasAuto,
+            HasJsonAutoRule = hasJsonAuto,
+            HasValidEnabledRule = hasValidEnabled,
+        };
     }
 
     private static CompiledPlan CreateIsolatedPlan(CompiledPlan plan) => new()
@@ -232,6 +493,8 @@ public sealed class PlotExtractorEngine
         CustomChannelNames = plan.CustomChannelNames,
         Delimiter = plan.Delimiter,
         ColumnIndices = plan.ColumnIndices,
+        DefaultDelimiterColumnNames = plan.DefaultDelimiterColumnNames,
+        MaxColumnIndex = plan.MaxColumnIndex,
         BinaryHeader = plan.BinaryHeader,
         BinaryFields = plan.BinaryFields,
         Scale = plan.Scale,
@@ -246,55 +509,35 @@ public sealed class PlotExtractorEngine
         PlotExtractorConfig config,
         string sampleInput)
     {
-        var plan = Compile(config);
-        if (!string.IsNullOrEmpty(plan.ValidationError))
-        {
-            return ([], plan.ValidationError);
-        }
-
-        if (string.IsNullOrWhiteSpace(sampleInput))
-        {
-            return ([], null);
-        }
-
-        var results = new List<(string Name, double Value)>(8);
-        if (config.Mode == PlotExtractMode.Binary)
-        {
-            if (!TryParseHexBytes(sampleInput, out var bytes))
-            {
-                return ([], "二进制测试样本需为有效 HEX 字节（如 AA 55 00 00 F0 09）");
-            }
-
-            ExtractBinary(bytes, plan, target: null, previewOut: results);
-            return (results, null);
-        }
-
-        ExtractText(sampleInput, plan, target: null, previewOut: results);
-        return (results, null);
+        var multiPlan = CompileMulti(config);
+        return TestExtractMulti(multiPlan, sampleInput, isolateJsonAuto: false);
     }
 
-    private static int ExtractText(
-        string text,
+    private static int ExtractSpanText(
+        ReadOnlySpan<char> text,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (text.IsWhiteSpace())
         {
             return 0;
         }
 
         var total = 0;
-        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var line in lines)
+        var pos = 0;
+        while (pos < text.Length)
         {
+            while (pos < text.Length && text[pos] is '\r' or '\n') pos++;
+            if (pos >= text.Length) break;
+
+            var start = pos;
+            while (pos < text.Length && text[pos] is not ('\r' or '\n')) pos++;
+            var line = text.Slice(start, pos - start);
             total += plan.Config.Mode switch
             {
-                PlotExtractMode.Auto => ExtractAutoLine(line, plan, target, previewOut),
-                PlotExtractMode.Regex => ExtractRegexLine(line, plan, target, previewOut),
-                PlotExtractMode.Delimiter => ExtractDelimiterLine(line, plan, target, previewOut),
-                PlotExtractMode.Scanf => ExtractScanfLine(line, plan, target, previewOut),
-                PlotExtractMode.Json => ExtractJsonLine(line, plan, target, previewOut),
+                PlotExtractMode.Auto => ExtractAutoLineSpan(line, plan, target, ref previewOut),
+                PlotExtractMode.Delimiter => ExtractDelimiterLineSpan(line, plan, target, ref previewOut),
                 _ => 0,
             };
         }
@@ -302,72 +545,124 @@ public sealed class PlotExtractorEngine
         return total;
     }
 
-    private static int ExtractAutoLine(
-        string line,
+    private static int ExtractText(
+        string text,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
-        var parts = line.Split([',', ';', '\t', ' ', '{', '}'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
+        if (string.IsNullOrWhiteSpace(text))
         {
             return 0;
         }
 
-        var named = new List<(string Key, double Value)>(8);
-        var plainValues = new List<double>(8);
-
-        foreach (var raw in parts)
+        if (plan.Config.Mode is PlotExtractMode.Auto or PlotExtractMode.Delimiter)
         {
-            var sep = raw.IndexOfAny([':', '=']);
+            return ExtractSpanText(text.AsSpan(), plan, target, ref previewOut);
+        }
+
+        var total = 0;
+        var span = text.AsSpan();
+        var pos = 0;
+        while (pos < span.Length)
+        {
+            while (pos < span.Length && span[pos] is '\r' or '\n') pos++;
+            if (pos >= span.Length) break;
+
+            var start = pos;
+            while (pos < span.Length && span[pos] is not ('\r' or '\n')) pos++;
+            var line = start == 0 && pos == span.Length ? text : text.Substring(start, pos - start);
+            total += plan.Config.Mode switch
+            {
+                PlotExtractMode.Regex => ExtractRegexLine(line, plan, target, ref previewOut),
+                PlotExtractMode.Scanf => ExtractScanfLine(line, plan, target, ref previewOut),
+                PlotExtractMode.Json => ExtractJsonLine(line, plan, target, ref previewOut),
+                _ => 0,
+            };
+        }
+
+        return total;
+    }
+
+    private static int ExtractAutoLineSpan(
+        ReadOnlySpan<char> line,
+        CompiledPlan plan,
+        PlotDataBuffer? target,
+        ref List<(string Name, double Value)>? previewOut)
+    {
+        var namedCount = 0;
+        Span<double> plainValues = stackalloc double[PlotDataBuffer.MaxChannels];
+        var plainCount = 0;
+        var pos = 0;
+
+        while (pos < line.Length)
+        {
+            while (pos < line.Length && IsAutoSeparator(line[pos])) pos++;
+            if (pos >= line.Length) break;
+
+            var start = pos;
+            while (pos < line.Length && !IsAutoSeparator(line[pos])) pos++;
+            var raw = line.Slice(start, pos - start);
+
+            var sep = raw.IndexOfAny(':', '=');
             if (sep > 0 && sep + 1 < raw.Length)
             {
-                var key = raw[..sep].Trim().Trim('"', '\'');
-                var valPart = raw[(sep + 1)..].Trim();
-                if (IsValidChannelKey(key) && TryParseLeadingNumber(valPart, out var val))
+                var keySpan = TrimQuotes(raw[..sep].Trim());
+                var valSpan = raw[(sep + 1)..].Trim();
+                if (IsValidChannelKey(keySpan) && TryParseLeadingNumber(valSpan, out var val))
                 {
-                    if (plan.AutoKeyWhitelist is null || plan.AutoKeyWhitelist.Contains(key))
+                    if (plan.AutoKeyWhitelist is null
+                        || plan.AutoKeyWhitelist.GetAlternateLookup<ReadOnlySpan<char>>().Contains(keySpan))
                     {
-                        named.Add((key, ApplyTransform(val, plan)));
+                        Emit(plan.InternKey(keySpan), ApplyTransform(val, plan), target, ref previewOut);
+                        namedCount++;
                     }
 
                     continue;
                 }
             }
 
-            if (named.Count == 0 && plan.AutoKeyWhitelist is null && TryParseLeadingNumber(raw.Trim(), out var plain))
+            if (namedCount == 0 && plan.AutoKeyWhitelist is null && TryParseLeadingNumber(raw.Trim(), out var plain))
             {
-                if (plainValues.Count < PlotDataBuffer.MaxChannels)
+                if (plainCount < PlotDataBuffer.MaxChannels)
                 {
-                    plainValues.Add(ApplyTransform(plain, plan));
+                    plainValues[plainCount++] = ApplyTransform(plain, plan);
                 }
             }
         }
 
-        if (named.Count > 0)
+        if (namedCount > 0)
         {
-            foreach (var (k, v) in named)
-            {
-                Emit(k, v, target, previewOut);
-            }
-
-            return named.Count;
+            return namedCount;
         }
 
-        for (var i = 0; i < plainValues.Count; i++)
+        for (var i = 0; i < plainCount; i++)
         {
-            var name = i < plan.CustomChannelNames.Length ? plan.CustomChannelNames[i] : $"CH{i + 1}";
-            Emit(name, plainValues[i], target, previewOut);
+            var name = i < plan.CustomChannelNames.Length
+                ? plan.CustomChannelNames[i]
+                : (i < DefaultChannelNames.Length ? DefaultChannelNames[i] : $"CH{i + 1}");
+            Emit(name, plainValues[i], target, ref previewOut);
         }
 
-        return plainValues.Count;
+        return plainCount;
+    }
+
+    private static bool IsAutoSeparator(char ch) => ch is ',' or ';' or '\t' or ' ' or '{' or '}';
+
+    private static ReadOnlySpan<char> TrimQuotes(ReadOnlySpan<char> span)
+    {
+        var start = 0;
+        var end = span.Length;
+        while (start < end && span[start] is '"' or '\'') start++;
+        while (end > start && span[end - 1] is '"' or '\'') end--;
+        return span[start..end];
     }
 
     private static int ExtractRegexLine(
         string line,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (plan.CompiledRegex is null || Volatile.Read(ref plan.RegexTimeouts) >= MaxConsecutiveRegexTimeouts)
         {
@@ -393,9 +688,9 @@ public sealed class PlotExtractorEngine
                     foreach (var groupName in plan.RegexNamedGroups)
                     {
                         var g = m.Groups[groupName];
-                        if (g.Success && TryParseLeadingNumber(g.Value, out var val))
+                        if (g.Success && TryParseLeadingNumber(g.ValueSpan, out var val))
                         {
-                            Emit(groupName, ApplyTransform(val, plan), target, previewOut);
+                            Emit(groupName, ApplyTransform(val, plan), target, ref previewOut);
                             emitted++;
                         }
                     }
@@ -405,23 +700,23 @@ public sealed class PlotExtractorEngine
                     for (var gi = 1; gi < m.Groups.Count; gi++)
                     {
                         var g = m.Groups[gi];
-                        if (g.Success && TryParseLeadingNumber(g.Value, out var val))
+                        if (g.Success && TryParseLeadingNumber(g.ValueSpan, out var val))
                         {
                             var idx = gi - 1;
                             var chName = idx < plan.CustomChannelNames.Length
                                 ? plan.CustomChannelNames[idx]
-                                : $"CH{gi}";
-                            Emit(chName, ApplyTransform(val, plan), target, previewOut);
+                                : (idx < DefaultChannelNames.Length ? DefaultChannelNames[idx] : $"CH{gi}");
+                            Emit(chName, ApplyTransform(val, plan), target, ref previewOut);
                             emitted++;
                         }
                     }
                 }
-                else if (TryParseLeadingNumber(m.Value, out var wholeVal))
+                else if (TryParseLeadingNumber(m.ValueSpan, out var wholeVal))
                 {
                     var chName = matchOrdinal < plan.CustomChannelNames.Length
                         ? plan.CustomChannelNames[matchOrdinal]
-                        : $"CH{matchOrdinal + 1}";
-                    Emit(chName, ApplyTransform(wholeVal, plan), target, previewOut);
+                        : (matchOrdinal < DefaultChannelNames.Length ? DefaultChannelNames[matchOrdinal] : $"CH{matchOrdinal + 1}");
+                    Emit(chName, ApplyTransform(wholeVal, plan), target, ref previewOut);
                     emitted++;
                     matchOrdinal++;
                 }
@@ -436,40 +731,82 @@ public sealed class PlotExtractorEngine
         }
     }
 
-    private static int ExtractDelimiterLine(
-        string line,
+    private static int ExtractDelimiterLineSpan(
+        ReadOnlySpan<char> line,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (plan.ColumnIndices.Length == 0)
         {
             return 0;
         }
 
-        var parts = plan.Delimiter == " "
-            ? line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
-            : line.Split(plan.Delimiter, StringSplitOptions.None);
+        var neededParts = plan.MaxColumnIndex + 1;
+        Span<Range> ranges = stackalloc Range[Math.Min(neededParts, 129)];
+        var partCount = 0;
+
+        if (plan.Delimiter == " ")
+        {
+            var pos = 0;
+            while (pos < line.Length && partCount < ranges.Length)
+            {
+                while (pos < line.Length && line[pos] is ' ' or '\t') pos++;
+                if (pos >= line.Length) break;
+                var start = pos;
+                while (pos < line.Length && line[pos] is not (' ' or '\t')) pos++;
+                ranges[partCount++] = new Range(start, pos);
+            }
+        }
+        else
+        {
+            var delim = plan.Delimiter.AsSpan();
+            if (delim.IsEmpty) return 0;
+            var pos = 0;
+            while (partCount < ranges.Length)
+            {
+                var found = line[pos..].IndexOf(delim, StringComparison.Ordinal);
+                if (found < 0)
+                {
+                    ranges[partCount++] = new Range(pos, line.Length);
+                    break;
+                }
+
+                ranges[partCount++] = new Range(pos, pos + found);
+                pos += found + delim.Length;
+            }
+        }
 
         var emitted = 0;
         for (var i = 0; i < plan.ColumnIndices.Length; i++)
         {
             var colIdx = plan.ColumnIndices[i];
-            if (colIdx < 0 || colIdx >= parts.Length)
+            if (colIdx < 0 || colIdx >= partCount)
             {
                 continue;
             }
 
-            var cell = parts[colIdx].Trim();
+            var cell = line[ranges[colIdx]].Trim();
             // Allow "key=12.3C" or "12.3C" cleanly
-            var sep = cell.IndexOfAny([':', '=']);
+            var sep = cell.IndexOfAny(':', '=');
             var candidate = sep >= 0 && sep + 1 < cell.Length ? cell[(sep + 1)..].Trim() : cell;
             if (TryParseLeadingNumber(candidate, out var val))
             {
-                var name = i < plan.CustomChannelNames.Length
-                    ? plan.CustomChannelNames[i]
-                    : (sep > 0 && IsValidChannelKey(cell[..sep].Trim()) ? cell[..sep].Trim() : $"COL{colIdx}");
-                Emit(name, ApplyTransform(val, plan), target, previewOut);
+                string name;
+                if (i < plan.CustomChannelNames.Length)
+                {
+                    name = plan.CustomChannelNames[i];
+                }
+                else if (sep > 0 && IsValidChannelKey(cell[..sep].Trim()))
+                {
+                    name = plan.InternKey(cell[..sep].Trim());
+                }
+                else
+                {
+                    name = plan.DefaultDelimiterColumnNames[i];
+                }
+
+                Emit(name, ApplyTransform(val, plan), target, ref previewOut);
                 emitted++;
             }
         }
@@ -481,7 +818,7 @@ public sealed class PlotExtractorEngine
         string line,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (plan.CompiledRegex is null || plan.ScanfCaptures.Length == 0
             || Volatile.Read(ref plan.RegexTimeouts) >= MaxConsecutiveRegexTimeouts)
@@ -511,8 +848,10 @@ public sealed class PlotExtractorEngine
 
                 var chName = !string.IsNullOrWhiteSpace(desc.ExplicitName)
                     ? desc.ExplicitName!
-                    : (i < plan.CustomChannelNames.Length ? plan.CustomChannelNames[i] : $"CH{i + 1}");
-                Emit(chName, ApplyTransform(val, plan), target, previewOut);
+                    : (i < plan.CustomChannelNames.Length
+                        ? plan.CustomChannelNames[i]
+                        : (i < DefaultChannelNames.Length ? DefaultChannelNames[i] : $"CH{i + 1}"));
+                Emit(chName, ApplyTransform(val, plan), target, ref previewOut);
                 emitted++;
             }
 
@@ -617,7 +956,7 @@ public sealed class PlotExtractorEngine
         string line,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         var start = line.IndexOf('{');
         var end = line.LastIndexOf('}');
@@ -646,14 +985,14 @@ public sealed class PlotExtractorEngine
                         var name = i < plan.CustomChannelNames.Length
                             ? plan.CustomChannelNames[i]
                             : plan.JsonPaths[i];
-                        Emit(name, ApplyTransform(val, plan), target, previewOut);
+                        Emit(name, ApplyTransform(val, plan), target, ref previewOut);
                         emitted++;
                     }
                 }
             }
             else
             {
-                ExtractJsonNumericLeaves(root, string.Empty, plan, target, previewOut);
+                ExtractJsonNumericLeaves(root, string.Empty, plan, target, ref previewOut);
             }
 
             return emitted;
@@ -711,7 +1050,7 @@ public sealed class PlotExtractorEngine
         string prefix,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
@@ -720,11 +1059,11 @@ public sealed class PlotExtractorEngine
                 var key = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
                 if (TryReadJsonNumber(prop.Value, out var val))
                 {
-                    EmitJsonLeaf(plan, key, val, target, previewOut);
+                    EmitJsonLeaf(plan, key, val, target, ref previewOut);
                 }
                 else if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
                 {
-                    ExtractJsonNumericLeaves(prop.Value, key, plan, target, previewOut);
+                    ExtractJsonNumericLeaves(prop.Value, key, plan, target, ref previewOut);
                 }
             }
         }
@@ -736,11 +1075,11 @@ public sealed class PlotExtractorEngine
                 var key = string.IsNullOrEmpty(prefix) ? $"CH{idx + 1}" : $"{prefix}[{idx}]";
                 if (TryReadJsonNumber(item, out var val))
                 {
-                    EmitJsonLeaf(plan, key, val, target, previewOut);
+                    EmitJsonLeaf(plan, key, val, target, ref previewOut);
                 }
                 else if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
                 {
-                    ExtractJsonNumericLeaves(item, key, plan, target, previewOut);
+                    ExtractJsonNumericLeaves(item, key, plan, target, ref previewOut);
                 }
                 idx++;
             }
@@ -752,7 +1091,7 @@ public sealed class PlotExtractorEngine
         string key,
         double value,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         var slot = plan.GetOrAddJsonLeafSlot(key);
         if (slot < 0)
@@ -761,7 +1100,7 @@ public sealed class PlotExtractorEngine
         }
 
         var name = slot < plan.CustomChannelNames.Length ? plan.CustomChannelNames[slot] : key;
-        Emit(name, ApplyTransform(value, plan), target, previewOut);
+        Emit(name, ApplyTransform(value, plan), target, ref previewOut);
     }
 
     private static bool TryReadJsonNumber(JsonElement elem, out double value)
@@ -784,7 +1123,7 @@ public sealed class PlotExtractorEngine
         ReadOnlySpan<byte> frame,
         CompiledPlan plan,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (plan.BinaryFields.Length == 0)
         {
@@ -836,7 +1175,7 @@ public sealed class PlotExtractorEngine
                 var scaled = raw * field.Scale + field.Offset;
                 if (double.IsFinite(scaled))
                 {
-                    Emit(field.Name, scaled, target, previewOut);
+                    Emit(field.Name, scaled, target, ref previewOut);
                     emitted++;
                 }
             }
@@ -852,11 +1191,15 @@ public sealed class PlotExtractorEngine
         string name,
         double value,
         PlotDataBuffer? target,
-        List<(string Name, double Value)>? previewOut)
+        ref List<(string Name, double Value)>? previewOut)
     {
         if (!double.IsFinite(value)) return;
         target?.FeedNamedValue(name, value);
-        previewOut?.Add((name, value));
+        if (target is null)
+        {
+            previewOut ??= new List<(string Name, double Value)>(8);
+            previewOut.Add((name, value));
+        }
     }
 
     private static CompiledPlan Compile(PlotExtractorConfig config)
@@ -934,6 +1277,8 @@ public sealed class PlotExtractorEngine
                 }
 
                 var cols = new List<int>(tokens.Length);
+                var defaultColNames = new List<string>(tokens.Length);
+                var maxCol = 0;
                 foreach (var t in tokens)
                 {
                     if (!int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) || idx < 0 || idx > 128)
@@ -942,6 +1287,8 @@ public sealed class PlotExtractorEngine
                     }
 
                     cols.Add(idx);
+                    defaultColNames.Add($"COL{idx}");
+                    if (idx > maxCol) maxCol = idx;
                 }
 
                 return new CompiledPlan
@@ -949,6 +1296,8 @@ public sealed class PlotExtractorEngine
                     Config = config,
                     Delimiter = delim,
                     ColumnIndices = [.. cols],
+                    DefaultDelimiterColumnNames = [.. defaultColNames],
+                    MaxColumnIndex = maxCol,
                     CustomChannelNames = customNames,
                     Scale = scale,
                     Offset = offset,
@@ -1350,10 +1699,19 @@ public sealed class PlotExtractorEngine
     /// </summary>
     public static bool TryParseLeadingNumber(string text, out double value)
     {
-        value = 0;
-        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            value = 0;
+            return false;
+        }
 
-        var s = text.Trim().Trim('"', '\'');
+        return TryParseLeadingNumber(text.AsSpan(), out value);
+    }
+
+    public static bool TryParseLeadingNumber(ReadOnlySpan<char> text, out double value)
+    {
+        value = 0;
+        var s = TrimQuotes(text.Trim());
         if (s.Length == 0) return false;
 
         if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value))
@@ -1402,7 +1760,7 @@ public sealed class PlotExtractorEngine
         if (!hasDigit || end == 0) return false;
 
         // Only allow short unit suffixes (letters / ° / % / /), not random hex/code punctuation like "12:34:56".
-        var tail = s.AsSpan(end);
+        var tail = s[end..];
         if (tail.Length > 6) return false;
         foreach (var ch in tail)
         {
@@ -1412,7 +1770,7 @@ public sealed class PlotExtractorEngine
             }
         }
 
-        return double.TryParse(s.AsSpan(0, end), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+        return double.TryParse(s[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             && double.IsFinite(value);
     }
 
@@ -1457,7 +1815,7 @@ public sealed class PlotExtractorEngine
         return text.Split([',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    private static bool IsValidChannelKey(string key)
+    private static bool IsValidChannelKey(ReadOnlySpan<char> key)
     {
         if (key.Length is 0 or > 24) return false;
         var hasLetter = false;

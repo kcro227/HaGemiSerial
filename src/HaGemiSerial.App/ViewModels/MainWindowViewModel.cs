@@ -33,18 +33,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private bool _syncingWaveformSource;
     private EventHandler<HaGemiSerial.Core.Abstractions.DeviceChangeEventArgs>? _hotPlugDeviceChangedHandler;
     private bool _suppressStatsStatusBarFanout;
-    private bool _statsStatusBarDirty;
+    private readonly HashSet<string> _dirtyStatusProperties = new(StringComparer.Ordinal);
+    private bool _sidebarActionButtonDirty;
     private long _lastNotifiedTotalRxBytes;
     private int _lastNotifiedTotalLineCount;
 
     private Window? _hostWindow;
+    private bool _hostWindowOpen;
     private EventHandler? _hostWindowOpened;
     private EventHandler<SizeChangedEventArgs>? _hostWindowSizeChanged;
     private AppSettings _settings;
     private EditorGroupViewModel _focusedGroup;
     private SessionDocumentViewModel? _idleDraft;
     private volatile bool _renderLoopRunning;
+    private volatile bool _uiRefreshTimerRunning;
+    private volatile bool _isWindowMinimized;
+    private bool _appResourcesPrepared;
     internal bool IsRenderLoopRunning => _renderLoopRunning;
+    internal bool IsUiRefreshTimerRunning => _uiRefreshTimerRunning;
     private int _renderWakePosted;
     private int _idleFrames;
     private readonly Action<TimeSpan> _renderFrame;
@@ -63,12 +69,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     private const double InitialWindowWidth = 1280.0;
 
     // Default entry point for desktop startup & deterministic UI tests
-    public MainWindowViewModel(IReadOnlyList<SerialPortInfo>? validationPorts = null)
-        : this(AppServices.CreateDefault(validationPorts))
+    public MainWindowViewModel(IReadOnlyList<SerialPortInfo>? validationPorts = null, bool deferBackgroundImage = false)
+        : this(AppServices.CreateDefault(validationPorts), deferBackgroundImage)
     {
     }
 
-    public MainWindowViewModel(AppServices services)
+    public MainWindowViewModel(AppServices services, bool deferBackgroundImage = false)
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
@@ -127,7 +133,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             new ProtocolParserFrameProcessor(
                 _services.ProtocolParser,
                 Protocols.OnParsedFrameReceived,
-                () => PlotExtractorPanel.IsAutoMode,
+                () => _plotExtractorEngine.HasAutoRule,
                 RouteProtocolFieldToWaveforms),
             new PlotterTextFrameProcessor(_plotExtractorEngine, RouteWaveformFrame),
             new AutoResponderFrameProcessor(_services.AutoResponder),
@@ -150,7 +156,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _versionBadge = $"v{ApplicationVersion}";
         _isFocusMode = _settings.IsFocusMode;
 
-        Appearance.LoadFrom(_settings, initializeFonts: true);
+        Appearance.LoadFrom(_settings, initializeFonts: true, deferBackgroundImage: deferBackgroundImage);
         Display.LoadFrom(_settings);
         Highlights.LoadFrom(_settings);
         QuickCommandsPanel.LoadFrom(_settings.QuickCommands);
@@ -220,17 +226,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _services.HotPlugMonitor.Start();
         }
 
-        // Low-frequency stats refresh timer (~12.5 Hz) decoupled from unlimited/VSync terminal rendering
-        _uiRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        // Low-frequency stats refresh timer (5 Hz, matching 150ms rate sample window), started on demand
+        _uiRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _uiRefreshTimer.Tick += OnUiRefreshTimerTick;
-        _uiRefreshTimer.Start();
-        Sessions.CollectionChanged += (_, _) => NotifyStatusBarProperties();
+        Sessions.CollectionChanged += (_, _) =>
+        {
+            NotifyStatusBarProperties();
+            NotifyTitleBarTabVisibility();
+            UpdateUiRefreshTimerState();
+        };
+        Waveforms.CollectionChanged += (_, _) =>
+        {
+            NotifyTitleBarTabVisibility();
+            UpdateUiRefreshTimerState();
+        };
 
         _sidebarSettingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _sidebarSettingsSaveTimer.Tick += (_, _) => SaveDebouncedSettings();
 
         RestoreSavedWorkspace();
         RegisterBuiltInPaletteCommands();
+        UpdateUiRefreshTimerState();
     }
 
     // Sub-ViewModels & Services
@@ -372,6 +388,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
     public bool IsAboutTab => ActiveActivity == SidebarActivity.About;
     public bool IsWaveformTab => ActiveActivity == SidebarActivity.Waveform;
     public double TitleBarHeight => IsFocusMode ? 28.0 : 38.0;
+    public bool HasWorkspaceTabs => Sessions.Count > 0 || Waveforms.Count > 0;
+    public bool ShowTitleBarTabs => IsFocusMode && HasWorkspaceTabs;
+    public bool ShowTitleBarBrandText => !ShowTitleBarTabs;
+    public bool ShowFocusStatusChip => IsFocusMode && !ShowTitleBarTabs;
+    public bool ShowSplitFocusChip => IsSplitActive && !IsFocusMode;
+    public bool ShowTitleBarTxToggle => !IsFocusMode && ToolbarSession.HasTerminal;
+    public WorkspaceDocumentViewModel? FocusedActiveTab => _focusedGroup.ActiveTab;
     public bool ShowSidebar => IsLeftDrawerOpen && !IsFocusMode;
     public bool ShowSharedTxPane =>
         !IsFocusMode && ActiveSession is { HasTerminal: true, IsTerminalMode: false, IsTxHidden: false };
@@ -414,6 +437,47 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         _applyingAdaptiveSidebarWidth = false;
     }
 
+    /// <summary>
+    /// Applies language and theme dictionaries to <see cref="Avalonia.Application.Current"/>
+    /// before <see cref="Views.MainWindow"/> is constructed so the visual tree resolves resources once.
+    /// </summary>
+    public void PrepareApplicationResources()
+    {
+        LocalizationService.ApplyLanguage(_settings.Language);
+        ThemeService.ApplyTheme(_settings, mainWindow: null);
+        _appResourcesPrepared = true;
+    }
+
+    public void SetWindowMinimized(bool minimized)
+    {
+        if (_isWindowMinimized == minimized)
+        {
+            return;
+        }
+
+        _isWindowMinimized = minimized;
+        if (_idleDraft is not null) _idleDraft.IsUiRenderingPaused = minimized;
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            Sessions[i].IsUiRenderingPaused = minimized;
+        }
+
+        if (minimized)
+        {
+            _renderLoopRunning = false;
+            StopUiRefreshTimer();
+        }
+        else if (Volatile.Read(ref _uiShutdownDone) == 0)
+        {
+            UpdateUiRefreshTimerState();
+            StartRenderLoop();
+            if (HasActiveStatsWork())
+            {
+                OnUiRefreshTimerTick(null, EventArgs.Empty);
+            }
+        }
+    }
+
     public void AttachHostWindow(Window window)
     {
         if (_hostWindow is not null && _hostWindowSizeChanged is not null)
@@ -428,6 +492,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         }
 
         _hostWindow = window;
+        _hostWindowOpen = window.IsLoaded;
         _services.DialogService.AttachWindow(window);
 
         if (App.VisualVerification is null)
@@ -460,21 +525,35 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             }
         };
         window.SizeChanged += _hostWindowSizeChanged;
-        _hostWindowOpened = (_, _) => StartRenderLoop();
+        _hostWindowOpened = (_, _) =>
+        {
+            _hostWindowOpen = true;
+            SyncSessionRefreshMode();
+            StartRenderLoop();
+        };
         window.Opened += _hostWindowOpened;
         if (window.IsLoaded)
         {
+            _hostWindowOpen = true;
             StartRenderLoop();
         }
 
         SyncSessionRefreshMode();
+        SetWindowMinimized(window.WindowState == WindowState.Minimized);
         if (_settings.SidebarWidthUser != true)
         {
             ApplyAdaptiveSidebarWidth(window.ClientSize.Width > 0 ? window.ClientSize.Width : window.Width);
         }
 
-        LocalizationService.ApplyLanguage(_settings.Language);
-        ThemeService.ApplyTheme(_settings, _hostWindow);
+        if (_appResourcesPrepared)
+        {
+            ThemeService.ApplyBackdrop(_hostWindow, _settings);
+        }
+        else
+        {
+            LocalizationService.ApplyLanguage(_settings.Language);
+            ThemeService.ApplyTheme(_settings, _hostWindow);
+        }
         _idleDraft?.UpdateTitleAndSummaries();
         foreach (var s in Sessions)
         {
@@ -512,6 +591,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
         OnPropertyChanged(nameof(ActivePlotExtractor));
         OnPropertyChanged(nameof(SelectedWaveformDataSource));
+        OnPropertyChanged(nameof(FocusedActiveTab));
     }
 
     private void OnActiveWaveformPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -550,6 +630,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         NotifyStatusBarProperties();
         NotifySharedTxProperties();
         SyncSidebarSelectedPortFromActive();
+        OnPropertyChanged(nameof(FocusedActiveTab));
     }
 
     internal void BeginSidebarResize()
@@ -589,12 +670,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         {
             EditorGroups[i].IsSplitActive = value;
         }
+
+        OnPropertyChanged(nameof(ShowSplitFocusChip));
     }
 
     partial void OnIsFocusModeChanged(bool value)
     {
+        _standbySecondaryGroup.IsFocusMode = value;
+        for (var i = 0; i < EditorGroups.Count; i++)
+        {
+            EditorGroups[i].IsFocusMode = value;
+        }
+
         OnPropertyChanged(nameof(ShowSidebar));
         OnPropertyChanged(nameof(TitleBarHeight));
+        OnPropertyChanged(nameof(ShowSplitFocusChip));
+        NotifyTitleBarTabVisibility();
         NotifySharedTxProperties();
         _settings = _settings with { IsFocusMode = value };
         SaveSettingsQuietly();
@@ -672,10 +763,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ScheduleDeferredSettingsSave();
     }
 
+    private void NotifyTitleBarTabVisibility()
+    {
+        OnPropertyChanged(nameof(HasWorkspaceTabs));
+        OnPropertyChanged(nameof(ShowTitleBarTabs));
+        OnPropertyChanged(nameof(ShowTitleBarBrandText));
+        OnPropertyChanged(nameof(ShowFocusStatusChip));
+    }
+
     private void NotifySharedTxProperties()
     {
         OnPropertyChanged(nameof(ShowSharedTxPane));
         OnPropertyChanged(nameof(ShowSharedTxRestoreEdge));
+        OnPropertyChanged(nameof(ShowTitleBarTxToggle));
     }
 
     private void SaveDebouncedSettings()
@@ -1107,11 +1207,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         ]);
     }
 
+    private bool IsHostFramePacingActive => _hostWindowOpen && _hostWindow is not null && Volatile.Read(ref _uiShutdownDone) == 0;
+
     private void SyncSessionRefreshMode()
     {
         var immediate = Display.IsUnlimitedRefreshCap;
-        if (_idleDraft is not null) _idleDraft.ImmediateRenderEnabled = immediate;
-        for (var i = 0; i < Sessions.Count; i++) Sessions[i].ImmediateRenderEnabled = immediate;
+        var hostPaced = IsHostFramePacingActive;
+        if (_idleDraft is not null)
+        {
+            _idleDraft.ImmediateRenderEnabled = immediate;
+            _idleDraft.UseHostFramePacing = hostPaced;
+        }
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            Sessions[i].ImmediateRenderEnabled = immediate;
+            Sessions[i].UseHostFramePacing = hostPaced;
+        }
     }
 
     private bool HasAnyDirtyRenderData()
@@ -1129,21 +1240,86 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         return false;
     }
 
+    private bool HasActiveStatsWork()
+    {
+        if (Waveforms.Count > 0 || Protocols.HasPendingParsedFields || HasAnyDirtyRenderData())
+        {
+            return true;
+        }
+
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            var s = Sessions[i];
+            if (!s.IsDraft && (s.IsConnected
+                || s.ConnectionState == SessionConnectionState.Reconnecting
+                || s.IsLoggingToDisk
+                || s.ReceiveHistory.IsActive
+                || s.TransmitHistory.IsActive))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal void UpdateUiRefreshTimerState()
+    {
+        if (Volatile.Read(ref _uiShutdownDone) != 0 || _isWindowMinimized)
+        {
+            StopUiRefreshTimer();
+            return;
+        }
+
+        if (HasActiveStatsWork())
+        {
+            EnsureUiRefreshTimerRunning();
+        }
+        else
+        {
+            StopUiRefreshTimer();
+        }
+    }
+
+    private void EnsureUiRefreshTimerRunning()
+    {
+        if (_uiRefreshTimerRunning || _isWindowMinimized || Volatile.Read(ref _uiShutdownDone) != 0)
+        {
+            return;
+        }
+
+        _uiRefreshTimerRunning = true;
+        _uiRefreshTimer.Start();
+    }
+
+    private void StopUiRefreshTimer()
+    {
+        if (!_uiRefreshTimerRunning)
+        {
+            return;
+        }
+
+        _uiRefreshTimerRunning = false;
+        _uiRefreshTimer.Stop();
+    }
+
     // Called from the batch consumer. Never enumerate UI collections on this thread.
     private void WakeRenderLoop()
     {
-        if (_renderLoopRunning || Volatile.Read(ref _uiShutdownDone) != 0 ||
-            Volatile.Read(ref _hostWindow) is null || Interlocked.Exchange(ref _renderWakePosted, 1) != 0) return;
+        if ((_renderLoopRunning && _uiRefreshTimerRunning) || _isWindowMinimized || Volatile.Read(ref _uiShutdownDone) != 0 ||
+            Interlocked.Exchange(ref _renderWakePosted, 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
             Interlocked.Exchange(ref _renderWakePosted, 0);
+            if (Volatile.Read(ref _uiShutdownDone) != 0 || _isWindowMinimized) return;
+            UpdateUiRefreshTimerState();
             StartRenderLoop();
         }, DispatcherPriority.Background);
     }
 
     private void StartRenderLoop()
     {
-        if (_renderLoopRunning || _hostWindow is null || Volatile.Read(ref _uiShutdownDone) != 0 ||
+        if (_renderLoopRunning || _isWindowMinimized || _hostWindow is null || Volatile.Read(ref _uiShutdownDone) != 0 ||
             !HasAnyDirtyRenderData()) return;
         _renderLoopRunning = true;
         _idleFrames = 0;
@@ -1152,7 +1328,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnAnimationFrame(TimeSpan _)
     {
-        if (!_renderLoopRunning || _hostWindow is null) return;
+        if (!_renderLoopRunning || _isWindowMinimized || _hostWindow is null)
+        {
+            _renderLoopRunning = false;
+            return;
+        }
         if (HasAnyDirtyRenderData())
         {
             _idleFrames = 0;
@@ -1192,16 +1372,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
 
     private void OnUiRefreshTimerTick(object? sender, EventArgs e)
     {
+        if (_isWindowMinimized || Volatile.Read(ref _uiShutdownDone) != 0)
+        {
+            StopUiRefreshTimer();
+            return;
+        }
+
         if (_hostWindow is null) RefreshDirtyViews();
         else StartRenderLoop(); // Covers VT updates without a completed batch and independent plots.
 
+        var activeSession = ActiveSession;
+        var sparklineVisible = ShowSidebar && IsConnectionsTab;
+
         _suppressStatsStatusBarFanout = true;
-        _statsStatusBarDirty = false;
+        _dirtyStatusProperties.Clear();
+        _sidebarActionButtonDirty = false;
         try
         {
             for (var i = 0; i < Sessions.Count; i++)
             {
-                Sessions[i].RefreshStatsTick();
+                var session = Sessions[i];
+                session.RefreshStatsTick(updateRateHistory: sparklineVisible && ReferenceEquals(session, activeSession));
             }
 
             for (var i = 0; i < Waveforms.Count; i++)
@@ -1214,42 +1405,102 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
             _suppressStatsStatusBarFanout = false;
         }
 
-        if (_statsStatusBarDirty || HaveTotalsChanged())
+        if (_dirtyStatusProperties.Count > 0)
         {
-            _statsStatusBarDirty = false;
-            NotifyStatusBarProperties();
+            foreach (var prop in _dirtyStatusProperties)
+            {
+                OnPropertyChanged(prop);
+            }
+            _dirtyStatusProperties.Clear();
+        }
+
+        if (_sidebarActionButtonDirty)
+        {
+            _sidebarActionButtonDirty = false;
+            NotifySidebarActionButton();
+        }
+
+        var totalRx = GetTotalRxBytes();
+        if (totalRx != _lastNotifiedTotalRxBytes)
+        {
+            _lastNotifiedTotalRxBytes = totalRx;
+            OnPropertyChanged(nameof(StatusRxBytesTotalText));
+        }
+
+        var totalLines = GetTotalLineCount();
+        if (totalLines != _lastNotifiedTotalLineCount)
+        {
+            _lastNotifiedTotalLineCount = totalLines;
+            OnPropertyChanged(nameof(TotalLineCountText));
         }
 
         Protocols.DrainPendingParsedFields();
         Protocols.RefreshTriggerCount();
+
+        if (!HasActiveStatsWork())
+        {
+            StopUiRefreshTimer();
+        }
     }
 
     private void OnActiveSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SessionDocumentViewModel.StatusRxBytes)
-            or nameof(SessionDocumentViewModel.StatusRxBytesText)
-            or nameof(SessionDocumentViewModel.StatusTxBytesText)
-            or nameof(SessionDocumentViewModel.StatusRxFrames)
-            or nameof(SessionDocumentViewModel.LineCount)
-            or nameof(SessionDocumentViewModel.StatusDroppedFrames)
-            or nameof(SessionDocumentViewModel.StatusDroppedFramesText)
-            or nameof(SessionDocumentViewModel.HasDroppedFrames)
-            or nameof(SessionDocumentViewModel.RxRateText)
-            or nameof(SessionDocumentViewModel.TxRateText)
-            or nameof(SessionDocumentViewModel.StatusConnectionText)
-            or nameof(SessionDocumentViewModel.StatusConfigText)
-            or nameof(SessionDocumentViewModel.DurationText)
-            or nameof(SessionDocumentViewModel.IsConnected)
-            or nameof(SessionDocumentViewModel.IsLoggingToDisk)
-            or nameof(SessionDocumentViewModel.LoggedBytesText))
+        var mappedStatusProp = e.PropertyName switch
+        {
+            nameof(SessionDocumentViewModel.StatusRxBytes) => nameof(StatusRxBytesTotalText),
+            nameof(SessionDocumentViewModel.StatusRxBytesText) => nameof(StatusRxBytesText),
+            nameof(SessionDocumentViewModel.StatusTxBytesText) => nameof(StatusTxBytesText),
+            nameof(SessionDocumentViewModel.StatusRxFrames) => nameof(StatusRxFrames),
+            nameof(SessionDocumentViewModel.LineCount) => nameof(FocusedLineCountText),
+            nameof(SessionDocumentViewModel.StatusDroppedFrames) => nameof(StatusDroppedFrames),
+            nameof(SessionDocumentViewModel.StatusDroppedFramesText) => nameof(StatusDroppedFramesText),
+            nameof(SessionDocumentViewModel.HasDroppedFrames) => nameof(HasDroppedFrames),
+            nameof(SessionDocumentViewModel.RxRateText) => nameof(StatusRxRateText),
+            nameof(SessionDocumentViewModel.TxRateText) => nameof(StatusTxRateText),
+            nameof(SessionDocumentViewModel.StatusConnectionText) => nameof(StatusConnectionText),
+            nameof(SessionDocumentViewModel.StatusConfigText) => nameof(StatusConfigText),
+            nameof(SessionDocumentViewModel.DurationText) => nameof(StatusDurationText),
+            nameof(SessionDocumentViewModel.IsConnected) => nameof(StatusIsConnected),
+            nameof(SessionDocumentViewModel.IsLoggingToDisk) => nameof(StatusIsLoggingToDisk),
+            nameof(SessionDocumentViewModel.LoggedBytesText) => nameof(StatusLoggedBytesText),
+            _ => null,
+        };
+
+        if (mappedStatusProp is not null)
         {
             if (_suppressStatsStatusBarFanout)
             {
-                _statsStatusBarDirty = true;
+                // StatusRxBytesTotalText is coalesced across all sessions right after the tick loop.
+                if (e.PropertyName != nameof(SessionDocumentViewModel.StatusRxBytes))
+                {
+                    _dirtyStatusProperties.Add(mappedStatusProp);
+                }
+                if (e.PropertyName is nameof(SessionDocumentViewModel.IsConnected) or nameof(SessionDocumentViewModel.StatusConnectionText))
+                {
+                    _sidebarActionButtonDirty = true;
+                }
             }
             else
             {
-                NotifyStatusBarProperties();
+                OnPropertyChanged(mappedStatusProp);
+                if (e.PropertyName == nameof(SessionDocumentViewModel.StatusRxBytes))
+                {
+                    _lastNotifiedTotalRxBytes = GetTotalRxBytes();
+                }
+                else if (e.PropertyName == nameof(SessionDocumentViewModel.LineCount))
+                {
+                    _lastNotifiedTotalLineCount = GetTotalLineCount();
+                    OnPropertyChanged(nameof(TotalLineCountText));
+                }
+                else if (e.PropertyName is nameof(SessionDocumentViewModel.IsConnected) or nameof(SessionDocumentViewModel.StatusConnectionText))
+                {
+                    NotifySidebarActionButton();
+                }
+            }
+
+            if (e.PropertyName is nameof(SessionDocumentViewModel.IsConnected) or nameof(SessionDocumentViewModel.IsLoggingToDisk))
+            {
+                UpdateUiRefreshTimerState();
             }
         }
 
@@ -1306,9 +1557,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         for (var i = 0; i < Sessions.Count; i++) total += Sessions[i].LineCount;
         return total;
     }
-
-    private bool HaveTotalsChanged() =>
-        GetTotalRxBytes() != _lastNotifiedTotalRxBytes || GetTotalLineCount() != _lastNotifiedTotalLineCount;
 
     private void ScheduleGlassTheme()
     {
@@ -1407,7 +1655,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IAsyncDisposabl
         if (Interlocked.Exchange(ref _uiShutdownDone, 1) != 0) return;
 
         _renderLoopRunning = false;
-        _uiRefreshTimer.Stop();
+        _hostWindowOpen = false;
+        StopUiRefreshTimer();
         _sidebarSettingsSaveTimer.Stop();
 
         if (_hostWindow is not null && _hostWindowSizeChanged is not null)

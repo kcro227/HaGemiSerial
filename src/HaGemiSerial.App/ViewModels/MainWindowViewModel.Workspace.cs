@@ -410,7 +410,10 @@ public sealed partial class MainWindowViewModel
             OnGroupSplitNewWaveform,
             OnGroupCloseTab,
             OnGroupSplitTab,
-            MergeGroupAway);
+            MergeGroupAway)
+        {
+            IsFocusMode = IsFocusMode,
+        };
     }
 
     private void SyncSplitTreeState(bool notifyLayoutChanged = true)
@@ -434,6 +437,8 @@ public sealed partial class MainWindowViewModel
         {
             leaves[i].IsSplitActive = split;
             leaves[i].IsFocusedGroup = ReferenceEquals(leaves[i], _focusedGroup);
+            leaves[i].IsFocusMode = IsFocusMode;
+            leaves[i].ShowTitleBarGroupSeparator = split && i > 0;
         }
 
         IsSplitActive = split;
@@ -441,6 +446,8 @@ public sealed partial class MainWindowViewModel
         OnPropertyChanged(nameof(PrimaryGroup));
         OnPropertyChanged(nameof(SecondaryGroup));
         OnPropertyChanged(nameof(PaneCount));
+        OnPropertyChanged(nameof(FocusedActiveTab));
+        NotifyTitleBarTabVisibility();
 
         if (notifyLayoutChanged)
         {
@@ -455,6 +462,8 @@ public sealed partial class MainWindowViewModel
         {
             EditorGroups[i].IsFocusedGroup = ReferenceEquals(EditorGroups[i], _focusedGroup);
         }
+
+        OnPropertyChanged(nameof(FocusedActiveTab));
     }
 
     private SerialPortInfo? PickNextAvailablePort()
@@ -464,6 +473,59 @@ public sealed partial class MainWindowViewModel
             StringComparer.OrdinalIgnoreCase);
         return AvailablePorts.FirstOrDefault(p => !usedPorts.Contains(p.PortName))
             ?? AvailablePorts.FirstOrDefault();
+    }
+
+    internal EditorGroupViewModel? FindGroupForTab(WorkspaceDocumentViewModel tab) => FindGroupContaining(tab);
+
+    public void SelectWorkspaceTab(WorkspaceDocumentViewModel? tab)
+    {
+        if (tab is null) return;
+        var owner = FindGroupContaining(tab);
+        if (owner is not null)
+        {
+            owner.SelectTab(tab);
+        }
+        else if (tab is SessionDocumentViewModel session)
+        {
+            ActivateSession(session);
+        }
+        else if (tab is WaveformDocumentViewModel waveform)
+        {
+            ActivateWaveform(waveform);
+        }
+    }
+
+    public void CloseWorkspaceTab(WorkspaceDocumentViewModel? tab)
+    {
+        if (tab is null) return;
+        var owner = FindGroupContaining(tab);
+        if (owner is not null)
+        {
+            owner.CloseTab(tab);
+        }
+        else if (tab is SessionDocumentViewModel session)
+        {
+            OnCloseSessionRequested(session);
+        }
+        else if (tab is WaveformDocumentViewModel waveform)
+        {
+            OnCloseWaveformRequested(waveform);
+        }
+    }
+
+    public void SplitWorkspaceTab(WorkspaceDocumentViewModel? tab, SplitDropDirection direction)
+    {
+        if (tab is null || direction == SplitDropDirection.None) return;
+        SplitOrMoveTabByDirection(tab, direction);
+    }
+
+    public void MergeWorkspaceTabPaneAway(WorkspaceDocumentViewModel? tab)
+    {
+        if (tab is null) return;
+        if (FindGroupContaining(tab) is { } owner)
+        {
+            MergeGroupAway(owner);
+        }
     }
 
     private EditorGroupViewModel? FindGroupContaining(WorkspaceDocumentViewModel tab)
@@ -961,6 +1023,8 @@ public sealed partial class MainWindowViewModel
         sessionVm.IsTxCollapsed = IsTxPaneCollapsed;
         sessionVm.IsTxHidden = IsTxPaneHidden;
         sessionVm.ImmediateRenderEnabled = Display.IsUnlimitedRefreshCap;
+        sessionVm.UseHostFramePacing = IsHostFramePacingActive;
+        sessionVm.IsUiRenderingPaused = _isWindowMinimized;
         if (profile?.Recording is not null)
         {
             sessionVm.ApplyRecordingOptions(profile.Recording, _settings.Recording);
@@ -1001,6 +1065,7 @@ public sealed partial class MainWindowViewModel
         }
 
         RefreshWaveformDataSources();
+        UpdateUiRefreshTimerState();
         ScheduleDeferredSettingsSave();
     }
 

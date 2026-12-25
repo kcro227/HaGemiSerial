@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using HaGemiSerial.App.Controls;
 using HaGemiSerial.App.ViewModels;
 using HaGemiSerial.App.Views.Interactions;
+using HaGemiSerial.App.Views.Sidebar;
 
 namespace HaGemiSerial.App.Views;
 
@@ -15,8 +16,10 @@ public partial class MainWindow : Window
 {
     private readonly TxSashController _txSashController;
     private readonly SidebarSashController _sidebarSashController;
+    private readonly TabDragSplitController _titleBarTabDragController;
     private readonly OrthogonalSashHandle _sidebarSashHandle;
     private readonly OrthogonalSashHandle _txSashHandle;
+    private readonly Dictionary<SidebarActivity, Control> _sidebarPages = [];
     private MainWindowViewModel? _boundVm;
     private WindowState _lastAnimatedWindowState = WindowState.Normal;
 
@@ -35,6 +38,12 @@ public partial class MainWindow : Window
             SidebarDragSplitter,
             SidebarSashLine,
             () => _boundVm);
+        _titleBarTabDragController = new TabDragSplitController(
+            this,
+            tab => _boundVm?.FindGroupForTab(tab),
+            () => _boundVm,
+            () => WorkspaceSplitHost,
+            requireWorkspaceBounds: true);
         _sidebarSashHandle = _sidebarSashController.CreateOrthogonalHandle();
         _txSashHandle = _txSashController.CreateOrthogonalHandle();
         WorkspaceColumnGrid.SizeChanged += OnWorkspaceColumnSizeChanged;
@@ -106,6 +115,7 @@ public partial class MainWindow : Window
 
     private void OnMainWindowDataContextChanged(object? sender, EventArgs e)
     {
+        _titleBarTabDragController.StopAnimation();
         if (_boundVm is not null)
         {
             _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
@@ -123,6 +133,78 @@ public partial class MainWindow : Window
         }
 
         WorkspaceSplitHost.AttachViewModel(_boundVm);
+        SyncSidebarPageDataContexts();
+        SyncActiveSidebarPage();
+        SyncTitleBarTabColumnWidth();
+    }
+
+    internal SettingsView? FindSettingsView()
+    {
+        if (_boundVm?.ActiveActivity == SidebarActivity.Settings)
+        {
+            SyncActiveSidebarPage();
+        }
+
+        return _sidebarPages.TryGetValue(SidebarActivity.Settings, out var page) ? page as SettingsView : null;
+    }
+
+    private void SyncSidebarPageDataContexts()
+    {
+        if (_sidebarPages.TryGetValue(SidebarActivity.QuickCommands, out var qc))
+        {
+            qc.DataContext = _boundVm?.QuickCommandsPanel;
+        }
+
+        if (_sidebarPages.TryGetValue(SidebarActivity.Protocols, out var proto))
+        {
+            proto.DataContext = _boundVm?.Protocols;
+        }
+    }
+
+    private void SyncActiveSidebarPage()
+    {
+        if (_boundVm is not { ShowSidebar: true } vm)
+        {
+            return;
+        }
+
+        var activity = vm.ActiveActivity;
+        if (!_sidebarPages.TryGetValue(activity, out var activePage))
+        {
+            activePage = CreateSidebarPage(activity, vm);
+            _sidebarPages[activity] = activePage;
+            SidebarPageHost.Children.Add(activePage);
+        }
+
+        foreach (var (key, page) in _sidebarPages)
+        {
+            var visible = key == activity;
+            if (page.IsVisible != visible)
+            {
+                page.IsVisible = visible;
+            }
+        }
+    }
+
+    private static Control CreateSidebarPage(SidebarActivity activity, MainWindowViewModel vm) => activity switch
+    {
+        SidebarActivity.Connections => new ConnectionsView(),
+        SidebarActivity.QuickCommands => new QuickCommandsView { DataContext = vm.QuickCommandsPanel },
+        SidebarActivity.Protocols => new ProtocolsView { DataContext = vm.Protocols },
+        SidebarActivity.Files => new FilesView(),
+        SidebarActivity.Highlights => new HighlightsView(),
+        SidebarActivity.Waveform => new WaveformView(),
+        SidebarActivity.Settings => CreateSettingsSidebarPage(vm),
+        SidebarActivity.Plugins => new PluginsView(),
+        SidebarActivity.Extensions => new ExtensionView(),
+        SidebarActivity.About => new AboutView(),
+        _ => new ConnectionsView(),
+    };
+
+    private static SettingsView CreateSettingsSidebarPage(MainWindowViewModel vm)
+    {
+        vm.Appearance.EnsureSystemFontsLoaded();
+        return new SettingsView { Name = "SettingsSidebarView" };
     }
 
     protected override void OnOpened(EventArgs e)
@@ -130,15 +212,23 @@ public partial class MainWindow : Window
         base.OnOpened(e);
         SyncOffScreenMarginPadding();
         UpdateSharedTxMaxHeight();
+        SyncTitleBarTabColumnWidth();
+        if (_boundVm?.ShowTitleBarTabs == true)
+        {
+            ScheduleScrollActiveTitleBarTabIntoView();
+        }
         _lastAnimatedWindowState = WindowState;
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        _titleBarTabDragController.StopAnimation();
         WorkspaceColumnGrid.SizeChanged -= OnWorkspaceColumnSizeChanged;
         PropertyChanged -= OnWindowPropertyChanged;
         DataContextChanged -= OnMainWindowDataContextChanged;
         WorkspaceSplitHost.AttachViewModel(null);
+        _sidebarPages.Clear();
+        SidebarPageHost.Children.Clear();
         if (_boundVm is not null)
         {
             _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
@@ -160,6 +250,11 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainWindowViewModel.ShowSidebar) or nameof(MainWindowViewModel.ActiveActivity))
+        {
+            SyncActiveSidebarPage();
+        }
+
         if (e.PropertyName is nameof(MainWindowViewModel.ShowSidebar) && _boundVm?.ShowSidebar == true && App.VisualVerification is null)
         {
             SidebarCard.Opacity = 0.0;
@@ -196,6 +291,55 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(() => targetInput.Focus(), DispatcherPriority.Input);
             }
         }
+        else if (e.PropertyName == nameof(MainWindowViewModel.ShowTitleBarTabs))
+        {
+            SyncTitleBarTabColumnWidth();
+            if (_boundVm?.ShowTitleBarTabs == true)
+            {
+                ScheduleScrollActiveTitleBarTabIntoView();
+            }
+            else
+            {
+                _titleBarTabDragController.StopAnimation();
+            }
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.FocusedActiveTab) && _boundVm?.ShowTitleBarTabs == true)
+        {
+            ScheduleScrollActiveTitleBarTabIntoView();
+        }
+    }
+
+    private void SyncTitleBarTabColumnWidth()
+    {
+        if (TitleBarWorkspaceGrid.ColumnDefinitions.Count > 0)
+        {
+            TitleBarWorkspaceGrid.ColumnDefinitions[0].MinWidth = _boundVm?.ShowTitleBarTabs == true ? 120.0 : 0.0;
+        }
+    }
+
+    private void ScheduleScrollActiveTitleBarTabIntoView()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_boundVm is not { ShowTitleBarTabs: true, FocusedActiveTab: { } activeTab })
+            {
+                return;
+            }
+
+            if (TitleBarTabScrollViewer.Extent.Width <= TitleBarTabScrollViewer.Viewport.Width + 0.5)
+            {
+                return;
+            }
+
+            foreach (var border in TitleBarTabGroups.GetVisualDescendants().OfType<Border>())
+            {
+                if (border.Classes.Contains("titlebar-tab") && ReferenceEquals(border.DataContext, activeTab))
+                {
+                    border.BringIntoView();
+                    break;
+                }
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     // Multi-pane split workspace helpers
@@ -351,6 +495,7 @@ public partial class MainWindow : Window
             if (_boundVm is not null)
             {
                 _boundVm.IsWindowMaximized = WindowState is WindowState.Maximized or WindowState.FullScreen;
+                _boundVm.SetWindowMinimized(WindowState == WindowState.Minimized);
             }
 
             if (App.VisualVerification is null && IsLoaded && WindowState != _lastAnimatedWindowState
@@ -388,11 +533,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool IsInsideButton(object? source)
+    private static bool IsInsideInteractiveTitleBarControl(object? source)
     {
         for (var visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
         {
             if (visual is Button or TextBox or ComboBox or CheckBox) return true;
+            if (visual is Border border && border.Classes.Contains("titlebar-tab")) return true;
         }
 
         return false;
@@ -400,7 +546,7 @@ public partial class MainWindow : Window
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || IsInsideButton(e.Source))
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || IsInsideInteractiveTitleBarControl(e.Source))
         {
             return;
         }
@@ -414,6 +560,94 @@ public partial class MainWindow : Window
         }
 
         BeginMoveDrag(e);
+    }
+
+    // Focus-mode title-bar tab interactions (select, middle-click close, drag-to-split, horizontal wheel scroll)
+    private void OnTitleBarTabScrollWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (TitleBarTabScrollViewer.Extent.Width <= TitleBarTabScrollViewer.Viewport.Width + 0.5)
+        {
+            return;
+        }
+
+        var delta = Math.Abs(e.Delta.X) > 0.01 ? -e.Delta.X : -e.Delta.Y;
+        if (Math.Abs(delta) > 0.001)
+        {
+            var maxOffset = Math.Max(0.0, TitleBarTabScrollViewer.Extent.Width - TitleBarTabScrollViewer.Viewport.Width);
+            var nextX = Math.Clamp(TitleBarTabScrollViewer.Offset.X + delta * 48.0, 0.0, maxOffset);
+            TitleBarTabScrollViewer.Offset = new Vector(nextX, TitleBarTabScrollViewer.Offset.Y);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTitleBarTabPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed
+            && sender is Border { DataContext: WorkspaceDocumentViewModel middleTab })
+        {
+            _boundVm?.CloseWorkspaceTab(middleTab);
+            e.Handled = true;
+            return;
+        }
+
+        _titleBarTabDragController.OnTabPointerPressed(sender, e);
+    }
+
+    private void OnTitleBarTabPointerMoved(object? sender, PointerEventArgs e) =>
+        _titleBarTabDragController.OnTabPointerMoved(sender, e);
+
+    private void OnTitleBarTabPointerReleased(object? sender, PointerReleasedEventArgs e) =>
+        _titleBarTabDragController.OnTabPointerReleased(e);
+
+    private void OnTitleBarTabPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e) =>
+        _titleBarTabDragController.OnTabPointerCaptureLost();
+
+    private void OnTitleBarTabCloseClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: WorkspaceDocumentViewModel tab })
+        {
+            e.Handled = true;
+            _boundVm?.CloseWorkspaceTab(tab);
+        }
+    }
+
+    private async void OnTitleBarTabToggleConnectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: SessionDocumentViewModel session })
+        {
+            try
+            {
+                await session.ToggleConnectionCommand.ExecuteAsync(null);
+            }
+            catch (Exception ex)
+            {
+                _boundVm?.ShowToast($"串口操作失败: {ex.Message}", ToastKind.Error);
+            }
+        }
+    }
+
+    private void OnTitleBarTabSplitRightClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: WorkspaceDocumentViewModel tab })
+        {
+            _boundVm?.SplitWorkspaceTab(tab, SplitDropDirection.Right);
+        }
+    }
+
+    private void OnTitleBarTabSplitDownClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: WorkspaceDocumentViewModel tab })
+        {
+            _boundVm?.SplitWorkspaceTab(tab, SplitDropDirection.Bottom);
+        }
+    }
+
+    private void OnTitleBarTabMergePaneClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: WorkspaceDocumentViewModel tab })
+        {
+            _boundVm?.MergeWorkspaceTabPaneAway(tab);
+        }
     }
 
     private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
